@@ -26,6 +26,26 @@ fn data_dir() -> anyhow::Result<PathBuf> {
 
 fn main() -> anyhow::Result<()> {
     let arguments = std::env::args().skip(1).collect::<Vec<_>>();
+    if arguments
+        .first()
+        .is_some_and(|arg| arg == "--evidence-receiver")
+    {
+        let address = setting("TROLLM_EVIDENCE_BIND", "127.0.0.1:8080")
+            .parse::<SocketAddr>()
+            .context("invalid evidence bind address")?;
+        if arguments == ["--evidence-receiver", "--healthcheck"] {
+            return healthcheck(address, "localhost");
+        }
+        ensure!(
+            arguments.len() == 1,
+            "Usage: trollm-desktop --evidence-receiver [--healthcheck]"
+        );
+        let app = trollm_desktop::evidence_receiver::from_env()?;
+        return tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()?
+            .block_on(serve(address, app));
+    }
     ensure!(
         arguments.is_empty() || arguments == ["--healthcheck"],
         "Usage: trollm-desktop [--healthcheck]"
@@ -38,7 +58,7 @@ fn main() -> anyhow::Result<()> {
         std::env::var("TROLLM_DESKTOP_ORIGIN_ALIAS").ok().as_deref(),
     )?;
     if arguments == ["--healthcheck"] {
-        return healthcheck(address, &origins);
+        return healthcheck(address, origins.authority());
     }
 
     let static_dir = PathBuf::from(setting("TROLLM_DESKTOP_WEB", "apps/desktop/web/dist"))
@@ -81,7 +101,7 @@ async fn serve(address: SocketAddr, app: axum::Router) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn healthcheck(mut address: SocketAddr, origins: &Origins) -> anyhow::Result<()> {
+fn healthcheck(mut address: SocketAddr, authority: &str) -> anyhow::Result<()> {
     address.set_ip(match address.ip() {
         IpAddr::V4(ip) if ip.is_unspecified() => Ipv4Addr::LOCALHOST.into(),
         IpAddr::V6(ip) if ip.is_unspecified() => Ipv6Addr::LOCALHOST.into(),
@@ -94,7 +114,7 @@ fn healthcheck(mut address: SocketAddr, origins: &Origins) -> anyhow::Result<()>
     write!(
         stream,
         "GET /healthz HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n",
-        origins.authority()
+        authority
     )?;
     let mut result = String::new();
     BufReader::new(stream.take(1024)).read_line(&mut result)?;

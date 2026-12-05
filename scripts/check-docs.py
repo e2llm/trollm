@@ -6,7 +6,7 @@ import sys
 
 root = Path(__file__).resolve().parents[1]
 paths = set(root.glob('*.md'))
-for directory in ('docs', 'examples/run-342', 'ci/public-mirror/overlays'):
+for directory in ('docs', 'examples/run-342', 'ci/public-mirror/overlays', 'integrations/evidence', 'integrations/mcp', 'integrations/training', 'deploy/helm/trollm'):
     paths.update((root / directory).rglob('*.md'))
 paths.update((root / 'apps').glob('*/README.md'))
 joined = re.compile(r'\b(?:at|to|than|most|existing|whose|remains|mode|code)\d{2,}')

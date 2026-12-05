@@ -18,6 +18,7 @@ const STRUCTURE_BYTES: usize = 1024 * 1024;
 #[serde(rename_all = "camelCase")]
 pub(crate) struct FlowDto {
     pub(crate) sha256: String,
+    pub(crate) installation_sha256: String,
     id: String,
     title: String,
     description: String,
@@ -30,7 +31,7 @@ pub(crate) struct InstalledFlow {
     pub(crate) plan: ExecutionPlan,
     dir: PathBuf,
     manifest: BundleManifest,
-    registry: TaskRegistry,
+    pub(crate) registry: TaskRegistry,
 }
 
 pub(crate) fn is_sha(value: &str) -> bool {
@@ -67,8 +68,8 @@ impl InstalledFlow {
     pub(crate) fn load(base: &Path, sha: &str) -> anyhow::Result<Self> {
         ensure!(is_sha(sha), "invalid flow content address");
         let dir = base.join("bundles").join(sha);
-        let manifest: BundleManifest =
-            serde_json::from_slice(&read_bounded(&dir.join(MANIFEST_NAME), MAX_MEMBER_BYTES)?)?;
+        let manifest_bytes = read_bounded(&dir.join(MANIFEST_NAME), MAX_MEMBER_BYTES)?;
+        let manifest: BundleManifest = serde_json::from_slice(&manifest_bytes)?;
         ensure!(
             manifest.files.len() <= MAX_BUNDLE_ENTRIES,
             "too many bundle members"
@@ -99,6 +100,7 @@ impl InstalledFlow {
         Ok(Self {
             info: FlowDto {
                 sha256: sha.to_owned(),
+                installation_sha256: trollm_core::plan::hex_sha256(&manifest_bytes),
                 id: plan.id.clone(),
                 title: setup
                     .as_ref()

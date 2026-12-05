@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Tool requirements declared by an inspected installable flow bundle",
+  "type": "object", "additionalProperties": false,
+  "required": ["format", "entryPlan", "plans", "tasks"],
+  "properties": {
+    "format": {"const": "trollm.tool-requirements.v1"}, "entryPlan": {"type": "string"},
+    "plans": {"type": "object", "additionalProperties": {
+      "type": "object", "additionalProperties": false, "required": ["nodes"],
+      "properties": {"nodes": {"type": "object", "additionalProperties": {"type": "string"}}}
+    }},
+    "tasks": {"type": "object", "additionalProperties": {
+      "type": "object", "additionalProperties": false, "required": ["execution", "tools"],
+      "properties": {
+        "execution": {"enum": ["model", "tool"]},
+        "tools": {"type": "object", "additionalProperties": {"$ref": "#/$defs/grant"}}
+      }
+    }}
+  },
+  "$defs": {
+    "fields": {"type": "array", "items": {"type": "string"}},
+    "grant": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "authoredClass", "modelFields", "fixed", "fromInput", "fromVars"],
+      "properties": {
+        "kind": {"enum": ["runtime", "built-in-local", "remote", "unknown-local"]},
+        "authoredClass": {"enum": ["read", "mutation", "unknown"]},
+        "modelFields": {"anyOf": [{"$ref": "#/$defs/fields"}, {"type": "null"}]},
+        "fixed": {"$ref": "#/$defs/fields"}, "fromInput": {"$ref": "#/$defs/fields"}, "fromVars": {"$ref": "#/$defs/fields"}
+      }
+    }
+  }
+}

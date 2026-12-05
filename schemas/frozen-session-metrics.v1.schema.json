@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "frozen-session-metrics.v1.schema.json",
+  "title": "Numerical frozen model-call session archive",
+  "description": "One verified Android or Linux frozen replay. The receiver also checks chronology, bounds across fields, and unique positional case provenance.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "sessionIdSha256",
+    "reportSha256",
+    "packSha256",
+    "casePackSha256",
+    "sourceSha256",
+    "modelSha256",
+    "buildSha256",
+    "deviceProfileSha256",
+    "settingsSha256",
+    "classifierSha256",
+    "executionPlatform",
+    "engine",
+    "state",
+    "failure",
+    "workerElapsedMs",
+    "preparation",
+    "hardware",
+    "cases"
+  ],
+  "properties": {
+    "format": {"const": "trollm.frozen-session-metrics.v1"},
+    "sessionIdSha256": {"$ref": "#/$defs/sha"},
+    "reportSha256": {"$ref": "#/$defs/sha"},
+    "packSha256": {"$ref": "#/$defs/sha"},
+    "casePackSha256": {"$ref": "#/$defs/sha"},
+    "sourceSha256": {"$ref": "#/$defs/sha"},
+    "modelSha256": {"$ref": "#/$defs/sha"},
+    "buildSha256": {"$ref": "#/$defs/sha"},
+    "deviceProfileSha256": {"$ref": "#/$defs/sha"},
+    "settingsSha256": {"$ref": "#/$defs/sha"},
+    "classifierSha256": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/sha"}]},
+    "executionPlatform": {"enum": ["android", "linux"]},
+    "engine": {"enum": ["llamaCpp", "bitnet"]},
+    "state": {"enum": ["succeeded", "failed", "cancelled", "interrupted"]},
+    "failure": {
+      "enum": [
+        null,
+        "worker_interrupted",
+        "weight_verification_failed",
+        "load_error",
+        "preparation_timeout",
+        "model_file_changed",
+        "worker_failed",
+        "receipt_write_failed"
+      ]
+    },
+    "workerElapsedMs": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/count"}]},
+    "preparation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["weightVerifyMs", "loadMs"],
+      "properties": {
+        "weightVerifyMs": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/count"}]},
+        "loadMs": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/count"}]}
+      }
+    },
+    "hardware": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/hardware"}]},
+    "cases": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"$ref": "#/$defs/case"}}
+  },
+  "if": {"properties": {"executionPlatform": {"const": "android"}}},
+  "then": {"properties": {"hardware": {"$ref": "#/$defs/hardware"}}},
+  "else": {"properties": {"hardware": {"const": null}}},
+  "allOf": [{
+    "if": {"properties": {"engine": {"const": "bitnet"}}},
+    "then": {"properties": {"modelSha256": {"const": "4221b252fdd5fd25e15847adfeb5ee88886506ba50b8a34548374492884c2162"}}},
+    "else": {"properties": {"modelSha256": {"not": {"const": "4221b252fdd5fd25e15847adfeb5ee88886506ba50b8a34548374492884c2162"}}}}
+  }],
+  "$defs": {
+    "sha": {"type": "string", "pattern": "^[0-9a-f]{64}$", "minLength": 64, "maxLength": 64},
+    "count": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+    "hardware": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sampleCount", "omittedSampleCount"],
+      "properties": {
+        "sampleCount": {"type": "integer", "minimum": 0, "maximum": 300},
+        "omittedSampleCount": {"$ref": "#/$defs/count"},
+        "firstOffsetMs": {"$ref": "#/$defs/count"},
+        "lastOffsetMs": {"$ref": "#/$defs/count"},
+        "profileSampleCount": {"type": "integer", "minimum": 1, "maximum": 300},
+        "profileFirstOffsetMs": {"$ref": "#/$defs/count"},
+        "profileLastOffsetMs": {"$ref": "#/$defs/count"},
+        "processCpuDeltaMs": {"$ref": "#/$defs/count"},
+        "processCpuFirstOffsetMs": {"$ref": "#/$defs/count"},
+        "processCpuLastOffsetMs": {"$ref": "#/$defs/count"},
+        "processPeakRssKiB": {"$ref": "#/$defs/count"},
+        "processPssSamples": {"type": "integer", "minimum": 1, "maximum": 300},
+        "sampledProcessPeakPssKiB": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+        "systemTotalBytes": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+        "systemMinAvailableBytes": {"$ref": "#/$defs/count"},
+        "systemLowMemoryObserved": {"type": "integer", "minimum": 0, "maximum": 1},
+        "thermalStatusSamples": {"type": "integer", "minimum": 1, "maximum": 300},
+        "thermalStatusMax": {"type": "integer", "minimum": 0, "maximum": 6},
+        "thermalHeadroomSamples": {"type": "integer", "minimum": 1, "maximum": 300},
+        "thermalHeadroomMin": {"type": "number", "minimum": 0, "maximum": 3.4028235e+38},
+        "thermalHeadroomMax": {"type": "number", "minimum": 0, "maximum": 3.4028235e+38},
+        "batteryTemperatureSamples": {"type": "integer", "minimum": 1, "maximum": 300},
+        "batteryTemperatureMinDeciC": {"type": "integer", "minimum": -2147483647, "maximum": 2147483647},
+        "batteryTemperatureMaxDeciC": {"type": "integer", "minimum": -2147483647, "maximum": 2147483647},
+        "batteryVoltageSamples": {"type": "integer", "minimum": 1, "maximum": 300},
+        "batteryVoltageMinMv": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "batteryVoltageMaxMv": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "batteryCurrentSamples": {"type": "integer", "minimum": 1, "maximum": 300},
+        "batteryCurrentMinUa": {"type": "integer", "minimum": -2147483647, "maximum": 2147483647},
+        "batteryCurrentMaxUa": {"type": "integer", "minimum": -2147483647, "maximum": 2147483647},
+        "batteryChargingSamples": {"type": "integer", "minimum": 1, "maximum": 300},
+        "batteryPluggedSamples": {"type": "integer", "minimum": 1, "maximum": 300},
+        "batteryChargeCounterEndpoints": {"type": "integer", "minimum": 1, "maximum": 2},
+        "batteryEnergyCounterEndpoints": {"type": "integer", "minimum": 1, "maximum": 2},
+        "batteryChargeCounterFirstUah": {"type": "integer", "minimum": -2147483647, "maximum": 2147483647},
+        "batteryChargeCounterLastUah": {"type": "integer", "minimum": -2147483647, "maximum": 2147483647},
+        "batteryChargeCounterFirstOffsetMs": {"$ref": "#/$defs/count"},
+        "batteryChargeCounterLastOffsetMs": {"$ref": "#/$defs/count"},
+        "batteryEnergyCounterFirstNwh": {"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991},
+        "batteryEnergyCounterLastNwh": {"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991},
+        "batteryEnergyCounterFirstOffsetMs": {"$ref": "#/$defs/count"},
+        "batteryEnergyCounterLastOffsetMs": {"$ref": "#/$defs/count"},
+        "batteryChargingFirst": {"type": "integer", "minimum": 0, "maximum": 1},
+        "batteryChargingLast": {"type": "integer", "minimum": 0, "maximum": 1},
+        "batteryPluggedFirst": {"type": "integer", "minimum": 0, "maximum": 1},
+        "batteryPluggedLast": {"type": "integer", "minimum": 0, "maximum": 1}
+      }
+    },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["index", "caseIdSha256", "sourceLinkSha256", "requestSha256", "observedSettingsSha256", "outcome", "assessment", "modelState", "metrics"],
+      "properties": {
+        "index": {"type": "integer", "minimum": 1, "maximum": 16},
+        "caseIdSha256": {"$ref": "#/$defs/sha"},
+        "sourceLinkSha256": {"$ref": "#/$defs/sha"},
+        "requestSha256": {"$ref": "#/$defs/sha"},
+        "observedSettingsSha256": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/sha"}]},
+        "outcome": {
+          "enum": [
+            "stop",
+            "length",
+            "timeout",
+            "grammar_reject",
+            "generate_error",
+            "unsupported",
+            "submission-unconfirmed",
+            "missing"
+          ]
+        },
+        "assessment": {"enum": ["correct", "incorrect", "invalid-reply", "withheld", "failed", "unknown"]},
+        "modelState": {"enum": [null, "fresh-model", "reused-model"]},
+        "metrics": {"$ref": "#/$defs/callMetrics"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"outcome": {"enum": ["unsupported", "submission-unconfirmed", "missing"]}}},
+          "then": {
+            "properties": {"metrics": {"maxProperties": 0}, "modelState": {"const": null}, "observedSettingsSha256": {"const": null}, "assessment": {"const": "unknown"}}
+          },
+          "else": {
+            "properties": {"metrics": {"required": ["executorCallMs"]}, "modelState": {"enum": ["fresh-model", "reused-model"]}}
+          }
+        },
+        {
+          "if": {"properties": {"outcome": {"enum": ["stop", "length", "timeout", "grammar_reject", "generate_error"]}}},
+          "then": {
+            "if": {"properties": {"outcome": {"const": "generate_error"}}},
+            "then": {"properties": {"metrics": {"properties": {"inputTokens": false, "outputTokens": false}}}},
+            "else": {"properties": {"metrics": {"required": ["inputTokens", "outputTokens"]}}}
+          }
+        }
+      ]
+    },
+    "callMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "executorCallMs": {"$ref": "#/$defs/count"},
+        "firstSampledTokenMs": {"$ref": "#/$defs/count"},
+        "prepareMs": {"$ref": "#/$defs/count"},
+        "prefillMs": {"$ref": "#/$defs/count"},
+        "generationMs": {"$ref": "#/$defs/count"},
+        "inputTokens": {"type": "integer", "minimum": 1, "maximum": 32767},
+        "outputTokens": {"type": "integer", "minimum": 0, "maximum": 2048}
+      }
+    }
+  }
+}

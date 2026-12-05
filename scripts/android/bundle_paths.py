@@ -1,6 +1,10 @@
 """Portable names for bundle sources; file bytes and checksum pins stay untouched."""
 
+import hashlib
+import io
+import json
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
+import tarfile
 
 
 def archive_path(path):
@@ -51,3 +55,25 @@ def registry_prompt_paths(registry, registry_path):
             raise ValueError(f"{name}: model task requires a prompt")
         names.add(archive_path(parent / archive_path(task["prompt"])))
     return sorted(names)
+
+
+def pack_bundle(files, entry_flow, task_registry):
+    """Create a deterministic v1 archive from reviewed source bytes."""
+    if "manifest.json" in files or entry_flow not in files or task_registry not in files:
+        raise ValueError("Invalid bundle entry, registry or reserved manifest name")
+    for name in files:
+        archive_path(name)
+    manifest = {
+        "format": "trollm.flow-bundle.v1", "entryFlow": entry_flow,
+        "taskRegistry": task_registry,
+        "files": [{"path": path, "sha256": hashlib.sha256(data).hexdigest()}
+                  for path, data in sorted(files.items())],
+    }
+    members = {**files, "manifest.json": (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")}
+    output = io.BytesIO()
+    with tarfile.open(fileobj=output, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+        for path, data in sorted(members.items()):
+            member = tarfile.TarInfo(path)
+            member.size, member.mode = len(data), 0o644
+            archive.addfile(member, io.BytesIO(data))
+    return output.getvalue()

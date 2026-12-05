@@ -600,7 +600,9 @@ Rules:
   as a mutation by the root policy or effective gateway must declare intent logging.
   Validation includes nested subflows; the dispatcher checks classification again.
   Core logs `tool_call_intent` before executing and `tool_call_result` after.
-  An unresolved intent stops recovery with an explicit uncertain-write failure.
+  After a write loses its reply, an authored error path can still observe state.
+  A later mutation is refused while the write intent remains unresolved. Explicit
+  Resume reports the uncertain write both in the same process and after restart.
   Legacy `refetch-state` still parses but also fails closed: no reconciliation query
   is implemented, and no synthetic result or automatic redispatch is allowed.
   Completed journaled writes beyond the snapshot watermark also block replay.
@@ -986,7 +988,7 @@ Interrupted downloads remain system-owned; the app reconciles saved download
 IDs and removes identifiable orphaned partial transfers on return.
 
 `start_run_configured` accepts app-resolved JSON with `version: 1`, a `models`
-map (`path`, `sha256`, `ctx`, `temperature`, `topP`) and a `connections` map
+map (`path`, `sha256`, `ctx`, `temperature`, `topP`, optional `engine`) and a `connections` map
 (`url`). The bridge persists normalized effective settings in the run's
 `configuration.json`; cold resume reloads them. After explicit Start/Resume and
 executor reconstruction, up to two task-referenced slots verify and load in
@@ -1000,6 +1002,9 @@ Loaded slots are reused within that executor and
 released when it terminates; a reconstructed executor verifies and loads again.
 Pausing does not proactively evict a loaded model, and ordinary backgrounding
 does not launch a second worker or reload a model still owned by the first.
+A model entry can select `engine: bitnet` for the pinned I2_S profile on a
+compatible build. Omitting it selects `llamaCpp`. [BitNet pilot](BITNET-PILOT.md)
+
 New native runs using legacy
 slot files also capture their settings; old snapshots remain readable.
 Worker startup and executor persistence failures persist in `worker-failure.json`, and successful executor
@@ -1094,6 +1099,13 @@ automatic account rebinding. Ordinary unchanged endpoint pins still resume.
 Logout, failed sign-in and pending sign-in do not reactivate a retained manual
 token; explicitly saving a manual token selects that mode and invalidates the
 old grant. Automatic transport/task retries cannot replay declared mutations.
+
+An explicit `anonymous` connection in the verified setup binds the installed
+HTTPS endpoint to an anonymous identity on Start and cold Resume. The gateway
+creates that client without a token callback. Setup and Resume check any
+effective configuration or retained auth pin for a conflicting destination or
+credential mode. This lets a public read use a connection name that another
+installation uses for an account. [MCP contract exchange](../integrations/mcp/README.md)
 
 Sign-in captures ownership immediately after the pending grant is stored,
 before a cancellable dispatcher return. Callback cleanup also covers its first

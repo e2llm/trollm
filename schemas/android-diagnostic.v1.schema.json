@@ -1,0 +1,392 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Operator-selected diagnostic worker checkpoint",
+  "type": "object",
+  "required": [
+    "format",
+    "runId",
+    "workerId",
+    "flowSha256",
+    "resumedWorker",
+    "level",
+    "workerState",
+    "nativeRuntime",
+    "workerElapsedMs",
+    "device",
+    "models",
+    "modelCalls",
+    "omittedReceipts",
+    "contentCalls",
+    "omittedContentCalls",
+    "deviceSamples",
+    "omittedDeviceSamples",
+    "deviceSampling"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": "trollm.android-diagnostic.v1"
+    },
+    "runId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "workerId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "flowSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "installationSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$",
+      "description": "SHA-256 of the manifest validated for the executing worker. Earlier checkpoints may omit it."
+    },
+    "resumedWorker": {
+      "type": "boolean"
+    },
+    "level": {
+      "enum": [
+        "receipts",
+        "content"
+      ]
+    },
+    "workerState": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "nativeRuntime": {
+      "const": "trollm-uniffi"
+    },
+    "workerElapsedMs": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "device": {
+      "type": "object",
+      "required": [
+        "manufacturer",
+        "model",
+        "socManufacturer",
+        "socModel",
+        "androidSdk",
+        "firmwareBuild",
+        "abi",
+        "applicationId",
+        "apkSha256",
+        "revision"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "manufacturer": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "socManufacturer": {
+          "type": "string"
+        },
+        "socModel": {
+          "type": "string"
+        },
+        "androidSdk": {
+          "type": "integer",
+          "minimum": 33
+        },
+        "firmwareBuild": {
+          "type": "string"
+        },
+        "abi": {
+          "type": "string"
+        },
+        "applicationId": {
+          "enum": [
+            "com.trollm.app",
+            "com.trollm.app.diagnostic",
+            "com.trollm.app.diagnostic.trial",
+            "com.trollm.app.diagnostic.rc"
+          ]
+        },
+        "apkSha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{40}$"
+        }
+      }
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "slotSha256",
+          "modelSha256",
+          "engine",
+          "contextTokens",
+          "temperature",
+          "topP"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "slotSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "modelSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "engine": {
+            "enum": [
+              "llamaCpp",
+              "bitnet"
+            ]
+          },
+          "contextTokens": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "temperature": {
+            "type": "number"
+          },
+          "topP": {
+            "type": "number"
+          }
+        }
+      },
+      "maxItems": 128
+    },
+    "modelCalls": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "seq",
+          "eventSha256",
+          "modelIo",
+          "diagnostics"
+        ],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "eventSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "caseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+          },
+          "finishReason": {
+            "enum": ["stop", "length", "timeout", "grammar-reject", null]
+          },
+          "trialOutcome": {
+            "enum": [
+              "response",
+              "error",
+              "timeout"
+            ]
+          },
+          "diagnostics": {
+            "type": "object",
+            "properties": {
+              "traceCallId": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{32}$"
+              },
+              "tracePreparationId": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{32}$"
+              }
+            }
+          },
+          "modelIo": {
+            "type": "object"
+          }
+        }
+      },
+      "maxItems": 128
+    },
+    "omittedReceipts": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "contentCalls": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 32
+    },
+    "omittedContentCalls": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "deviceSamples": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "offsetMs",
+          "processPssKiB",
+          "thermalStatus"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "offsetMs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "processPssKiB": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "thermalStatus": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 6
+          },
+          "sensors": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": false,
+            "description": "Optional Android observations from this poll. Battery temperature, voltage and signed current describe the battery pack. Thermal headroom is an OS estimate of the thermal envelope in use, with 1 equal to the severe throttling threshold.",
+            "properties": {
+              "batteryTemperatureDeciC": {"type": "integer", "minimum": -2147483647, "maximum": 2147483647},
+              "batteryVoltageMillivolts": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+              "batteryCurrentMicroamperes": {"type": "integer", "minimum": -2147483647, "maximum": 2147483647},
+              "thermalHeadroom": {"type": "number", "minimum": 0, "maximum": 3.4028235e38}
+            }
+          }
+        }
+      },
+      "maxItems": 300
+    },
+    "omittedDeviceSamples": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "deviceSampling": {
+      "type": "object"
+    },
+    "hardwareProfile": {
+      "$ref": "android-hardware-profile.v1.schema.json"
+    },
+    "modelCheck": {
+      "$ref": "android-model-check.v1.schema.json"
+    },
+    "casePackSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "evaluationCaseIds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+      },
+      "maxItems": 32,
+      "uniqueItems": true
+    },
+    "content": {
+      "anyOf": [
+        {
+          "$ref": "model-call-capture.v1.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "contentProvenance": {
+      "type": "object",
+      "required": [
+        "canonicalOriginalSha256",
+        "redactedFields",
+        "exactReplay"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "canonicalOriginalSha256": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "redactedFields": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "exactReplay": {
+          "type": "boolean"
+        }
+      }
+    },
+    "journals": {
+      "type": "object",
+      "required": [
+        "main",
+        "proxy"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "main": {
+          "type": "object",
+          "required": [
+            "state",
+            "records"
+          ]
+        },
+        "proxy": {
+          "type": "object",
+          "required": [
+            "state",
+            "records"
+          ]
+        }
+      }
+    }
+  },
+  "if": { "required": ["modelCheck"] },
+  "then": {
+    "properties": { "level": { "const": "receipts" } },
+    "not": {
+      "anyOf": [
+        { "required": ["casePackSha256"] },
+        { "required": ["evaluationCaseIds"] },
+        { "required": ["content"] },
+        { "required": ["journals"] }
+      ]
+    }
+  },
+  "dependentRequired": {
+    "casePackSha256": [
+      "evaluationCaseIds"
+    ],
+    "evaluationCaseIds": [
+      "casePackSha256"
+    ]
+  },
+  "$comment": "A Content checkpoint can be exported with receipts only. The app bounds retention before storage and reports omissions. Validate original content and sequence associations before semantic replay."
+}

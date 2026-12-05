@@ -646,33 +646,30 @@ pub(crate) mod controls {
             } else {
                 2
             },
-            max_calibration_age_ms: if matches!(mode, "binding" | "refresh-positive") {
+            max_calibration_age_ms: if matches!(
+                mode,
+                "binding" | "refresh-positive" | "source-loss"
+            ) {
                 30000
             } else if mode == "late" {
                 100
-            } else if matches!(
-                mode,
-                "refresh" | "late-refresh" | "source-loss" | "stop-held"
-            ) {
+            } else if mode == "late-refresh" {
+                4000
+            } else if matches!(mode, "refresh" | "stop-held") {
                 1000
             } else {
                 10000
             },
         }; // Declared test engineering bound, not guest/platform qualification.
+           // The fixture host supplies UTC. A fixed sample leaves the entire initial
+           // deadline available after fixture setup, even under instrumented CI.
+        let cutoff = parse_selected_utc_ms(expiry).unwrap();
         let clock = CalibratedClock::new(
             policy,
             client,
             &ready,
             &selection,
-            if mode == "cutoff" {
-                (std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_millis() as u64)
-                    + 1200
-            } else {
-                parse_selected_utc_ms(expiry).unwrap()
-            },
+            cutoff,
             directory.clone(),
         )
         .unwrap();
@@ -770,8 +767,15 @@ pub(crate) mod controls {
                     return;
                 }
                 assert_eq!(request["invocationKey"], "test-invocation");
-                let sample = serde_json::json!({"sampleUtcMs":std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64,
+                let sample_utc = if mode == "cutoff" {
+                    cutoff - 4000
+                } else {
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap()
+                        .as_millis() as u64
+                };
+                let sample = serde_json::json!({"sampleUtcMs":sample_utc,
                 "maxErrorUs":1000,"hostBootId":"abcdefab-1234-1234-1234-123456789abc","originalCutoff":expiry,
                 "source":{"assuranceRef":assurance,"rawSha256":assurance["sha256"],
                     "probeSha256":"d".repeat(64),"sourcePins":{"declared-source":"e".repeat(64)}},
@@ -790,7 +794,7 @@ pub(crate) mod controls {
                         std::thread::sleep(Duration::from_millis(150))
                     }
                     "late-refresh" if response_index > 0 => {
-                        std::thread::sleep(Duration::from_millis(700))
+                        std::thread::sleep(Duration::from_millis(4500))
                     }
                     "source-loss" if response_index > 0 => {
                         value["challenge"] = serde_json::json!("0".repeat(64))
@@ -1119,9 +1123,14 @@ pub(crate) mod controls {
         ] {
             let (clock, server, _, directory) = clock_fixture_responses(mode, responses);
             let clock = Arc::new(clock);
-            clock.acquire().unwrap();
+            clock
+                .acquire()
+                .unwrap_or_else(|err| panic!("{mode}: initial clock acquisition failed: {err:#}"));
             clock.start_maintenance().unwrap();
-            let deadline = Instant::now() + Duration::from_secs(5);
+            if mode != "cutoff" {
+                clock.request_test_refresh();
+            }
+            let deadline = Instant::now() + Duration::from_secs(15);
             loop {
                 assert!(Instant::now() < deadline);
                 match clock.sample() {

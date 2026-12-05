@@ -2,7 +2,8 @@
 
 ![Setting up a browser flow in the desktop app with simulated models](../../docs/screenshots/linux-desktop-setup.png)
 
-This application runs trollm flows on Linux x86-64 using local CPU inference.
+This application runs trollm flows on Linux x86-64 using local CPU inference or
+an explicitly configured hosted inference service.
 Its browser interface installs flow bundles, prepares pinned models and
 connections, starts runs, and shows progress, reports and saved history.
 The executor, tool policies, mutation journal and model implementation are shared
@@ -54,6 +55,11 @@ and context settings, within the 8 GiB container limit above.
    the E2LLM extension in the intended browser with the same account. That browser
    can be on another computer. [Extension setup](https://e2llm.com/start/)
 
+A public MCP connection declared as `anonymous` shows **No sign-in required**
+and its HTTPS endpoint during preparation. Start and Resume use that address
+without account credentials, including when a different flow uses the same
+connection name for a signed-in service. [Exchange a reviewed MCP read](../../integrations/mcp/README.md)
+
 Android managed-source installs and native collection profiles are outside the
 preview's scope. Existing runs associated with a managed source or managed
 installation cannot be opened or resumed on desktop.
@@ -62,6 +68,102 @@ The browser interface is for one local user and one active run. It does not
 provide a multi-user service or remote administration interface. Use the
 configured loopback origin; the API rejects other browser origins and requires
 an authenticated local session.
+
+## Hosted inference
+
+An operator can assign model slots in an installed bundle to a compatible
+chat completions endpoint. The desktop runs the graph, tools, validation,
+budgets and journal locally. Setting up MLflow or an evaluation endpoint
+does not activate hosted inference.
+
+1. Identify the bundle's installation digest. For an ordinary `.tar` bundle,
+   run `tar -xOf flow.tar manifest.json | sha256sum`. The authenticated flow API
+   also returns it as `installationSha256`. The manifest pins the registry,
+   prompts, setup and flow together.
+2. Mount a profile JSON file read-only and set
+   `TROLLM_DESKTOP_HOSTED_MODELS_FILE` to its absolute path. The `flows` keys
+   are installation digests, and their nested keys are declared model
+   slots. Restart the desktop after changing the profile.
+3. Open the matching flow in desktop. Preparation shows the hosted model and
+   revision. Explicit Start sends the rendered prompt for each hosted step,
+   which can include user input and saved tool observations. The desktop
+   does not contact the inference service during startup or preparation.
+
+Example profile for the **Summarize text** starter's `coder` slot. Replace the
+illustrative digest with the manifest digest of the installed starter.
+
+```json
+{
+  "version": 1,
+  "flows": {
+    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef": {
+      "coder": {
+        "endpoint": "https://inference.example.org/v1/chat/completions",
+        "model": "summary-model",
+        "revision": "serve-build-42",
+        "tokenFile": "/etc/trollm-inference/token",
+        "caFile": "/etc/trollm-inference/ca.pem",
+        "timeoutSeconds": 60
+      }
+    }
+  }
+}
+```
+
+- `endpoint` is the full HTTPS chat completions URL without user info, query
+  parameters or fragments. Plain HTTP is available for numeric loopback
+  test fixtures. The adapter disables redirects and environment proxies.
+- `tokenFile` and `caFile` are optional absolute paths. Mount the bearer
+  credential separately from the profile. Public Web PKI roots are built
+  in. Mount a PEM CA bundle for a private endpoint such as an OKD service
+  with an injected service CA.
+- `model` must match the returned model ID. `revision` is the operator's
+  serving revision. An optional `expectedSystemFingerprint` requires that
+  exact provider value. Pin the serving deployment and update the revision
+  when changing its model, configuration or bearer credential principal.
+- `timeoutSeconds` defaults to 60 and accepts 1–120 seconds. The authored
+  task and run allowances further bound each call. `temperature` defaults
+  to 0.2 and accepts 0–2. `topP` defaults to 0.95 and accepts values above
+  0 through 1.
+- The service must accept non-streaming chat with `max_tokens` and return
+  prompt, completion and total token counts. The request output ceiling is
+  bounded by the task, remaining frame budget and authored slot context.
+  The endpoint owns tokenization, so the pre-request input token count is
+  unavailable. Trollm checks reported input plus output against the slot
+  context and frame budget before advancing. The endpoint's actual context
+  capacity is unavailable through this transport. The
+  adapter sends once per invocation. Authored task retries still apply, and
+  an upstream service can continue work after a client-side timeout.
+
+A local model with the source `urn:sha256:<model SHA-256>` must be supplied
+by the desktop operator. Put the verified file at
+`models/<sha256>-<sizeBytes>.gguf` inside the desktop data directory. The
+setup screen checks the stored file and provides no download action for
+that source. An operator-selected hosted slot continues to use its
+configured inference endpoint.
+
+Hosted slots need no local weights. The default `toolMode` is `prose` and
+supports tool-free reasoners and coders. Authored direct-tool steps can
+supply their saved results to a hosted model. For a llama.cpp-compatible
+endpoint with the chat `grammar` extension, the operator can opt in to
+`"toolMode": "llamaCppGbnf"`. That profile accepts a model task with single-call completion and one or more
+built-in local reads or reviewed remote reads. Remote grants require an
+explicit read policy, descriptor digest and protocol version. The gateway
+verifies the pinned catalog, a positive read-only hint and the selected
+call's arguments before dispatch. Prepared calls, mutation policies and
+remote passthrough, cache or pagination policies block Start. The profile also accepts a sole
+`flow.choose` grant for a runtime route. The adapter submits the authored
+grammar and checks for one complete fence. The local executor still validates the grant,
+model-owned arguments, bindings and dispatch arguments. Unsupported task
+contracts block Start. Use local coder slots for other model tool tasks.
+
+Explicit Resume requires the saved installation and profile, including its
+declared revision and CA bytes. The journal records endpoint and profile
+digests, declared revision, returned identity checks, provider-reported
+usage, authored slot context, requested output tokens, whether a tool
+grammar was sent, and transport elapsed time. Native
+prefill, decoding and first-token measurements are unavailable for this
+path. The operator endpoint and credentials are absent from those fields.
 
 ## Downloads, credentials and recovery
 
@@ -154,11 +256,17 @@ docker compose --file apps/desktop/compose.yaml down
 | `TROLLM_DESKTOP_DATA` | Private persistent directory, owner-only permissions | `/data` |
 | `TROLLM_DESKTOP_WEB` | Built browser assets | `/app/web` |
 | `TROLLM_DESKTOP_STARTERS` | Checked starter bundles | `/app/starters` |
+| `TROLLM_DESKTOP_HOSTED_MODELS_FILE` | Operator-supplied hosted model profiles | unset |
 
 The health command is `/app/trollm-desktop --healthcheck`. Dependency notices are
 under `/app/notices`; browser notices are also included with the static assets.
 The default build uses native llama.cpp. The explicitly selected `stub` feature
 is for development tests and is labelled **Simulated models** in the interface.
+For the experimental Microsoft I2_S reasoner, build with
+`cargo build --locked -p trollm-desktop --no-default-features --features bitnet`.
+The published Linux image uses the default backend. A host without the optional
+engine shows the affected model as **Engine unavailable** before offering a
+download. [BitNet pilot](../../docs/BITNET-PILOT.md)
 
 ## Development checks
 
@@ -172,6 +280,8 @@ CARGO_BUILD_JOBS=2 cargo clippy --locked -p trollm-desktop \
   --no-default-features --features stub --all-targets -- -D warnings
 CARGO_BUILD_JOBS=2 cargo test --locked -p trollm-desktop \
   --no-default-features --features stub
+CARGO_BUILD_JOBS=2 cargo test --locked -p trollm-desktop \
+  --no-default-features --test hosted
 npm --prefix apps/desktop/web ci
 npm --prefix apps/desktop/web run typecheck
 npm --prefix apps/desktop/web run build
@@ -191,7 +301,9 @@ To exercise the running host, point `host.spec.ts` at a disposable desktop
 instance with the `stub` backend and built browser assets. The test imports a
 flow and saves a run. To use a native host, also set
 `TROLLM_DESKTOP_BROWSER_REAL_MODE=llama` and prepare the **Summarize text** model
-before running the test.
+before running the test. For the opt-in BitNet host use
+`TROLLM_DESKTOP_BROWSER_REAL_MODE=bitnet` and prepare the imported
+**BitNet prose reasoning** bundle.
 
 ```sh
 TROLLM_DESKTOP_BROWSER_URL=http://127.0.0.1:18080 \
@@ -199,6 +311,9 @@ TROLLM_DESKTOP_BROWSER_URL=http://127.0.0.1:18080 \
 ```
 
 `deploy/smoke.py` checks an actual endpoint and a direct-call fixture. Its optional
-`--real-model` mode downloads the pinned **Summarize text** model and checks a
+`--real-model` mode permits a download of the flow's pinned model. With
+`--expect-backend llama` it selects **Summarize text**. With
+`--expect-backend bitnet` it selects the imported **BitNet prose reasoning**
+flow. Each native check verifies a
 native report. Report scripted, native-model and authenticated browser results
 with the exact build tested.

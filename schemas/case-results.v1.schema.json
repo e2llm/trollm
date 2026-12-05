@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Reviewed case-results delivery envelope",
+  "type": "object",
+  "required": [
+    "format",
+    "casePackSha256",
+    "pack",
+    "observations"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": "trollm.case-results.v1"
+    },
+    "casePackSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "pack": {
+      "$ref": "evaluation-case-pack.v1.schema.json"
+    },
+    "observations": {
+      "type": "array",
+      "items": {
+        "$ref": "evaluation-evidence.v1.schema.json"
+      },
+      "maxItems": 16384,
+      "minItems": 1
+    }
+  },
+  "$comment": "The reader also checks canonical case digests, trial identities, source/metric relationships, and the 16 MiB transport bound."
+}

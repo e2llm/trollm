@@ -1,0 +1,320 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Hardware observations from a single consented Android worker",
+  "description": "Offsets are monotonic milliseconds from this worker start. Each optional quantity identifies its actual observed interval. CPU and RSS describe the process; battery counters describe the whole device.",
+  "type": "object",
+  "required": [
+    "format",
+    "sampleCount",
+    "firstOffsetMs",
+    "lastOffsetMs"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": "trollm.android-hardware-profile.v1"
+    },
+    "sampleCount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 300
+    },
+    "firstOffsetMs": {"$ref": "#/$defs/u64"},
+    "lastOffsetMs": {"$ref": "#/$defs/u64"},
+    "processCpuTimeMs": {"$ref": "#/$defs/cpu"},
+    "processPeakRssKiB": {"$ref": "#/$defs/u64Point"},
+    "systemMemory": {"$ref": "#/$defs/memory"},
+    "thermalStatus": {"$ref": "#/$defs/thermalSummary"},
+    "battery": {"$ref": "#/$defs/battery"},
+    "inventory": {"$ref": "#/$defs/inventory"}
+  },
+  "$defs": {
+    "u64": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 18446744073709551615
+    },
+    "positiveU64": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 18446744073709551615
+    },
+    "thermal": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 6
+    },
+    "charge": {
+      "type": "integer",
+      "minimum": -2147483647,
+      "maximum": 2147483647
+    },
+    "energy": {
+      "type": "integer",
+      "minimum": -9223372036854775807,
+      "maximum": 9223372036854775807
+    },
+    "flag": {
+      "type": "boolean"
+    },
+    "u64Point": {
+      "type": "object",
+      "required": [
+        "offsetMs",
+        "value"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "offsetMs": {"$ref": "#/$defs/u64"},
+        "value": {"$ref": "#/$defs/u64"}
+      }
+    },
+    "u64Span": {
+      "type": "object",
+      "required": [
+        "first",
+        "last"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "first": {"$ref": "#/$defs/u64Point"},
+        "last": {"$ref": "#/$defs/u64Point"}
+      }
+    },
+    "positiveU64Point": {
+      "type": "object",
+      "required": [
+        "offsetMs",
+        "value"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "offsetMs": {"$ref": "#/$defs/u64"},
+        "value": {"$ref": "#/$defs/positiveU64"}
+      }
+    },
+    "positiveU64Span": {
+      "type": "object",
+      "required": [
+        "first",
+        "last"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "first": {"$ref": "#/$defs/positiveU64Point"},
+        "last": {"$ref": "#/$defs/positiveU64Point"}
+      }
+    },
+    "thermalPoint": {
+      "type": "object",
+      "required": [
+        "offsetMs",
+        "value"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "offsetMs": {"$ref": "#/$defs/u64"},
+        "value": {"$ref": "#/$defs/thermal"}
+      }
+    },
+    "chargePoint": {
+      "type": "object",
+      "required": [
+        "offsetMs",
+        "value"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "offsetMs": {"$ref": "#/$defs/u64"},
+        "value": {"$ref": "#/$defs/charge"}
+      }
+    },
+    "chargeSpan": {
+      "type": "object",
+      "required": [
+        "first",
+        "last"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "first": {"$ref": "#/$defs/chargePoint"},
+        "last": {"$ref": "#/$defs/chargePoint"}
+      }
+    },
+    "energyPoint": {
+      "type": "object",
+      "required": [
+        "offsetMs",
+        "value"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "offsetMs": {"$ref": "#/$defs/u64"},
+        "value": {"$ref": "#/$defs/energy"}
+      }
+    },
+    "energySpan": {
+      "type": "object",
+      "required": [
+        "first",
+        "last"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "first": {"$ref": "#/$defs/energyPoint"},
+        "last": {"$ref": "#/$defs/energyPoint"}
+      }
+    },
+    "flagPoint": {
+      "type": "object",
+      "required": [
+        "offsetMs",
+        "value"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "offsetMs": {"$ref": "#/$defs/u64"},
+        "value": {"$ref": "#/$defs/flag"}
+      }
+    },
+    "flagSpan": {
+      "type": "object",
+      "required": [
+        "first",
+        "last"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "first": {"$ref": "#/$defs/flagPoint"},
+        "last": {"$ref": "#/$defs/flagPoint"},
+        "observedSamples": {"type": "integer", "minimum": 1, "maximum": 300},
+        "changedWhileObserved": {"type": "boolean"}
+      },
+      "dependentRequired": {
+        "observedSamples": ["changedWhileObserved"],
+        "changedWhileObserved": ["observedSamples"]
+      }
+    },
+    "cpu": {
+      "type": "object",
+      "required": [
+        "first",
+        "last"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "first": {"$ref": "#/$defs/u64Point"},
+        "last": {"$ref": "#/$defs/u64Point"},
+        "deltaMs": {"$ref": "#/$defs/u64"}
+      }
+    },
+    "thermalSummary": {
+      "type": "object",
+      "required": [
+        "first",
+        "last",
+        "max"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "first": {"$ref": "#/$defs/thermalPoint"},
+        "last": {"$ref": "#/$defs/thermalPoint"},
+        "max": {"$ref": "#/$defs/thermalPoint"}
+      }
+    },
+    "memory": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {
+        "totalBytes": {"$ref": "#/$defs/positiveU64Span"},
+        "availableBytes": {"$ref": "#/$defs/u64Span"},
+        "minAvailableBytes": {"$ref": "#/$defs/u64Point"},
+        "lowMemoryObserved": {"$ref": "#/$defs/flag"}
+      },
+      "minProperties": 1,
+      "dependentRequired": {
+        "availableBytes": [
+          "minAvailableBytes"
+        ],
+        "minAvailableBytes": [
+          "availableBytes"
+        ]
+      }
+    },
+    "battery": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {
+        "chargeCounterMicroampereHours": {"$ref": "#/$defs/chargeSpan"},
+        "energyCounterNanowattHours": {"$ref": "#/$defs/energySpan"},
+        "charging": {"$ref": "#/$defs/flagSpan"},
+        "plugged": {"$ref": "#/$defs/flagSpan"}
+      },
+      "minProperties": 1
+    },
+    "inventory": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {
+        "supportedAbis": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "arm64-v8a",
+              "armeabi-v7a",
+              "armeabi",
+              "x86",
+              "x86_64",
+              "riscv64"
+            ]
+          }
+        },
+        "cpuFeatures": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "neon",
+              "fp16",
+              "dotprod",
+              "i8mm",
+              "sve",
+              "sve2"
+            ]
+          }
+        },
+        "advertisedGlesVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "advertisedVulkanVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "compiledRuntimes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "llama-cpp",
+              "bitnet-i2s",
+              "stub"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

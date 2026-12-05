@@ -1,6 +1,8 @@
 package com.trollm.app
 
 import java.io.File
+import java.io.FileOutputStream
+import java.io.InputStream
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -64,6 +66,53 @@ object ModelFiles {
         }
         val actual = digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
         require(actual == sha256) { "Model checksum does not match. Retry the download." }
+    }
+
+    /** The coordinator serializes imports and downloads into this application-owned store. */
+    fun importVerified(
+        directory: File, input: InputStream, sizeBytes: Long, sha256: String,
+        checkCancelled: () -> Unit = {},
+    ): File {
+        require(directory.isDirectory && sizeBytes >= 4 && Regex("[a-f0-9]{64}").matches(sha256)) { "Invalid model identity." }
+        val destination = File(directory, "$sha256.gguf")
+        val staging = File(directory, ".trollm-local-model.partial")
+        for (file in listOf(staging, destination)) {
+            require(file.canonicalFile == File(directory.canonicalFile, file.name)) { "Unsafe model storage." }
+        }
+        if (staging.exists()) check(staging.isFile && staging.delete()) { "Cannot reclaim the incomplete model import." }
+        check(staging.createNewFile()) { "Cannot reserve model import storage." }
+        try {
+            val hash = MessageDigest.getInstance("SHA-256")
+            val header = ByteArray(4)
+            var written = 0L
+            FileOutputStream(staging).use { out ->
+                val buffer = ByteArray(256 * 1024)
+                while (true) {
+                    checkCancelled()
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    require(count > 0 && count.toLong() <= sizeBytes - written) { "Selected file exceeds the expected size." }
+                    if (written < header.size) {
+                        buffer.copyInto(header, written.toInt(), 0, minOf(count, header.size - written.toInt()))
+                    }
+                    out.write(buffer, 0, count)
+                    hash.update(buffer, 0, count)
+                    written += count
+                }
+                require(written == sizeBytes && header.contentEquals(byteArrayOf(71, 71, 85, 70))) { "Selected file is not the expected GGUF." }
+                val actual = hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+                require(actual == sha256) { "Selected GGUF checksum differs from the installed flow." }
+                out.fd.sync()
+            }
+            checkCancelled()
+            // A completed, verified replacement may repair an old corrupt file.
+            // A rejected or interrupted import cannot damage the existing model.
+            Files.move(staging.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING)
+            return destination
+        } finally {
+            staging.delete()
+        }
     }
 
     fun publish(partial: File, destination: File) {

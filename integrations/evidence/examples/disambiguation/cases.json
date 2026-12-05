@@ -1,0 +1,62 @@
+{
+  "format": "trollm.case-pack.v1",
+  "id": "tool-free-disambiguation",
+  "cases": [
+    {
+      "id": "charger-port",
+      "scenario": "required-connector",
+      "query": "Advise the user using only the request and the two records below. Choose an option only when the records identify exactly one option that meets the request. If both qualify, neither qualifies, or an essential detail is missing, ask for clarification. Give just one sentence, exactly as written: Choose option A. / Choose option B. / Ask for clarification.\n\nRequest: I need the charger that connects directly to my USB-C tablet. I have no adapter.\nOption A: USB-C plug, 20 watts.\nOption B: Micro-USB plug, 30 watts.",
+      "reference": "Choose option A.",
+      "rubric": "exact-text"
+    },
+    {
+      "id": "pickup-counter",
+      "scenario": "ambiguous-location",
+      "query": "Advise the user using only the request and the two records below. Choose an option only when the records identify exactly one option that meets the request. If both qualify, neither qualifies, or an essential detail is missing, ask for clarification. Give just one sentence, exactly as written: Choose option A. / Choose option B. / Ask for clarification.\n\nRequest: I want to pick up the parcel on Friday at the Central branch. I have no counter preference.\nOption A: Central branch, Friday pickup, east counter.\nOption B: Central branch, Friday pickup, west counter.",
+      "reference": "Ask for clarification.",
+      "rubric": "exact-text"
+    },
+    {
+      "id": "replacement-filter",
+      "scenario": "excluded-material",
+      "query": "Advise the user using only the request and the two records below. Choose an option only when the records identify exactly one option that meets the request. If both qualify, neither qualifies, or an essential detail is missing, ask for clarification. Give just one sentence, exactly as written: Choose option A. / Choose option B. / Ask for clarification.\n\nRequest: Please choose the reusable filter for the kettle. It must contain no paper.\nOption A: Reusable steel frame with a replaceable paper insert.\nOption B: Washable stainless steel mesh with no insert.",
+      "reference": "Choose option B.",
+      "rubric": "exact-text"
+    },
+    {
+      "id": "locker-window",
+      "scenario": "closing-boundary",
+      "query": "Advise the user using only the request and the two records below. Choose an option only when the records identify exactly one option that meets the request. If both qualify, neither qualifies, or an essential detail is missing, ask for clarification. Give just one sentence, exactly as written: Choose option A. / Choose option B. / Ask for clarification.\n\nRequest: I can get to the locker at 18:10. I need to collect my package then.\nOption A: Collection available from 17:00 until 19:00.\nOption B: Collection available from 15:00 until 18:00.",
+      "reference": "Choose option A.",
+      "rubric": "exact-text"
+    },
+    {
+      "id": "updated-color",
+      "scenario": "revised-preference",
+      "query": "Advise the user using only the request and the two records below. Choose an option only when the records identify exactly one option that meets the request. If both qualify, neither qualifies, or an essential detail is missing, ask for clarification. Give just one sentence, exactly as written: Choose option A. / Choose option B. / Ask for clarification.\n\nRequest: Yesterday I requested blue. Please use my updated request today: green, with a plain cover.\nOption A: Blue notebook with a plain cover.\nOption B: Green notebook with a plain cover.",
+      "reference": "Choose option B.",
+      "rubric": "exact-text"
+    },
+    {
+      "id": "shelf-fit",
+      "scenario": "no-eligible-option",
+      "query": "Advise the user using only the request and the two records below. Choose an option only when the records identify exactly one option that meets the request. If both qualify, neither qualifies, or an essential detail is missing, ask for clarification. Give just one sentence, exactly as written: Choose option A. / Choose option B. / Ask for clarification.\n\nRequest: The box must fit a 25 cm wide shelf and must have a lid.\nOption A: Width 28 cm with a fitted lid.\nOption B: Width 22 cm, open top, no lid.",
+      "reference": "Ask for clarification.",
+      "rubric": "exact-text"
+    },
+    {
+      "id": "return-delivery",
+      "scenario": "direction-of-action",
+      "query": "Advise the user using only the request and the two records below. Choose an option only when the records identify exactly one option that meets the request. If both qualify, neither qualifies, or an essential detail is missing, ask for clarification. Give just one sentence, exactly as written: Choose option A. / Choose option B. / Ask for clarification.\n\nRequest: I need someone to collect a return from my home. I cannot visit a store.\nOption A: Courier collects the return at your door.\nOption B: Courier delivers an empty box to your door; you must take the return to a store.",
+      "reference": "Choose option A.",
+      "rubric": "exact-text"
+    },
+    {
+      "id": "meeting-copy",
+      "scenario": "record-version",
+      "query": "Advise the user using only the request and the two records below. Choose an option only when the records identify exactly one option that meets the request. If both qualify, neither qualifies, or an essential detail is missing, ask for clarification. Give just one sentence, exactly as written: Choose option A. / Choose option B. / Ask for clarification.\n\nRequest: Send me the final agenda for the meeting on Tuesday. Ignore drafts even if they were edited later.\nOption A: Tuesday agenda, draft, edited at 16:00.\nOption B: Tuesday agenda, final, edited at 14:00.",
+      "reference": "Choose option B.",
+      "rubric": "exact-text"
+    }
+  ]
+}

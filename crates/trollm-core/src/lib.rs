@@ -5,8 +5,10 @@
 
 pub mod artifact_view;
 pub mod artifacts;
+pub mod coder_replay;
 pub mod error;
 pub mod events;
+pub mod evidence;
 pub mod exec;
 pub mod fence;
 mod json_size;

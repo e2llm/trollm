@@ -32,7 +32,15 @@ data class FlowSetupOverrides(
         return defaults.copy(
             models = defaults.models.mapValues { (slot, model) -> models[slot]?.applyTo(model) ?: model },
             connections = defaults.connections.mapValues { (name, connection) ->
-                connections[name]?.let { connection.copy(url = it.also(::validateSetupUrl)) } ?: connection
+                val override = connections[name] ?: return@mapValues connection
+                if (connection.isAnonymous) {
+                    require(ConnectionInput.canonicalEndpoint(override) == ConnectionInput.canonicalEndpoint(connection.url)) {
+                        "Use the endpoint declared by this flow for $name. Restore defaults."
+                    }
+                    connection
+                } else {
+                    connection.copy(url = override.also(::validateSetupUrl))
+                }
             },
         )
     }

@@ -1,0 +1,74 @@
+schemaVersion: ledger.task-registry.v1
+id: hardware-model-check
+version: 1
+tasks:
+  initial:
+    model: reasoner
+    prompt: prompts/delivery.md
+    tools: []
+    maxOutputTokens: 32
+    generationTimeoutS: 35
+    loop: { maxSteps: 1 }
+    outputContract:
+      outputs:
+        decision: { from: model, type: prose }
+  delivery-1:
+    model: reasoner
+    prompt: prompts/delivery.md
+    tools: []
+    maxOutputTokens: 32
+    generationTimeoutS: 35
+    loop: { maxSteps: 1 }
+    outputContract:
+      outputs:
+        decision: { from: model, type: prose }
+  fit-1:
+    model: reasoner
+    prompt: prompts/fit.md
+    tools: []
+    maxOutputTokens: 32
+    generationTimeoutS: 35
+    loop: { maxSteps: 1 }
+    outputContract:
+      outputs:
+        decision: { from: model, type: prose }
+  delivery-2:
+    model: reasoner
+    prompt: prompts/delivery.md
+    tools: []
+    maxOutputTokens: 32
+    generationTimeoutS: 35
+    loop: { maxSteps: 1 }
+    outputContract:
+      outputs:
+        decision: { from: model, type: prose }
+  fit-2:
+    model: reasoner
+    prompt: prompts/fit.md
+    tools: []
+    maxOutputTokens: 32
+    generationTimeoutS: 35
+    loop: { maxSteps: 1 }
+    outputContract:
+      outputs:
+        decision: { from: model, type: prose }
+  delivery-3:
+    model: reasoner
+    prompt: prompts/delivery.md
+    tools: []
+    maxOutputTokens: 32
+    generationTimeoutS: 35
+    loop: { maxSteps: 1 }
+    outputContract:
+      outputs:
+        decision: { from: model, type: prose }
+  fit-3:
+    model: reasoner
+    prompt: prompts/fit.md
+    tools: []
+    maxOutputTokens: 32
+    generationTimeoutS: 35
+    loop: { maxSteps: 1 }
+    outputContract:
+      outputs:
+        decision: { from: model, type: prose }

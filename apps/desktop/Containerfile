@@ -12,7 +12,8 @@ RUN npm ci --ignore-scripts --no-audit --no-fund --fetch-retries=2 --fetch-timeo
 COPY apps/desktop/web/ ./
 COPY scripts/make_desktop_web_notices.mjs /src/scripts/
 COPY apps/flow-review/web/scripts/build-notices.mjs /src/apps/flow-review/web/scripts/
-RUN npm audit --audit-level=low && npm run build
+# CI rewrites this literal per job so the checks execute on a cache hit.
+RUN test -n TROLLM_CI_VERIFY_THIS_RUN && npm audit --audit-level=low && npm run build
 
 FROM ${RUST_IMAGE} AS server
 ARG TARGETARCH=amd64
@@ -30,18 +31,30 @@ COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY crates/ crates/
 COPY schemas/ schemas/
 COPY apps/desktop/server/ apps/desktop/server/
-COPY apps/flow-review/server/ apps/flow-review/server/
+# Keep the workspace member and locked resolution loadable for Cargo.
+# This stage only compiles the selected product.
+COPY apps/flow-review/server/Cargo.toml apps/flow-review/server/Cargo.toml
+RUN mkdir -p apps/flow-review/server/src && touch apps/flow-review/server/src/main.rs
 COPY flows/starters/browser-summary/setup.json flows/starters/browser-summary/setup.json
+COPY flows/diagnostics/hardware-model-check/hardware-model-check.tar flows/diagnostics/hardware-model-check/references.json flows/diagnostics/hardware-model-check/
 COPY scripts/make_flow_review_notices.py scripts/
 COPY scripts/android/make_apk_notices.py scripts/android/
 COPY licenses/upstream/ licenses/upstream/
 # These native grammar/vocabulary tests use a generated fixture, not model weights.
 # The successful native build is reused for the release executable and notices.
 RUN rustup run 1.90.0 cargo test --locked --release --target x86_64-unknown-linux-gnu \
-      -p trollm-models --features llama --lib \
+      -p trollm-models --features llama --lib --no-run \
     && rustup run 1.90.0 cargo build --locked --release --target x86_64-unknown-linux-gnu \
       -p trollm-desktop --bin trollm-desktop --no-default-features --features llama \
-      --message-format=json-render-diagnostics > /cargo-build.jsonl \
+      --message-format=json-render-diagnostics > /cargo-build.jsonl
+# Run the compiled libtest binary from the package directory as Cargo would.
+# This avoids recompiling when a warm CI build restores an identical source
+# tree with different checkout timestamps.
+RUN test -n TROLLM_CI_VERIFY_THIS_RUN \
+    && native_tests="$(find /src/target/x86_64-unknown-linux-gnu/release/deps -maxdepth 1 \
+      -type f -name 'trollm_models-*' -executable)" \
+    && test -x "$native_tests" \
+    && (cd crates/trollm-models && "$native_tests") \
     && python3 scripts/make_flow_review_notices.py collect --component desktop \
       --build-messages /cargo-build.jsonl \
       --sysroot "$(rustup run 1.90.0 rustc --print sysroot)" /out/notices \

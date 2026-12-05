@@ -15,7 +15,9 @@ gradle.projectsEvaluated {
     def buildType = app.findProperty('trollm.androidBuildType') ?: 'debug'
     if (!(buildType in ['debug', 'release'])) throw new GradleException('Invalid Android build type')
     def runtimeConfiguration = "${buildType}RuntimeClasspath".toString()
-    def applicationRef = "trollm-android-${buildType}".toString()
+    def diagnostic = (app.findProperty('trollm.diagnostic') ?: 'false') == 'true'
+    if (diagnostic && buildType != 'release') throw new GradleException('Diagnostic SBOM requires release configuration')
+    def applicationRef = diagnostic ? 'trollm-android-diagnostic-release' : "trollm-android-${buildType}".toString()
     app.tasks.register('exportAndroidSbom') {
         def destination = app.layout.buildDirectory.file('reports/android-sbom.json')
         outputs.file(destination)
@@ -52,10 +54,14 @@ gradle.projectsEvaluated {
                     reference(it.selected.id)
                 }.unique().sort()]
             }.sort { it.ref }
+            def properties = [[name: 'trollm:configuration', value: runtimeConfiguration]]
+            if (diagnostic) {
+                properties.add([name: 'trollm:applicationId', value: 'com.trollm.app.diagnostic.rc'])
+                properties.add([name: 'trollm:variant', value: 'diagnostic'])
+            }
             def bom = [bomFormat: 'CycloneDX', specVersion: '1.5', version: 1,
                 metadata: [component: [type: 'application', 'bom-ref': applicationRef,
-                    name: applicationRef], properties: [
-                    [name: 'trollm:configuration', value: runtimeConfiguration]]],
+                    name: applicationRef], properties: properties],
                 components: components, dependencies: dependencies]
             output.parentFile.mkdirs()
             output.setText(JsonOutput.prettyPrint(JsonOutput.toJson(bom)) + '\n', 'UTF-8')

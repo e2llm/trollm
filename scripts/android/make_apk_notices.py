@@ -24,7 +24,7 @@ def runtime_packages(metadata):
         seen.add(identifier)
         pending.extend(dep['pkg'] for dep in nodes[identifier]['deps']
                        if any(kind['kind'] is None for kind in dep['dep_kinds']))
-    return sorted((packages[p] for p in seen if packages[p]['source'] is not None),
+    return sorted((packages[p] for p in seen if packages[p]['source'] is not None or packages[p]['name'] == 'llama-cpp-sys-2'),
                   key=lambda p: (p['name'], p['version']))
 
 
@@ -96,6 +96,11 @@ def collect(root, metadata, android, ndk, output, rust_sysroot):
             raise ValueError('missing Rust license text: ' + package['name'])
         label = package['name'] + ' ' + package['version']
         source = 'https://docs.rs/crate/' + package['name'] + '/' + package['version'] + '/source/'
+        if package['source'] is None:
+            vendor = root / 'crates/trollm-models/vendor/llama-cpp-sys-2'
+            if directory.resolve() != vendor.resolve():
+                raise ValueError('unexpected native source path')
+            source = 'Matching trollm source: crates/trollm-models/vendor/llama-cpp-sys-2/'
         sections.append('\nRust package: ' + label + '\nDeclared license: ' + declared + '\n' + source + '\n')
         for path in files:
             relative = path.relative_to(directory).as_posix()
@@ -159,20 +164,24 @@ def main():
     parser.add_argument('--android-inventory', type=Path, required=True)
     parser.add_argument('--ndk', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--backend', choices=('stub', 'llama'), required=True)
+    parser.add_argument('--backend', choices=('stub', 'llama', 'bitnet'), required=True)
+    parser.add_argument('--abi', action='append', choices=('arm64-v8a', 'armeabi-v7a', 'x86_64'))
     parser.add_argument('--cargo-metadata', type=Path)
     parser.add_argument('--rust-sysroot', type=Path, help='override the selected rustc sysroot')
     parser.add_argument('--delivery-output', type=Path)
     args = parser.parse_args()
+    if args.backend == 'bitnet' and args.abi and args.abi != ['arm64-v8a']:
+        parser.error('The Android BitNet pilot supports arm64-v8a')
     root = Path(__file__).resolve().parents[2]
     if args.cargo_metadata:
         metadata = json.loads(args.cargo_metadata.read_text())
     else:
+        targets = {'arm64-v8a': 'aarch64-linux-android', 'armeabi-v7a': 'armv7-linux-androideabi', 'x86_64': 'x86_64-linux-android'}
+        abis = args.abi or (('arm64-v8a',) if args.backend == 'bitnet' else targets)
         metadata = combine_metadata([json.loads(subprocess.check_output([
             'cargo', 'metadata', '--locked', '--format-version', '1',
             '--filter-platform', target, '--features', 'trollm-uniffi/' + args.backend,
-        ], cwd=root)) for target in (
-            'aarch64-linux-android', 'armv7-linux-androideabi', 'x86_64-linux-android')])
+        ], cwd=root)) for target in (targets[abi] for abi in abis)])
     rust_sysroot = args.rust_sysroot or Path(subprocess.check_output(
         [os.environ.get('RUSTC') or 'rustc', '--print', 'sysroot'], cwd=root, text=True).strip())
     collect(root, metadata, json.loads(args.android_inventory.read_text()), args.ndk, args.output, rust_sysroot)

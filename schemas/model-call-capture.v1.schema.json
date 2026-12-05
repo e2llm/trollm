@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Opt-in local application model-call samples",
+  "type": "object", "additionalProperties": false,
+  "required": ["format", "runId", "calls", "omittedCalls"],
+  "properties": {
+    "format": {"const": "trollm.model-call-capture.v1"},
+    "runId": {"type": "string", "minLength": 1, "maxLength": 128},
+    "omittedCalls": {"$ref": "#/$defs/u64"},
+    "calls": {"type": "array", "maxItems": 4096, "items": {"$ref": "#/$defs/call"}}
+  },
+  "$defs": {
+    "u64": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+    "duration": {
+      "type": "object", "additionalProperties": false, "required": ["secs", "nanos"],
+      "properties": {
+        "secs": {"$ref": "#/$defs/u64"}, "nanos": {"type": "integer", "minimum": 0, "maximum": 999999999}
+      }
+    },
+    "call": {
+      "type": "object", "additionalProperties": false, "required": ["eventSeq", "request"],
+      "properties": {
+        "eventSeq": {"type": "integer", "minimum": 1, "maximum": 18446744073709551615},
+        "responseText": {"type": ["string", "null"], "description": "Omit when the original response is unavailable. Null means the adapter returned an error without a response."},
+        "request": {
+          "type": "object", "additionalProperties": false,
+          "required": ["prompt", "grammarGbnf", "maxTokens", "maxDuration", "stop"],
+          "properties": {
+            "prompt": {"type": "string"}, "grammarGbnf": {"type": ["string", "null"]},
+            "maxTokens": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+            "maxDuration": {"anyOf": [{"$ref": "#/$defs/duration"}, {"type": "null"}]},
+            "stop": {"type": "array", "items": {"type": "string"}, "maxItems": 64}
+          }
+        }
+      }
+    }
+  },
+  "$comment": "The verifier additionally enforces total UTF-8 bytes, unique sequence references and correspondence to a single main journal."
+}

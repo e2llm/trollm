@@ -31,8 +31,10 @@ Cancelling a download asks for
 confirmation before discarding that model's partial transfer and stopping the
 remaining batch queue. Ready models stay saved.
 
-The screens share a light/dark Material theme with compact Up/title headers.
-**Manage flows** groups import, connection and Moray actions. Input, download
+The app follows the system's light or dark appearance. Filled buttons start the
+primary task. Outlined buttons provide secondary actions, and chevrons open
+details or choices. **Manage flows** sits beside the library title and groups
+import, connection and Moray actions. Input, download
 requirements and connection prerequisites share a flow screen; visiting a
 connection keeps that flow's draft and exact identity. Explicit Start hands off
 through a retained owner, so rotation reattaches to its result. A restored
@@ -206,8 +208,12 @@ acquisition.
 Gradle builds a host library for metadata, generates Kotlin bindings with the
 workspace's bindgen shim, and cross-compiles Rust for arm64-v8a, armeabi-v7a and
 x86_64. Generated bindings live in `app/build/generated/uniffi`; native outputs
-live in `app/src/main/jniLibs`. The debug APK is under
+live under `app/build/generated/jniLibs`, separated by backend and ABI set. The debug APK is under
 `app/build/outputs/apk/debug/`. Keep generated files out of source control.
+The [BitNet reasoner pilot](../../docs/BITNET-PILOT.md) uses the opt-in
+`bitnet` feature on ARM64. Its setup checks the model
+engine before a download.
+
 For a smaller development build, select supported ABIs explicitly:
 
 ```sh
@@ -217,7 +223,7 @@ python3 ../../scripts/check-android-apk.py app/build/outputs/apk/debug/app-debug
   --backend llama --abi arm64-v8a
 ```
 
-Omitting `trollm.androidAbis` retains all three ABIs; the APK checker also defaults
+Omitting `trollm.androidAbis` for `llama` or `stub` retains all three ABIs; the APK checker also defaults
 to all three. Repeat `--abi` to validate a selected subset. The packaged ABI set
 must match, including each bridge and the native C++ runtime when using llama.
 Set `-Ptrollm.buildRoot=/path/to/builds` to place Gradle outputs elsewhere (a
@@ -306,6 +312,12 @@ size/SHA-256 and publishes immutable hash-named files in app-specific external
 storage. Rust rehashes weights before native loading. Advanced per-flow settings
 can override model identities/settings and MCP endpoints or restore the pinned defaults;
 effective model paths/settings are saved per run for cold resume.
+
+A flow can select a public MCP service with an explicit `"auth": "anonymous"`
+connection in its setup. **No sign-in required** shows the destination before
+Start. The worker uses that fixed HTTPS endpoint without an account on Start and
+cold Resume. To move a reviewed public read to another service, discover it at
+the new address and import the newly derived bundle. [Review a tool connection](../../integrations/mcp/README.md)
 
 Legacy `models/<slot>.gguf` plus matching `models/<slot>.gguf.sha256` remain
 supported. Manual Bearer tokens are captured per gateway. OAuth runs retain the
@@ -437,3 +449,222 @@ code containing those capabilities. Importing a flow alone cannot upgrade an old
 APK. Existing exact lookup and strict numeric ordering remain the defaults. Follow
 [product versioning](../../docs/VERSIONING.md) when distributing new APK bytes;
 source-only backports do not allocate a new app build identity.
+
+## Diagnostic APK
+
+The private RC appears as **trollm Diagnostics RC**. Its stable package ID,
+`com.trollm.app.diagnostic.rc`, gives it its own run history and model store
+alongside the earlier lab and Replay Trial apps. On first use, choose a bundled
+flow and prepare its suggested models in the RC app.
+
+Build and sign this internal APK with the SDK and explicit release-signing
+inputs above. It has arm64-v8a
+libraries, API 33 minimum, a non-debuggable release build with R8 optimization,
+and the real BitNet and ordinary llama.cpp engines. The RC OAuth redirect is
+`com.trollm.app.diagnostic.rc://oauth/callback`.
+
+Use the previous release commands with `-Ptrollm.diagnostic=true
+-Ptrollm.rustFeatures=bitnet -Ptrollm.androidAbis=arm64-v8a`; also pass
+`--backend bitnet` when generating notices. After assembling, check the APK
+with `apksigner verify` and `aapt dump badging`. The APK should report only arm64-v8a, and the app should use the diagnostic package ID.
+
+Reserve the handset's first RC installation for its permanent-signed APK.
+Use `apksigner verify --print-certs` to compare certificates before updating it
+in place. Keep the earlier installations to reopen their existing runs there.
+
+## Run evidence on Android
+
+The ordinary **trollm** app and **trollm Diagnostics RC** both support
+opt-in run capture, handset measurements, local model-call replay and
+reviewed export. Each app uses its own models and run history.
+
+For your own run, choose **Save extra run details → Measurements and text**
+before **Start run**. Reopen the completed run from **Run history**. Under
+**Saved run data**, tap **View prompts and replies** and select a prompt.
+**Run this prompt again…** opens the settings. Tap **Run again** to generate
+another reply using the original local model and saved input. Tool actions
+stay off. This comparison has no independent reference answer.
+[Improve a flow with run evidence](../../docs/DIAGNOSTIC-AND-HOSTED.md)
+
+For a reviewed set from a workstation, copy the JSON from the preparation
+command to **Downloads** on the phone. On the matching verified model's
+setup card, tap **Run prompts from a file…**, then **Choose file**. Check
+the settings, choose what to save, and tap **Run saved prompt** or **Run
+saved prompts**. Open **Manage flows → Prompt reruns** to inspect, save
+or delete a completed session. [Prepare a file on the workstation](../../integrations/evidence/replay/README.md#run-saved-calls-on-a-diagnostic-phone)
+
+**Save extra run details** defaults to **Off** at each Start and cold
+Resume. **Measurements only** keeps timing, device readings and identifiers.
+**Measurements and text** can also include prompts, replies and tool results.
+The bundle's optional root setup
+field `diagnosticCapture` caps this choice at `off`, `receipts` or
+`content`. A held worker keeps its current consent while paused. A restarted
+app needs explicit Resume. Neither the flow setup nor a saved run can enable
+capture or choose an export destination. In a diagnostic lab build, an authorized computer recording a system trace
+can collect model phase names and temporary IDs during a consenting worker.
+[Android lab traces](../../integrations/evidence/ANDROID-PERFETTO.md)
+
+The **Saved run data** section shows checkpoints created by the real worker.
+A run keeps the latest completed diagnostic checkpoint, keyed by run and
+worker UUID; the app retains up to 12 reports. Reports are replaced only by a
+subsequent opt-in checkpoint for that run, and the panel can delete a stopped
+worker's capture. The in-memory portion since a checkpoint is lost on hard
+process termination. The service samples process PSS in KiB and Android's
+thermal status at a nominal one-second interval. Available hardware readings
+also include battery temperature, current and voltage and Android's thermal
+headroom estimate. A short run may have no samples. Treat PSS as a process
+sample and thermal status as an Android category. The report leaves unmeasured
+model phases null.
+
+The default receipt export includes numerical timings, model and flow pins,
+the base APK checksum, software/SoC identity, original model event sequence
+and digest, and hashes of content. The content option retains at most 32
+whole requests inside a 256 KiB text budget. The preview includes the retained
+model capture and bounded copies of the worker's main and proxy journal
+intervals, with original event sequences and hashes, omitted-record counts
+and explicit coverage status. Each checkpoint freezes the interval that
+worker was authorized to capture. It filters recognized credential fields and recognizable
+credential text, and marks any altered capture as redacted. Read the preview
+before sharing. Arbitrary secret text in a prompt, user input or tool response
+may not be recognizable. Android share or the file picker leaves the exported
+copy in the selected destination's custody.
+
+**Device measurements** shows measured process CPU time, memory and system
+pressure, thermal state and the battery counters available to Android. In **trollm Diagnostics RC**, open a verified model in **Setup details →
+Check this model** for a separate bounded comparison. It creates a separate tool-free run with the selected local weights.
+[Hardware profiling and timing boundaries](../../integrations/evidence/ANDROID-HARDWARE-PROFILING.md)
+
+An operator can configure a separate HTTPS evidence receiver and its bearer
+token in **Saved run data → More saved data options**. The app stores the token in its encrypted vault.
+Preview the intended export, check the displayed byte count and origin, then
+select **Send**. An explicit reviewed content export can also be sent. The app
+uses the export's SHA-256 as its storage key and disallows redirects. After
+acceptance, choose a separate MLflow delivery or, for a reviewed case pack,
+a new EvalHub evaluation when the receiver enables it.
+
+### Import a measured Genie device profile
+
+Use a separately provisioned device-qualified model and QAIRT runtime to
+measure the phone. In the diagnostic app, open **Manage flows → Genie device
+profile**. Use **Choose verified envelope** and then **Verify original
+profile** to select the two local files. The app verifies the original
+SHA-256 and the reported measurements and matches the manufacturer, SoC,
+model, Android API and firmware build against this phone. It saves the
+verified envelope on the device and displays Genie's metrics in their
+original units with the QNN HTP configuration. Confirm hardware residency
+independently on the physical target.
+
+Review the saved profile, then choose **Save file**, **Share profile** or
+**Send profile…** to a configured evidence receiver. After a successful
+send, **Queue MLflow metrics…** requests a separate delivery.
+[Qualcomm profile handoff](../../integrations/evidence/GENIE-PROFILE.md)
+
+### Install private model weights from a file
+
+In the diagnostic APK, open the flow’s setup, expand the model details, and choose
+**Use local GGUF** for the missing slot. Select the approved file with Android’s
+document picker. The app streams the selected bytes into its own model store,
+checks the file size, GGUF header and full SHA-256 against the installed flow,
+and records the same local readiness receipt used for a download. A failed
+import preserves a previously installed model. This supports an offline or
+privately transferred candidate without placing an access token in its bundle.
+
+### Segmented local capture for longer runs
+
+Choose **Measurements only** or **Measurements and text** before Start or
+cold Resume. The bundle may cap the choice. **Off** is the default. A held
+worker keeps its original choice on warm Resume. Each cold reconstruction
+has a separate worker identity and consent boundary.
+
+The app also writes bounded app-private segments while an opted-in
+worker runs. The standard diagnostic preview and export retain their existing
+format and limits. The **Segmented diagnostic archives** panel lists the
+available stopped workers, including an interrupted worker that committed
+segments before its last ordinary checkpoint.
+
+After choosing a capture level, tap the **Compact** selector by **Archive
+budget** to see the size limits and choose **Compact** or **Extended**.
+Compact is the default for each new worker. The storage selection belongs to the
+operator.
+
+| Stream | Consent | Compact | Extended |
+| --- | --- | --- | --- |
+| Receipts | Receipts or content | 1 MiB | 4 MiB |
+| Effective prompts, grammar, stops and responses | Content | 2 MiB | 32 MiB |
+| Redacted main journal records | Content | 1 MiB | 16 MiB |
+| Redacted proxy journal records | Content | 1 MiB | 12 MiB |
+
+Each part is at most 256 KiB. The app admits at most 12 worker archives with
+at most 192 MiB in combined stream reservations. Delete an older saved run's
+diagnostics to free its slot and reservation. The preview shows the actual
+storage use and selected limit. When a stream exhausts its
+quota, the manifest reports omissions and the last observed sequence. It also
+records the independent main and proxy consent watermarks. An unavailable
+starting watermark leaves its stream empty. The source journal stays in its
+original format. The post-append observer saves the rendered request sent at
+the executor boundary, with the generation bounds from the model-call receipt.
+Model adapters may further bound context or time within a call.
+
+Open the archived worker when the run has no active worker. Review its manifest, omission counts and individual parts. **Save all as ZIP** streams that worker’s complete retained archive to the file you select. Content captures can include prompts, replies and tool observations. Each part is checked against the reviewed manifest while writing. You can also save one file at a time. On a workstation, unpack and verify a ZIP into a new private directory.
+
+```sh
+python3 scripts/android/unpack_diagnostic_archive.py worker.zip --output private-worker
+```
+
+A hard stop retains the last committed segment prefixes. The exported manifest
+marks a worker that did not checkpoint as interrupted. A missing part or a
+changed committed prefix fails verification. A truncated, uncommitted suffix
+does not enlarge the reviewed scope. A later worker cannot append to the older
+worker's archive.
+
+Run the offline verifier with the manifest. If you have the original private
+journals, provide one or both paths to verify the exact original record hashes
+as well. Keep those journals local.
+
+```sh
+python3 scripts/android/verify_segment_archive.py /private/worker/manifest.json
+python3 scripts/android/verify_segment_archive.py /private/worker/manifest.json \
+  --main-journal /private/original/events.jsonl \
+  --proxy-journal /private/original/proxy.events.jsonl
+```
+
+The verifier reports counts, omitted records, integrity failures and the number
+of unredacted requests joined to numerical receipts. Its output contains no
+prompt, response, or journal text.
+
+### Reviewed cases on a phone
+
+Generate both installable archives on a workstation from one reviewed
+`trollm.case-pack.v1`. The default uses eight independently labelled,
+tool-free disambiguation cases. Use `--cases /path/to/reviewed-cases.json` for
+another reviewed pack of at most 32 cases.
+
+```sh
+python3 integrations/evidence/examples/disambiguation/make_bundle.py \
+  --android-candidate qwen /tmp/qwen-candidate.tar
+python3 integrations/evidence/examples/disambiguation/make_bundle.py \
+  --android-candidate bitnet /tmp/bitnet-candidate.tar
+```
+
+Supply the printed archive checksum in **Import flow file** when choosing a
+reviewed candidate. A setup model URL of `urn:sha256:<model SHA-256>`
+selects the required local file. In the diagnostic app, choose **Use local
+GGUF** and provide the reviewed bytes. The app checks the exact file size
+and SHA-256 without making a download request. Complete flow setup and run
+with your chosen capture level. The reference answers
+stay in the original pack. A diagnostic receipt identifies a model call's
+case and finish outcome and retains the whole requested case set so omitted
+attempts can be counted. Preserve both exports and their shared case pack
+when scoring. Alternate candidate order and record the Android thermal status
+before and after runs on the same physical device.
+
+For an exact candidate comparison, use a distinct private diagnostic alpha
+version and Android update code from the workspace version metadata. Build it
+in an isolated SDK environment using the diagnostic ARM64 BitNet release
+recipe above. Check the signed package ID and certificate, version, ARM64 ELF
+libraries, notices and APK SHA-256. [Diagnostic APK build](#diagnostic-apk)
+After importing and running the reviewed bundle, its checkpoint
+`installationSha256` should match the candidate handoff. Check the full
+installation, model and recorded request bounds with the scorer’s
+`--handoff` option. Earlier entry-plan-only reports remain usable with
+`--pack`. [Android evidence projection](../../integrations/evidence/README.md)

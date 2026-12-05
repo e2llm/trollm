@@ -9,8 +9,12 @@ use anyhow::{ensure, Context};
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use trollm_core::{artifacts::write_atomic, plan::hex_sha256};
-use trollm_uniffi::configuration::{RunConfiguration, CONFIGURATION_FILE};
-use trollm_uniffi::setup::ConnectionAuth;
+use trollm_uniffi::bundle::MANIFEST_NAME;
+use trollm_uniffi::configuration::{
+    declared_slots, validate_hosted_slots, HostedPin, HostedProfile, HostedProfiles,
+    RunConfiguration, CONFIGURATION_FILE,
+};
+use trollm_uniffi::setup::{ConnectionAuth, FlowSetup};
 use trollm_uniffi::{
     EventLine, RunActivityApi, RunPhaseApi, RunStatusInfo, TrollmError, TrollmRuntime,
 };
@@ -30,7 +34,9 @@ const MAX_RUN_METADATA_BYTES: u64 = 2 * 1024 * 1024;
 const RUN_IDENTITY_VERSION: u8 = 1;
 
 pub const fn backend() -> &'static str {
-    if cfg!(feature = "llama") {
+    if cfg!(feature = "bitnet") {
+        "bitnet"
+    } else if cfg!(feature = "llama") {
         "llama"
     } else if cfg!(feature = "stub") {
         "stub"
@@ -46,6 +52,7 @@ pub struct Host {
     runtime: Arc<TrollmRuntime>,
     pub(crate) connections: Arc<Connections>,
     pub(crate) models: Arc<ModelManager>,
+    hosted_profiles: HostedProfiles,
     pub(crate) sessions: Sessions,
     pub(crate) login_slot: Arc<tokio::sync::Semaphore>,
     pub(crate) import_slot: Arc<tokio::sync::Semaphore>,
@@ -69,6 +76,8 @@ struct Readiness {
     models: Vec<ModelStatus>,
     connections: Vec<ConnectionStatus>,
     blockers: Vec<&'static str>,
+    #[serde(skip)]
+    hosted_pins: BTreeMap<String, HostedPin>,
 }
 
 #[derive(Serialize)]
@@ -150,6 +159,8 @@ struct RunIdentity {
     version: u8,
     flow_sha256: String,
     connections: ConnectionPins,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    hosted_models: BTreeMap<String, HostedPin>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -195,6 +206,18 @@ fn missing_run_identity() -> ApiError {
         "RUN_IDENTITY_UNAVAILABLE",
         "This run cannot resume because its original settings are unavailable.",
     )
+}
+
+fn validate_resume_hosted(installation: &str, pins: &BTreeMap<String, HostedPin>) -> Result<()> {
+    HostedProfiles::from_environment()
+        .and_then(|profiles| profiles.matches(installation, pins))
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::CONFLICT,
+                "HOSTED_PROFILE_CHANGED",
+                "This run cannot resume because its original hosted model profile is unavailable or changed.",
+            )
+        })
 }
 
 fn occupied() -> ApiError {
@@ -251,6 +274,7 @@ impl Host {
         File::open(&data_dir)?.sync_all()?;
         let connections = Connections::open(&data_dir, callback_url)?;
         let models = ModelManager::new(&data_dir)?;
+        let hosted_profiles = HostedProfiles::from_environment()?;
         let runtime = TrollmRuntime::new(
             data_dir
                 .to_str()
@@ -276,12 +300,17 @@ impl Host {
             runtime,
             connections,
             models,
+            hosted_profiles,
             sessions: Sessions::default(),
             login_slot: Arc::new(tokio::sync::Semaphore::new(1)),
             import_slot: Arc::new(tokio::sync::Semaphore::new(1)),
             current_run: Mutex::default(),
             _owner: owner,
         }))
+    }
+
+    pub(crate) fn hosted_enabled(&self) -> bool {
+        !self.hosted_profiles.is_empty()
     }
 
     pub(crate) fn load_flow(&self, sha: &str) -> Result<InstalledFlow> {
@@ -338,21 +367,98 @@ impl Host {
         })
     }
 
+    fn hosted_profiles(&self, flow: &InstalledFlow) -> Option<&BTreeMap<String, HostedProfile>> {
+        self.hosted_profiles
+            .for_installation(&flow.info.installation_sha256)
+    }
+
+    pub(crate) fn local_model_setup(&self, flow: &InstalledFlow) -> Option<FlowSetup> {
+        let mut setup = flow.info.setup.clone()?;
+        if let Some(profiles) = self.hosted_profiles(flow) {
+            setup.models.retain(|slot, _| !profiles.contains_key(slot));
+        }
+        Some(setup)
+    }
+
     fn readiness(&self, flow: &InstalledFlow) -> Result<Readiness> {
-        let (uses_models, servers) = flow.declarations().map_err(|_| ApiError::storage())?;
+        let (_, servers) = flow.declarations().map_err(|_| ApiError::storage())?;
+        let mut slots = BTreeMap::new();
+        declared_slots(&flow.plan, &mut slots).map_err(|_| ApiError::storage())?;
         let mut blockers = Vec::new();
         let mut models = Vec::new();
         let mut connections = Vec::new();
-        if let Some(setup) = &flow.info.setup {
-            models = self.models.status(setup).map_err(|_| ApiError::storage())?;
+        let mut hosted_pins = BTreeMap::new();
+        if let Some(setup) = self.local_model_setup(flow) {
+            models = self
+                .models
+                .status(&setup)
+                .map_err(|_| ApiError::storage())?;
         }
-        if uses_models {
-            if backend() == "unavailable" {
-                blockers.push("This build has no model backend.");
+        let local_slot_count = if let Some(profiles) = self.hosted_profiles(flow) {
+            for (slot, profile) in profiles {
+                if !slots.contains_key(slot) {
+                    blockers
+                        .push("A hosted model profile names a slot this flow does not declare.");
+                    continue;
+                }
+                let result = validate_hosted_slots(
+                    &flow.plan,
+                    &flow.registry,
+                    std::iter::once((slot.as_str(), profile.tool_mode())),
+                )
+                .and_then(|_| profile.pin(&flow.info.installation_sha256));
+                let error = match result {
+                    Ok(pin) => {
+                        hosted_pins.insert(slot.clone(), pin);
+                        None
+                    }
+                    Err(error) => Some(error.to_string()),
+                };
+                models.push(ModelStatus {
+                    slot: slot.clone(),
+                    name: profile.model().to_owned(),
+                    url: String::new(),
+                    sha256: String::new(),
+                    size_bytes: 0,
+                    downloaded_bytes: 0,
+                    status: if error.is_some() {
+                        "unsupported"
+                    } else {
+                        "ready"
+                    },
+                    hosted_revision: Some(profile.revision().to_owned()),
+                    error,
+                });
             }
-            if flow.info.setup.is_none() {
-                blockers.push("This flow has no pinned model downloads in its setup.");
-            } else if models.iter().any(|model| model.status != "ready") {
+            if models
+                .iter()
+                .any(|model| model.hosted_revision.is_some() && model.error.is_some())
+            {
+                blockers.push(
+                    "A hosted model slot is incompatible or its operator settings are unavailable.",
+                );
+            }
+            slots
+                .keys()
+                .filter(|slot| !profiles.contains_key(*slot))
+                .count()
+        } else {
+            slots.len()
+        };
+        if local_slot_count > 0 {
+            let local_models = || {
+                models
+                    .iter()
+                    .filter(|model| model.hosted_revision.is_none())
+            };
+            if backend() == "unavailable" {
+                blockers.push("This build has no local model backend.");
+            }
+            if local_models().count() != local_slot_count {
+                blockers.push("This flow has no pinned model downloads for all local model slots.");
+            } else if local_models().any(|model| model.status == "unsupported") {
+                blockers.push("A required model engine is unavailable in this build.");
+            } else if local_models().any(|model| model.status != "ready") {
                 blockers.push("Download and verify the required models.");
             }
         }
@@ -364,7 +470,11 @@ impl Host {
                 .and_then(|setup| setup.connections.get(name));
             let status = self
                 .connections
-                .status(name, url, declared.map(|decl| decl.auth))
+                .status(
+                    name,
+                    declared.map_or(url, |decl| decl.url.as_str()),
+                    declared.map(|decl| decl.auth),
+                )
                 .map_err(|_| ApiError::storage())?;
             if declared.is_some_and(|decl| {
                 matches!(decl.auth, ConnectionAuth::Oauth)
@@ -384,6 +494,7 @@ impl Host {
             models,
             connections,
             blockers,
+            hosted_pins,
         })
     }
 
@@ -458,25 +569,34 @@ impl Host {
         if !readiness.blockers.is_empty() {
             return Err(not_ready());
         }
-        let models = match &flow.info.setup {
+        if !readiness.hosted_pins.is_empty() {
+            HostedProfiles::from_environment()
+                .and_then(|profiles| {
+                    profiles.matches(&flow.info.installation_sha256, &readiness.hosted_pins)
+                })
+                .map_err(|_| not_ready())?;
+        }
+        let models = match self.local_model_setup(&flow) {
             Some(setup) => self
                 .models
-                .resolved_models(setup)
+                .resolved_models(&setup)
                 .map_err(|_| not_ready())?,
             None => BTreeMap::new(),
         };
         let (_, servers) = flow.declarations().map_err(|_| ApiError::storage())?;
         let requirements = servers
             .into_iter()
-            .map(|(name, default_url)| PinRequest {
-                name,
-                default_url,
-                required_auth: flow
+            .map(|(name, url)| {
+                let declared = flow
                     .info
                     .setup
                     .as_ref()
-                    .and_then(|setup| setup.connections.get(name))
-                    .map(|connection| connection.auth),
+                    .and_then(|setup| setup.connections.get(name));
+                PinRequest {
+                    name,
+                    default_url: declared.map_or(url, |decl| decl.url.as_str()),
+                    required_auth: declared.map(|decl| decl.auth),
+                }
             })
             .collect::<Vec<_>>();
         let pins = self
@@ -499,6 +619,7 @@ impl Host {
         let mut configuration = RunConfiguration {
             version: 1,
             models,
+            hosted_models: readiness.hosted_pins,
             connections,
         };
         configuration
@@ -510,6 +631,7 @@ impl Host {
             version: RUN_IDENTITY_VERSION,
             flow_sha256: request.flow_sha256.clone(),
             connections: pins.clone(),
+            hosted_models: configuration.hosted_models.clone(),
         })
         .map_err(|_| ApiError::storage())?;
         if identity.len() as u64 > MAX_RUN_METADATA_BYTES {
@@ -714,13 +836,29 @@ impl Host {
 
     fn run_dto(&self, status: RunStatusInfo, flow_sha256: String) -> RunDto {
         let phase = phase_of(&status.phase, status.worker_active);
-        let can_resume = may_resume_phase(phase)
-            && self
-                .runtime
-                .run_resume_available(&status.run_id)
-                .unwrap_or(false)
-            && self.resume_identity(&status.run_id).is_ok();
+        let can_resume = may_resume_phase(phase) && self.resume_available(&status.run_id);
         map_run(status, flow_sha256, phase, can_resume)
+    }
+
+    fn resume_available(&self, id: &str) -> bool {
+        if !self.runtime.run_resume_available(id).unwrap_or(false) {
+            return false;
+        }
+        let Ok(identity) = self.resume_identity(id) else {
+            return false;
+        };
+        // Polling uses saved metadata only. Explicit Resume verifies the installed bundle.
+        self.base
+            .join("bundles")
+            .join(&identity.flow_sha256)
+            .join(MANIFEST_NAME)
+            .is_file()
+            && identity.hosted_models.values().next().is_none_or(|pin| {
+                validate_resume_hosted(&pin.installation_sha256, &identity.hosted_models).is_ok()
+            })
+            && self
+                .validate_resume_credentials(&identity.connections)
+                .is_ok()
     }
 
     fn resume_identity(&self, id: &str) -> Result<RunIdentity> {
@@ -747,16 +885,20 @@ impl Host {
             .connections
             .validate_endpoints(&configuration.connections)
             .map_err(|_| missing_run_identity())?;
-        self.connections
-            .validate_pins(&identity.connections)
-            .map_err(|_| {
-                ApiError::new(
-                    StatusCode::CONFLICT,
-                    "RUN_CREDENTIALS_CHANGED",
-                    "This run cannot resume because its original connection credentials changed.",
-                )
-            })?;
+        if identity.hosted_models != configuration.hosted_models {
+            return Err(missing_run_identity());
+        }
         Ok(identity)
+    }
+
+    fn validate_resume_credentials(&self, pins: &ConnectionPins) -> Result<()> {
+        self.connections.validate_pins(pins).map_err(|_| {
+            ApiError::new(
+                StatusCode::CONFLICT,
+                "RUN_CREDENTIALS_CHANGED",
+                "This run cannot resume because its original connection credentials changed.",
+            )
+        })
     }
 
     fn resume(&self, id: &str) -> Result<()> {
@@ -768,6 +910,23 @@ impl Host {
             return Err(invalid_run_action());
         }
         let identity = self.resume_identity(id)?;
+        let flow = self
+            .load_flow(&identity.flow_sha256)
+            .map_err(|_| missing_run_identity())?;
+        if let Some(setup) = &flow.info.setup {
+            for (name, declaration) in &setup.connections {
+                if matches!(declaration.auth, ConnectionAuth::Anonymous) {
+                    identity
+                        .connections
+                        .validate_declared_anonymous(name, &declaration.url)
+                        .map_err(|_| missing_run_identity())?;
+                }
+            }
+        }
+        if !identity.hosted_models.is_empty() {
+            validate_resume_hosted(&flow.info.installation_sha256, &identity.hosted_models)?;
+        }
+        self.validate_resume_credentials(&identity.connections)?;
         self.runtime
             .resume_with_provider(
                 id.to_owned(),

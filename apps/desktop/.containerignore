@@ -30,3 +30,9 @@ flows/starters/*
 !flows/starters/browser-summary
 flows/starters/browser-summary/*
 !flows/starters/browser-summary/setup.json
+!flows/diagnostics
+flows/diagnostics/*
+!flows/diagnostics/hardware-model-check
+flows/diagnostics/hardware-model-check/*
+!flows/diagnostics/hardware-model-check/hardware-model-check.tar
+!flows/diagnostics/hardware-model-check/references.json

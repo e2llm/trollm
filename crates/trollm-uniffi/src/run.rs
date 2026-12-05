@@ -29,7 +29,7 @@
 
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -40,6 +40,8 @@ use std::time::{Duration, Instant};
 use trollm_core::exec::{ExecutionControl, SlotMap};
 use trollm_core::{EventType, ExecutionPlan, Executor, RunDir, RunStatus, TaskRegistry};
 use trollm_mcp::{EventSink, McpGateway, PolicySet, ProxyEvent, RootCertificates, ServerConfig};
+#[cfg(feature = "llama")]
+use trollm_models::ModelEngine;
 use trollm_models::{GenerateRequest, GenerateResponse, ModelSlot};
 
 mod preparation;
@@ -353,7 +355,19 @@ pub struct ControlledModel {
 }
 
 impl ModelSlot for ControlledModel {
-    fn generate(&mut self, mut req: GenerateRequest) -> Result<GenerateResponse> {
+    fn limit_output_to_remaining_tokens(&self) -> bool {
+        self.inner.limit_output_to_remaining_tokens()
+    }
+
+    fn generate(&mut self, req: GenerateRequest) -> Result<GenerateResponse> {
+        self.generate_with_timing(req, None)
+    }
+
+    fn generate_with_timing(
+        &mut self,
+        mut req: GenerateRequest,
+        timing: Option<&mut trollm_models::ModelCallTiming>,
+    ) -> Result<GenerateResponse> {
         let budget = GenerationBudget::new(req.max_duration);
         // Clean up inherited activity even when a hold consumes the budget.
         let _activity = ActivityGuard(self.ctl.clone());
@@ -365,7 +379,7 @@ impl ModelSlot for ControlledModel {
             slot: self.slot.clone(),
         }));
         req.max_duration = budget.remaining();
-        let mut resp = self.inner.generate(req)?;
+        let mut resp = self.inner.generate_with_timing(req, timing)?;
         self.ctl
             .before_boundary()
             .map_err(|error| match resp.diagnostics.clone() {
@@ -526,6 +540,8 @@ pub struct RunHandle {
     pub control: Arc<RunControl>,
     cmd: Mutex<Option<Sender<RunCommand>>>,
     pub run_dir: PathBuf,
+    pub(crate) diagnostic: Option<Arc<crate::diagnostic::WorkerDiagnostic>>,
+    model_check: bool,
 }
 
 impl RunHandle {
@@ -571,8 +587,10 @@ impl RunHandle {
 
 /// Everything needed to (re)build an executor for a run.
 struct RunPlan {
+    installation_sha256: String,
     plan: ExecutionPlan,
     registry: TaskRegistry,
+    anonymous_connections: BTreeMap<String, String>,
     configuration: Option<RunConfiguration>,
     argument_constraints: std::collections::BTreeMap<String, Value>,
     selected_preparer: Option<Arc<crate::collection_provider::InstalledCollectionPreparer>>,
@@ -642,7 +660,11 @@ fn validate_declared_text(plan: &RunPlan) -> Result<()> {
     Ok(())
 }
 
-fn load_run_plan(base: &Path, flow_sha: &str, installation: Option<&str>) -> Result<RunPlan> {
+fn load_run_plan(
+    base: &Path,
+    flow_sha: &str,
+    installation: Option<&str>,
+) -> Result<(RunPlan, Option<crate::setup::FlowSetup>)> {
     let dir = match installation {
         Some(id) => crate::bundle::revision_dir(base, id)?,
         None => base.join("bundles").join(flow_sha),
@@ -658,27 +680,108 @@ fn load_run_plan(base: &Path, flow_sha: &str, installation: Option<&str>) -> Res
     })?;
     let manifest: BundleManifest = serde_json::from_slice(&manifest_bytes)
         .map_err(|error| TrollmError::Bundle(format!("{error}")))?;
-    let (plan, registry) = crate::bundle::validate_materialized_bundle(&dir, &manifest)
+    let (plan, registry, setup) = crate::bundle::inspect_materialized_bundle(&dir, &manifest)
         .map_err(|error| TrollmError::Bundle(format!("{error:#}")))?;
+    let installation_sha256 = trollm_core::plan::hex_sha256(&manifest_bytes);
+    if installation.is_some_and(|expected| expected != installation_sha256) {
+        bail!(TrollmError::Bundle(
+            "running manifest differs from the selected installation".into()
+        ));
+    }
     if plan.sha256 != flow_sha {
         bail!(TrollmError::Bundle(
             "installed entry flow sha256 mismatch (corrupt bundles dir)".into()
         ));
     }
-    Ok(RunPlan {
-        plan,
-        registry,
-        configuration: None,
-        argument_constraints: Default::default(),
-        selected_preparer: None,
-    })
+    let anonymous_connections = setup
+        .iter()
+        .flat_map(|setup| &setup.connections)
+        .filter(|(_, connection)| {
+            matches!(connection.auth, crate::setup::ConnectionAuth::Anonymous)
+        })
+        .map(|(name, connection)| (name.clone(), connection.url.clone()))
+        .collect();
+    Ok((
+        RunPlan {
+            installation_sha256,
+            plan,
+            registry,
+            anonymous_connections,
+            configuration: None,
+            argument_constraints: Default::default(),
+            selected_preparer: None,
+        },
+        setup,
+    ))
+}
+
+/// Verify the installed registry and the task selected by the source event.
+pub(crate) fn verify_captured_replay_task(
+    base: &Path,
+    run_id: &str,
+    flow: &str,
+    installation: &str,
+    event: &Value,
+    has_grammar: bool,
+) -> Result<()> {
+    let run_dir = base.join("runs").join(run_id);
+    let selected = match fs::read(run_dir.join("installation.json")) {
+        Ok(bytes) => Some(serde_json::from_slice::<String>(&bytes)?),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            anyhow::ensure!(
+                !run_dir.join("source-association.json").exists(),
+                "missing source installation binding"
+            );
+            None
+        }
+        Err(error) => return Err(error.into()),
+    };
+    anyhow::ensure!(
+        selected.as_deref().is_none_or(|id| id == installation)
+            && plan_sha_of_run(base, run_id)? == flow,
+        "saved run differs from the captured installation"
+    );
+    let (loaded, _) = load_run_plan(base, flow, selected.as_deref())?;
+    anyhow::ensure!(
+        loaded.installation_sha256 == installation,
+        "installed bundle differs from the captured installation"
+    );
+    let reference = event["taskRef"]
+        .as_str()
+        .context("missing model task reference")?;
+    let node = event["node"].as_str().context("missing model task node")?;
+    let task = loaded
+        .registry
+        .task(reference)
+        .context("captured model task unavailable")?;
+    fn has_node(plan: &ExecutionPlan, node: &str, reference: &str) -> bool {
+        plan.nodes
+            .get(node)
+            .is_some_and(|entry| entry.task_ref.as_deref() == Some(reference))
+            || plan
+                .subflows
+                .values()
+                .any(|child| has_node(child, node, reference))
+    }
+    anyhow::ensure!(
+        task.model_slot()
+            .is_some_and(|slot| event["slot"].as_str() == Some(slot))
+            && has_node(&loaded.plan, node, reference)
+            && has_grammar != task.tools.is_empty(),
+        "captured model slot or grammar differs from the authored task"
+    );
+    Ok(())
 }
 
 // Keep scan and append limits identical so every record we write can reopen.
 const MAX_PROXY_RECORD_BYTES: usize = 1024 * 1024;
 
 /// Validate history before appending; never discard corrupt or partial records.
-fn proxy_sink(events_path: PathBuf, run_id: String) -> Result<EventSink> {
+fn proxy_sink(
+    events_path: PathBuf,
+    run_id: String,
+    observer: Option<trollm_core::events::CommittedEventSink>,
+) -> Result<EventSink> {
     use std::io::{BufRead, BufReader, Write};
     let mut file = fs::OpenOptions::new()
         .create(true)
@@ -729,13 +832,14 @@ fn proxy_sink(events_path: PathBuf, run_id: String) -> Result<EventSink> {
             .context("delimit required proxy audit log")?;
         file.flush().context("flush required proxy audit log")?;
     }
-    Ok(proxy_writer_sink(file, run_id, seq))
+    Ok(proxy_writer_sink(file, run_id, seq, observer))
 }
 
 fn proxy_writer_sink(
     mut writer: impl std::io::Write + Send + 'static,
     run_id: String,
     mut seq: u64,
+    observer: Option<trollm_core::events::CommittedEventSink>,
 ) -> EventSink {
     let mut failed = false;
     Box::new(move |event: ProxyEvent| {
@@ -761,6 +865,13 @@ fn proxy_writer_sink(
                 .context("write required proxy audit log")?;
             writer.flush().context("flush required proxy audit log")?;
             seq = next;
+            if let Some(observer) = &observer {
+                if let Ok(original) = std::str::from_utf8(&record[..record.len() - 1]) {
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        observer(&obj, original);
+                    }));
+                }
+            }
             Ok(())
         })();
         failed = result.is_err();
@@ -773,17 +884,38 @@ fn proxy_writer_sink(
 /// fail explicitly instead of silently falling back to a different trust policy.
 fn load_mcp_roots(base: &Path) -> Result<RootCertificates> {
     const MAX_PEM_BYTES: u64 = 128 * 1024;
-    let path = base.join("trust/mcp-roots.pem");
-    let metadata = match fs::symlink_metadata(&path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(RootCertificates::default());
-        }
-        Err(error) => return Err(error).context("inspecting app MCP root certificates"),
+    // A mounted Kubernetes ConfigMap may use an atomic symlink. Only the hosted
+    // Linux process can select this path. Flow data never selects a trust root.
+    #[cfg(all(target_os = "linux", feature = "hosted"))]
+    let supplied = std::env::var_os("TROLLM_DESKTOP_MCP_CA_FILE").map(PathBuf::from);
+    #[cfg(not(all(target_os = "linux", feature = "hosted")))]
+    let supplied: Option<PathBuf> = None;
+    let (path, metadata) = if let Some(path) = supplied {
+        anyhow::ensure!(
+            path.is_absolute(),
+            "configured MCP trust path must be absolute"
+        );
+        let metadata = fs::metadata(&path).context("reading configured MCP trust path")?;
+        (path, metadata)
+    } else {
+        let path = base.join("trust/mcp-roots.pem");
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(RootCertificates::default())
+            }
+            Err(error) => return Err(error).context("inspecting app MCP root certificates"),
+        };
+        (path, metadata)
     };
-    if !metadata.is_file() {
-        bail!("app MCP root certificates must be a regular PEM file");
-    }
+    anyhow::ensure!(
+        metadata.is_file(),
+        "app MCP root certificates must be a regular PEM file"
+    );
+    anyhow::ensure!(
+        metadata.len() <= MAX_PEM_BYTES,
+        "app MCP root certificates exceed 128 KiB"
+    );
     let file = fs::File::open(&path).context("opening app MCP root certificates")?;
     let mut pem = Vec::new();
     file.take(MAX_PEM_BYTES + 1)
@@ -801,6 +933,7 @@ fn build_gateway(
     run_dir: &RunDir,
     token_provider: Option<SharedTokenProvider>,
     resume_existing: bool,
+    proxy_observer: Option<trollm_core::events::CommittedEventSink>,
 ) -> Result<McpGateway> {
     let roots = if run_plan.plan.mcp.servers.is_empty() {
         RootCertificates::default()
@@ -816,9 +949,10 @@ fn build_gateway(
             ServerConfig::new(s.name.clone(), s.url.clone()).with_root_certificates(roots.clone())
         })
         .collect();
-    let authentication = RunAuthentication::resolve(
+    let authentication = RunAuthentication::resolve_with_anonymous(
         run_dir.path(),
         &servers,
+        &run_plan.anonymous_connections,
         token_provider.as_ref(),
         resume_existing,
     )?;
@@ -840,6 +974,7 @@ fn build_gateway(
     let sink = proxy_sink(
         run_dir.path().join("proxy.events.jsonl"),
         run_dir.run_id().to_string(),
+        proxy_observer,
     )?;
     let gateway = McpGateway::new(
         servers,
@@ -849,6 +984,19 @@ fn build_gateway(
         Some(sink),
     )?
     .with_argument_constraints(run_plan.argument_constraints.clone())?;
+    #[cfg(feature = "hosted")]
+    let gateway = if let Some(config) = &run_plan.configuration {
+        gateway.with_hosted_read_grants(crate::configuration::validate_hosted_slots(
+            &run_plan.plan,
+            &run_plan.registry,
+            config
+                .hosted_models
+                .iter()
+                .map(|(slot, pin)| (slot.as_str(), pin.tool_mode)),
+        )?)?
+    } else {
+        gateway
+    };
     match &run_plan.selected_preparer {
         Some(preparer) => gateway.with_preparer(vec!["e2llm.act".into()], preparer.clone()),
         None => Ok(gateway),
@@ -885,14 +1033,18 @@ impl WeightFingerprint {
 
 #[cfg(any(feature = "llama", test))]
 #[derive(Debug)]
-struct VerifiedWeights {
+pub(crate) struct VerifiedWeights {
     path: PathBuf,
     fingerprint: WeightFingerprint,
 }
 
 #[cfg(any(feature = "llama", test))]
 impl VerifiedWeights {
-    fn check_path_after(&self, slot: &str, checkpoint: impl FnOnce() -> Result<()>) -> Result<()> {
+    pub(crate) fn check_path_after(
+        &self,
+        slot: &str,
+        checkpoint: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
         checkpoint()?;
         let metadata = fs::metadata(&self.path).with_context(|| {
             format!("could not recheck model weights after verification for slot '{slot}'")
@@ -946,7 +1098,7 @@ fn verify_weights(
 }
 
 #[cfg(any(feature = "llama", test))]
-fn verify_weights_with_checkpoint(
+pub(crate) fn verify_weights_with_checkpoint(
     path: &Path,
     expected: &str,
     slot: &str,
@@ -994,11 +1146,20 @@ struct LazyModel {
     loader: ModelLoader,
     loaded: Option<Box<dyn ModelSlot>>,
     ctl: Arc<RunControl>,
+    trace_consent: bool,
 }
 
 #[cfg(any(feature = "llama", test))]
 impl ModelSlot for LazyModel {
-    fn generate(&mut self, mut req: GenerateRequest) -> Result<GenerateResponse> {
+    fn generate(&mut self, req: GenerateRequest) -> Result<GenerateResponse> {
+        self.generate_with_timing(req, None)
+    }
+
+    fn generate_with_timing(
+        &mut self,
+        mut req: GenerateRequest,
+        timing: Option<&mut trollm_models::ModelCallTiming>,
+    ) -> Result<GenerateResponse> {
         let mut loading_diagnostics = trollm_models::GenerationDiagnostics::default();
         let result = (|| -> Result<GenerateResponse> {
             let budget = GenerationBudget::new(req.max_duration);
@@ -1008,16 +1169,21 @@ impl ModelSlot for LazyModel {
                 return Ok(generation_timeout());
             }
             if self.loaded.is_none() {
+                use trollm_models::android_trace::{Operation, Phase};
+                let mut trace = Operation::new(self.trace_consent);
                 self.ctl.set_activity(Some(RunActivityApi::VerifyingModel {
                     slot: self.slot.clone(),
                 }));
                 let verify_started = Instant::now();
+                trace.begin(Phase::Verify);
                 let verification = match &self.weights {
                     Some((path, expected)) => {
                         verify_weights(path, expected, &self.slot, &self.ctl, &budget)
                     }
                     None => verify_model_weights(&self.base, &self.slot, &self.ctl, &budget),
                 };
+                trace.end();
+                loading_diagnostics.trace_preparation_id = trace.id().map(str::to_owned);
                 loading_diagnostics.weight_verify_ms =
                     Some(verify_started.elapsed().as_millis() as u64);
                 let weights = match verification.and_then(|weights| {
@@ -1038,7 +1204,10 @@ impl ModelSlot for LazyModel {
                     Err(error) => return Err(error),
                 };
                 let load_started = Instant::now();
+                trace.begin(Phase::Load);
                 let loaded = (self.loader)(&weights.path);
+                trace.end();
+                loading_diagnostics.trace_preparation_id = trace.id().map(str::to_owned);
                 loading_diagnostics.load_ms = Some(load_started.elapsed().as_millis() as u64);
                 self.loaded = Some(loaded?);
             }
@@ -1050,7 +1219,10 @@ impl ModelSlot for LazyModel {
                 slot: self.slot.clone(),
             }));
             req.max_duration = budget.remaining();
-            self.loaded.as_mut().unwrap().generate(req)
+            self.loaded
+                .as_mut()
+                .unwrap()
+                .generate_with_timing(req, timing)
         })();
         match result {
             Ok(mut response) => {
@@ -1086,15 +1258,90 @@ fn slot_decls(plan: &ExecutionPlan, out: &mut Vec<(String, u32)>) {
 }
 
 #[cfg(feature = "llama")]
+pub(crate) fn load_native_model(
+    path: &Path,
+    ctx: u32,
+    options: trollm_models::llama::LlamaCppOptions,
+    engine: ModelEngine,
+    _verified_sha256: Option<&str>,
+    trace_consent: bool,
+) -> Result<Box<dyn ModelSlot>> {
+    match engine {
+        ModelEngine::LlamaCpp => Ok(Box::new(
+            trollm_models::llama::LlamaCppSlot::with_options(path, ctx, options)?
+                .with_trace_consent(trace_consent),
+        )),
+        ModelEngine::BitNet => {
+            #[cfg(feature = "bitnet")]
+            {
+                Ok(Box::new(
+                    trollm_models::bitnet::BitNetSlot::from_verified_file(
+                        path,
+                        ctx,
+                        options,
+                        _verified_sha256.context("BitNet needs a pinned model configuration")?,
+                    )?
+                    .with_trace_consent(trace_consent),
+                ))
+            }
+            #[cfg(not(feature = "bitnet"))]
+            {
+                anyhow::bail!("model requires the bitnet engine, but this APK was built without it")
+            }
+        }
+    }
+}
+
+#[cfg(feature = "hosted")]
+fn build_hosted_slots(
+    plan: &ExecutionPlan,
+    configuration: Option<&RunConfiguration>,
+    ctl: &Arc<RunControl>,
+) -> Result<SlotMap<ControlledModel>> {
+    use trollm_models::hosted::{HostedModel, HostedProfiles};
+
+    let mut slots = SlotMap::new();
+    let Some(configuration) = configuration.filter(|value| !value.hosted_models.is_empty()) else {
+        return Ok(slots);
+    };
+    let profiles = HostedProfiles::from_environment()?;
+    let mut declarations = std::collections::BTreeMap::new();
+    crate::configuration::declared_slots(plan, &mut declarations)?;
+    for (name, pin) in &configuration.hosted_models {
+        let profile = profiles
+            .for_installation(&pin.installation_sha256)
+            .and_then(|slots| slots.get(name))
+            .context("original hosted model slot is unavailable")?;
+        let ctx = *declarations
+            .get(name)
+            .context("hosted model slot is undeclared")?;
+        let model = HostedModel::new(profile, pin, ctx)?;
+        slots.insert(
+            name.clone(),
+            ControlledModel {
+                slot: name.clone(),
+                inner: Box::new(model),
+                ctl: ctl.clone(),
+            },
+        );
+    }
+    Ok(slots)
+}
+
+#[cfg(feature = "llama")]
 fn build_slots(
     plan: &ExecutionPlan,
     registry: &TaskRegistry,
     base: &Path,
     configuration: Option<&RunConfiguration>,
     ctl: Arc<RunControl>,
+    trace_consent: bool,
 ) -> Result<(SlotMap<ControlledModel>, Preparations)> {
     let mut decls = Vec::new();
     slot_decls(plan, &mut decls);
+    #[cfg(feature = "hosted")]
+    let mut map = build_hosted_slots(plan, configuration, &ctl)?;
+    #[cfg(not(feature = "hosted"))]
     let mut map = SlotMap::new();
     let mut preparations = Preparations::default();
     let selected = preparation::selected_slots(plan, registry);
@@ -1102,7 +1349,7 @@ fn build_slots(
         if map.contains(&name) {
             continue;
         }
-        let (weights, options) = match configuration {
+        let (weights, options, engine) = match configuration {
             Some(configuration) => {
                 let model = &configuration.models[&name];
                 (
@@ -1112,21 +1359,29 @@ fn build_slots(
                         top_p: model.top_p as f32,
                         ..Default::default()
                     },
+                    model.engine,
                 )
             }
-            None => (None, Default::default()),
+            None => (None, Default::default(), ModelEngine::default()),
         };
+        let verified_sha256 = weights.as_ref().map(|(_, hash)| hash.clone());
         let lazy = LazyModel {
             base: base.to_path_buf(),
             slot: name.clone(),
             weights,
             loader: Box::new(move |path| {
-                Ok(Box::new(trollm_models::llama::LlamaCppSlot::with_options(
-                    path, ctx, options,
-                )?))
+                load_native_model(
+                    path,
+                    ctx,
+                    options,
+                    engine,
+                    verified_sha256.as_deref(),
+                    trace_consent,
+                )
             }),
             loaded: None,
             ctl: ctl.clone(),
+            trace_consent,
         };
         let inner: Box<dyn ModelSlot> = if selected.contains(&name) {
             preparations.add(lazy)
@@ -1150,13 +1405,23 @@ fn build_slots(
     plan: &ExecutionPlan,
     _registry: &TaskRegistry,
     _base: &Path,
-    _configuration: Option<&RunConfiguration>,
+    configuration: Option<&RunConfiguration>,
     ctl: Arc<RunControl>,
+    _trace_consent: bool,
 ) -> Result<(SlotMap<ControlledModel>, Preparations)> {
     let mut decls = Vec::new();
     slot_decls(plan, &mut decls);
-    let mut map = SlotMap::new();
+    #[cfg(feature = "hosted")]
+    let mut map = build_hosted_slots(plan, configuration, &ctl)?;
+    #[cfg(not(feature = "hosted"))]
+    let mut map = {
+        let _ = configuration;
+        SlotMap::new()
+    };
     for (name, _ctx) in decls {
+        if map.contains(&name) {
+            continue;
+        }
         map.insert(
             name.clone(),
             ControlledModel {
@@ -1174,13 +1439,21 @@ fn build_slots(
     plan: &ExecutionPlan,
     _registry: &TaskRegistry,
     _base: &Path,
-    _configuration: Option<&RunConfiguration>,
-    _ctl: Arc<RunControl>,
+    configuration: Option<&RunConfiguration>,
+    ctl: Arc<RunControl>,
+    _trace_consent: bool,
 ) -> Result<(SlotMap<ControlledModel>, Preparations)> {
+    #[cfg(feature = "hosted")]
+    let map = build_hosted_slots(plan, configuration, &ctl)?;
+    #[cfg(not(feature = "hosted"))]
+    let map = {
+        let _ = (configuration, ctl);
+        SlotMap::new()
+    };
     let mut decls = Vec::new();
     slot_decls(plan, &mut decls);
-    if decls.is_empty() {
-        return Ok((SlotMap::new(), Preparations::default()));
+    if decls.iter().all(|(name, _)| map.contains(name)) {
+        return Ok((map, Preparations::default()));
     }
     bail!(
         "this build has no model runtime: built without the 'llama' feature \
@@ -1272,6 +1545,84 @@ pub fn spawn_installed_source_run(
     source: Option<(String, Value)>,
     selected_installation: Option<crate::collection_provider::SelectedRunInstallation>,
 ) -> Result<SpawnedRun> {
+    spawn_with_diagnostic(
+        base,
+        flow_sha,
+        user_input,
+        token_provider,
+        resume_run_id,
+        configuration,
+        source,
+        selected_installation,
+        None,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn spawn_diagnostic_run(
+    base: PathBuf,
+    flow_sha: String,
+    user_input: String,
+    token_provider: Option<SharedTokenProvider>,
+    resume_run_id: Option<String>,
+    configuration: Option<RunConfiguration>,
+    source: Option<(String, Value)>,
+    consent: crate::diagnostic::Consent,
+) -> Result<SpawnedRun> {
+    spawn_with_diagnostic(
+        base,
+        flow_sha,
+        user_input,
+        token_provider,
+        resume_run_id,
+        configuration,
+        source,
+        None,
+        Some(consent),
+        false,
+    )
+}
+
+pub(crate) fn spawn_hardware_model_check(
+    base: PathBuf,
+    flow_sha: String,
+    configuration: RunConfiguration,
+    consent: crate::diagnostic::Consent,
+) -> Result<SpawnedRun> {
+    spawn_with_diagnostic(
+        base,
+        flow_sha,
+        String::new(),
+        None,
+        None,
+        Some(configuration),
+        None,
+        None,
+        Some(consent),
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spawn_with_diagnostic(
+    base: PathBuf,
+    flow_sha: String,
+    user_input: String,
+    token_provider: Option<SharedTokenProvider>,
+    resume_run_id: Option<String>,
+    configuration: Option<RunConfiguration>,
+    source: Option<(String, Value)>,
+    selected_installation: Option<crate::collection_provider::SelectedRunInstallation>,
+    consent: Option<crate::diagnostic::Consent>,
+    start_model_check: bool,
+) -> Result<SpawnedRun> {
+    let saved_check = resume_run_id
+        .as_ref()
+        .map(|id| crate::model_check::Disposition::read(&base.join("runs").join(id)))
+        .transpose()?
+        .flatten();
+    let model_check = start_model_check || saved_check.is_some();
     let (installation, source_association) = match source {
         Some((id, association)) => (Some(id), Some(association)),
         None => (None, None),
@@ -1318,23 +1669,44 @@ pub fn spawn_installed_source_run(
             bail!("source installation association does not match selected native revision");
         }
     }
-    let mut run_plan = load_run_plan(&base, &flow_sha, installation.as_deref())?;
-    // Direct-only plans need no model backend. Preserve synchronous rejection
-    // of declared model slots before creating any worker or run state.
-    #[cfg(not(any(feature = "llama", feature = "stub")))]
-    {
-        let mut decls = Vec::new();
-        slot_decls(&run_plan.plan, &mut decls);
-        if !decls.is_empty() {
-            bail!(TrollmError::ModelUnavailable(
-                "this build has no model runtime: built without the 'llama' feature (and without the 'stub' test feature)".into()
-            ));
-        }
-    }
-    let setup = match &installation {
-        Some(id) => crate::bundle::revision_setup(&base, id)?,
-        None => crate::bundle::installed_flow_setup(&base, &flow_sha)?,
+    let expected_check = saved_check
+        .as_ref()
+        .map(|check| {
+            (
+                check.flow_sha256.as_str(),
+                check.installation_sha256.as_str(),
+            )
+        })
+        .or_else(|| start_model_check.then(crate::model_check::canonical_identity));
+    let bundle_base = if let Some((expected_flow, manifest)) = expected_check {
+        anyhow::ensure!(
+            expected_flow == flow_sha && user_input.is_empty() && installation.is_none(),
+            "model check requires its pinned workload and synthetic input"
+        );
+        crate::model_check::bundle_store(&base, manifest)
+    } else {
+        base.clone()
     };
+    let (mut run_plan, setup) = load_run_plan(&bundle_base, &flow_sha, installation.as_deref())?;
+    if let Some((_, manifest)) = expected_check {
+        anyhow::ensure!(
+            run_plan.installation_sha256 == manifest,
+            "installed model check differs from its retained disposition"
+        );
+        anyhow::ensure!(
+            crate::model_check::is_canonical(&flow_sha, &run_plan.installation_sha256),
+            "this build can read saved results but cannot resume this older model check workload"
+        );
+    }
+    let evaluation = setup
+        .as_ref()
+        .and_then(|setup| setup.diagnostic_evaluation.clone());
+    let consent = consent.and_then(|mut consent| {
+        if let Some(request) = setup.as_ref().and_then(|setup| setup.diagnostic_capture) {
+            consent.level = consent.level.min(request);
+        }
+        (consent.level != crate::setup::DiagnosticLevel::Off).then_some(consent)
+    });
     let declared = source_association
         .as_ref()
         .is_some_and(|source| source["descriptor"]["source"]["origin"] == "DECLARED");
@@ -1354,6 +1726,12 @@ pub fn spawn_installed_source_run(
                 let servers = &run_plan.plan.mcp.servers;
                 if servers.len() != 1 || servers[0].name != "e2llm" {
                     bail!("collection source requires exact selected MCP server");
+                }
+                if run_plan
+                    .anonymous_connections
+                    .contains_key(&servers[0].name)
+                {
+                    bail!("selected installation requires its original static-key connection");
                 }
                 let inspected =
                     source.inspect(&crate::bundle::revision_dir(&base, id)?, &servers[0].url)?;
@@ -1496,8 +1874,42 @@ pub fn spawn_installed_source_run(
     } else {
         configuration
     };
+    if model_check {
+        crate::model_check::selection(
+            configuration
+                .as_ref()
+                .context("explicit model check configuration is required")?,
+        )?;
+    }
     if let Some(configuration) = &mut configuration {
+        configuration.pin_anonymous_connections(&run_plan.anonymous_connections)?;
+        crate::configuration::validate_model_task_engines(
+            &run_plan.plan,
+            &run_plan.registry,
+            configuration
+                .models
+                .iter()
+                .map(|(slot, m)| (slot.as_str(), m.engine)),
+        )?;
         configuration.validate_and_resolve(&run_plan.plan)?;
+        #[cfg(feature = "hosted")]
+        if !configuration.hosted_models.is_empty() {
+            anyhow::ensure!(
+                inspected_collection.is_none() && source_association.is_none(),
+                "hosted model profiles require a manual desktop installation"
+            );
+            crate::configuration::validate_hosted_slots(
+                &run_plan.plan,
+                &run_plan.registry,
+                configuration
+                    .hosted_models
+                    .iter()
+                    .map(|(slot, pin)| (slot.as_str(), pin.tool_mode)),
+            )?;
+            trollm_models::hosted::HostedProfiles::from_environment()?
+                .matches(&run_plan.installation_sha256, &configuration.hosted_models)?;
+        }
+
         if inspected_collection.is_some() {
             crate::collection_provider::SelectedRunInstallation::validate_configuration(
                 configuration,
@@ -1507,8 +1919,31 @@ pub fn spawn_installed_source_run(
         configuration.apply_to_plan(&mut run_plan.plan);
     }
 
+    // Direct-only plans need no model backend. Hosted-only builds can execute
+    // their resolved hosted slots; reject every unresolved local slot before
+    // creating any worker or run state.
+    #[cfg(not(any(feature = "llama", feature = "stub")))]
+    {
+        let mut decls = Vec::new();
+        slot_decls(&run_plan.plan, &mut decls);
+        #[cfg(feature = "hosted")]
+        decls.retain(|(name, _)| {
+            configuration
+                .as_ref()
+                .is_none_or(|config| !config.hosted_models.contains_key(name))
+        });
+        if !decls.is_empty() {
+            bail!(TrollmError::ModelUnavailable(
+                "this build has no local model runtime".into()
+            ));
+        }
+    }
+
     let retain_initial_inputs = || -> Result<()> {
         run_dir.create_dirs()?;
+        if model_check {
+            crate::model_check::Disposition::canonical(run_id.clone()).save(run_dir.path())?;
+        }
         if let Some(source) = &source_association {
             trollm_core::artifacts::write_atomic(
                 run_dir.path(),
@@ -1597,11 +2032,25 @@ pub fn spawn_installed_source_run(
     });
     let (tx, rx) = channel();
 
+    let diagnostic = consent.map(|consent| {
+        Arc::new(crate::diagnostic::WorkerDiagnostic::new(
+            consent,
+            run_id.clone(),
+            flow_sha.clone(),
+            run_plan.installation_sha256.clone(),
+            resume_run_id.is_some(),
+            evaluation,
+            model_check,
+            run_dir.path(),
+        ))
+    });
     let handle = Arc::new(RunHandle {
         status,
         control: control.clone(),
         cmd: Mutex::new(Some(tx)),
         run_dir: run_dir.path().to_path_buf(),
+        diagnostic: diagnostic.clone(),
+        model_check,
     });
 
     if resume_run_id.is_none() {
@@ -1628,14 +2077,18 @@ pub fn spawn_installed_source_run(
             let _worker = WorkerGuard(thread_control.clone());
             let result = drive(
                 run_plan,
-                base,
+                base.clone(),
                 run_dir,
                 user_input,
-                token_provider,
+                if model_check { None } else { token_provider },
                 (thread_control.clone(), rx),
                 resume_existing,
+                diagnostic.as_ref(),
             );
             if let Err(e) = result {
+                if let Some(diagnostic) = diagnostic {
+                    let _ = diagnostic.save_initial_error(&base);
+                }
                 publish_worker_failure(&failure_dir, &thread_control, e);
             }
             if retain_cancellation_cause(&failure_dir, &thread_control).is_err() {
@@ -1680,6 +2133,7 @@ fn publish_worker_failure(failure_dir: &Path, ctl: &RunControl, error: anyhow::E
     *ctl.status.lock().unwrap() = RunPhase::Failed { reason };
 }
 
+#[allow(clippy::too_many_arguments)]
 fn drive(
     run_plan: RunPlan,
     base: PathBuf,
@@ -1688,6 +2142,7 @@ fn drive(
     token_provider: Option<SharedTokenProvider>,
     controls: (Arc<RunControl>, Receiver<RunCommand>),
     resume_existing: bool,
+    diagnostic: Option<&Arc<crate::diagnostic::WorkerDiagnostic>>,
 ) -> Result<()> {
     let (ctl, rx) = controls;
     if let Some(preparer) = &ctl.selected_preparer {
@@ -1704,7 +2159,21 @@ fn drive(
         }
         other => other,
     };
-    let gateway = build_gateway(&run_plan, &base, &run_dir, token_provider, resume_existing)?;
+    let proxy_observer: Option<trollm_core::events::CommittedEventSink> = diagnostic
+        .filter(|worker| worker.level == crate::setup::DiagnosticLevel::Content)
+        .map(|worker| {
+            let worker = worker.clone();
+            Arc::new(move |event: &Value, line: &str| worker.observe_proxy(event, line))
+                as trollm_core::events::CommittedEventSink
+        });
+    let gateway = build_gateway(
+        &run_plan,
+        &base,
+        &run_dir,
+        token_provider,
+        resume_existing,
+        proxy_observer,
+    )?;
     let gateway = ControlledGateway {
         inner: gateway.with_send_gate({
             let control = ctl.clone();
@@ -1723,6 +2192,12 @@ fn drive(
         &base,
         configuration.as_ref(),
         ctl.clone(),
+        diagnostic.is_some_and(|worker| {
+            matches!(
+                worker.level,
+                crate::setup::DiagnosticLevel::Receipts | crate::setup::DiagnosticLevel::Content
+            )
+        }),
     )?;
     let mut exec = Executor::new(
         run_plan.plan,
@@ -1733,8 +2208,19 @@ fn drive(
         run_dir,
     )?;
     exec.set_control(ctl.clone());
+    if let Some(diagnostic) = diagnostic {
+        // Fresh-start custody and executor opening have both succeeded. A
+        // failure before the run is addressable cannot reserve archive storage.
+        diagnostic.start_archive(&base, exec.run_dir().path());
+        diagnostic.configure(&mut exec, configuration.as_ref());
+        diagnostic.seed_main(exec.run_dir().path());
+    }
     let observation = ctl.observation.clone();
+    let diagnostic_sink = diagnostic.cloned();
     exec.set_event_sink(Arc::new(move |value, line| {
+        if let Some(diagnostic) = &diagnostic_sink {
+            diagnostic.observe(value, line);
+        }
         if let Ok(mut view) = observation.lock() {
             view.committed(value, line);
         }
@@ -1760,6 +2246,9 @@ fn drive(
     // Cold resume carries its intent into worker startup; it must not depend
     // on a buffered command sent before the worker publishes its pause.
     let mut result = if resume_existing {
+        if let Some(diagnostic) = diagnostic {
+            diagnostic.mark_archive_active();
+        }
         exec.resume()
     } else {
         exec.run_until_blocked()
@@ -1770,11 +2259,25 @@ fn drive(
             Ok(RunStatus::Paused { reason }) => RunPhase::Paused { reason },
             Ok(RunStatus::Succeeded) => RunPhase::Succeeded,
             Ok(RunStatus::Failed { reason }) => RunPhase::Failed { reason },
-            Err(error) => return Err(error),
+            Err(error) => {
+                if let Some(diagnostic) = diagnostic {
+                    let _ = diagnostic.save(&base, "worker-error", exec.model_call_capture());
+                }
+                return Err(error);
+            }
         };
         let terminal = !matches!(phase, RunPhase::Running | RunPhase::Paused { .. });
         if terminal {
             preparations.stop_and_join();
+        }
+        if let Some(diagnostic) = diagnostic {
+            let state = match phase {
+                RunPhase::Running => "running",
+                RunPhase::Paused { .. } => "paused",
+                RunPhase::Succeeded => "succeeded",
+                RunPhase::Failed { .. } => "failed",
+            };
+            let _ = diagnostic.save(&base, state, exec.model_call_capture());
         }
         // Resolve complete prose once, before publishing terminal success. The
         // compact source node survives eviction from the technical-event ring.
@@ -1804,6 +2307,9 @@ fn drive(
         }
         if ctl.is_cancelled() {
             exec.try_cancel()?;
+            if let Some(diagnostic) = diagnostic {
+                let _ = diagnostic.save(&base, "cancelled", exec.model_call_capture());
+            }
             preparations.stop_and_join();
             *ctl.status.lock().unwrap() = RunPhase::Failed {
                 reason: "cancelled".to_string(),
@@ -1827,10 +2333,16 @@ fn drive(
         };
         match command {
             Some(RunCommand::Resume) => {
+                if let Some(diagnostic) = diagnostic {
+                    diagnostic.mark_archive_active();
+                }
                 result = exec.resume();
             }
             Some(RunCommand::Cancel) => {
                 exec.try_cancel()?;
+                if let Some(diagnostic) = diagnostic {
+                    let _ = diagnostic.save(&base, "cancelled", exec.model_call_capture());
+                }
                 preparations.stop_and_join();
                 *ctl.status.lock().unwrap() = RunPhase::Failed {
                     reason: "cancelled".to_string(),
@@ -2083,6 +2595,15 @@ impl RunRegistry {
         let mut state = self.state.lock().unwrap();
         state.prune();
         state.runs.get(run_id).cloned()
+    }
+
+    pub(crate) fn has_overlapping_model_check_worker(&self, starting_check: bool) -> bool {
+        self.state
+            .lock()
+            .unwrap()
+            .runs
+            .values()
+            .any(|handle| (starting_check || handle.model_check) && handle.control.worker_active())
     }
 
     pub fn has_active(&self) -> bool {
@@ -2392,13 +2913,13 @@ mod regression_tests {
     fn proxy_audit_reopens_sequence_and_delimits_valid_tail() {
         let dir = TrustTestDir::new("audit-sequence");
         let path = dir.0.join("proxy.events.jsonl");
-        let mut sink = proxy_sink(path.clone(), "run".into()).unwrap();
+        let mut sink = proxy_sink(path.clone(), "run".into(), None).unwrap();
         sink(audit_event()).unwrap();
         drop(sink);
         let mut bytes = fs::read(&path).unwrap();
         bytes.pop(); // A complete JSON record without its final delimiter is valid.
         fs::write(&path, bytes).unwrap();
-        let mut sink = proxy_sink(path.clone(), "run".into()).unwrap();
+        let mut sink = proxy_sink(path.clone(), "run".into(), None).unwrap();
         sink(audit_event()).unwrap();
         drop(sink);
         let records: Vec<Value> = fs::read_to_string(path)
@@ -2414,7 +2935,7 @@ mod regression_tests {
     #[test]
     fn proxy_audit_rejects_directory_and_retains_corruption() {
         let dir = TrustTestDir::new("audit-corruption");
-        assert!(proxy_sink(dir.0.clone(), "run".into()).is_err());
+        assert!(proxy_sink(dir.0.clone(), "run".into(), None).is_err());
         let path = dir.0.join("proxy.events.jsonl");
         let record = json!({"ts":1,"runId":"run","seq":1,"type":"live_call", "server":"test", "tool":"read", "args_hash":"hash"}).to_string();
         for corrupt in [
@@ -2425,11 +2946,11 @@ mod regression_tests {
             record.replace("live_call", "unknown_kind"),
         ] {
             fs::write(&path, &corrupt).unwrap();
-            assert!(proxy_sink(path.clone(), "run".into()).is_err());
+            assert!(proxy_sink(path.clone(), "run".into(), None).is_err());
             assert_eq!(fs::read_to_string(&path).unwrap(), corrupt);
         }
         fs::write(&path, record.replace("\"seq\":1", "\"seq\":9")).unwrap();
-        let mut sink = proxy_sink(path.clone(), "run".into()).unwrap();
+        let mut sink = proxy_sink(path.clone(), "run".into(), None).unwrap();
         sink(audit_event()).unwrap();
         drop(sink);
         let last: Value =
@@ -2442,7 +2963,7 @@ mod regression_tests {
     fn proxy_audit_record_limit_matches_scan_and_append() {
         let dir = TrustTestDir::new("audit-limit");
         let path = dir.0.join("proxy.events.jsonl");
-        let mut sink = proxy_sink(path.clone(), "run".into()).unwrap();
+        let mut sink = proxy_sink(path.clone(), "run".into(), None).unwrap();
         let oversized = ProxyEvent::LiveCall {
             server: "test".into(),
             tool: "x".repeat(MAX_PROXY_RECORD_BYTES),
@@ -2456,7 +2977,7 @@ mod regression_tests {
         assert!(fs::read(&path).unwrap().is_empty());
         let oversized = vec![b'x'; MAX_PROXY_RECORD_BYTES + 1];
         fs::write(&path, &oversized).unwrap();
-        assert!(proxy_sink(path.clone(), "run".into()).is_err());
+        assert!(proxy_sink(path.clone(), "run".into(), None).is_err());
         assert_eq!(fs::read(path).unwrap(), oversized);
     }
 
@@ -2488,6 +3009,7 @@ mod regression_tests {
                 },
                 "run".into(),
                 0,
+                None,
             );
             let error = format!("{:#}", sink(audit_event()).unwrap_err());
             assert!(error.contains(if flush_failure {
@@ -2685,6 +3207,8 @@ mod regression_tests {
         let run_dir = RunDir::under(&base.0);
         fs::create_dir_all(run_dir.path()).unwrap();
         let run_plan = |plan_source: &str| RunPlan {
+            installation_sha256: String::new(),
+            anonymous_connections: Default::default(),
             configuration: None,
             argument_constraints: Default::default(),
             selected_preparer: None,
@@ -2695,12 +3219,12 @@ mod regression_tests {
             )
             .unwrap(),
         };
-        assert!(build_gateway(&run_plan(source), &base.0, &run_dir, None, false).is_ok());
+        assert!(build_gateway(&run_plan(source), &base.0, &run_dir, None, false, None).is_ok());
         let with_mcp = source.replace(
             "servers: []",
             "servers: [{name: test, url: 'https://example.test/mcp'}]",
         );
-        let error = build_gateway(&run_plan(&with_mcp), &base.0, &run_dir, None, false)
+        let error = build_gateway(&run_plan(&with_mcp), &base.0, &run_dir, None, false, None)
             .err()
             .expect("MCP gateway ignored broken configured roots");
         assert!(error.to_string().contains("invalid app MCP root"));
@@ -2723,6 +3247,8 @@ mod regression_tests {
                 "    onVerified: done\n    onError: { retry: 1, backoffS: 300, then: done }",
             );
         let run_plan = RunPlan {
+            installation_sha256: String::new(),
+            anonymous_connections: Default::default(),
             configuration: None,
             argument_constraints: Default::default(),
             selected_preparer: None,
@@ -2750,6 +3276,7 @@ mod regression_tests {
                 None,
                 (ctl, commands),
                 false,
+                None,
             );
             drop(guard);
             let _ = done.send(outcome);
@@ -2839,6 +3366,8 @@ mod regression_tests {
         let run_id = run_dir.run_id().to_string();
         let run_path = run_dir.path().to_path_buf();
         let run_plan = RunPlan {
+            installation_sha256: String::new(),
+            anonymous_connections: Default::default(),
             configuration: None,
             argument_constraints: Default::default(),
             selected_preparer: None,
@@ -2867,6 +3396,7 @@ mod regression_tests {
                 None,
                 (ctl.clone(), commands),
                 false,
+                None,
             );
             let outcome = match result {
                 Err(error) => {
@@ -2931,9 +3461,35 @@ mod regression_tests {
                 control,
                 cmd: Mutex::new(Some(tx)),
                 run_dir: PathBuf::new(),
+                diagnostic: None,
+                model_check: false,
             }),
             rx,
         )
+    }
+
+    #[test]
+    fn model_check_excludes_other_workers_through_teardown() {
+        let registry = RunRegistry::default();
+        let (ordinary, _) = handle();
+        *ordinary.status.lock().unwrap() = RunPhase::Succeeded;
+        registry.insert("ordinary".into(), ordinary.clone());
+        assert!(registry.has_overlapping_model_check_worker(true));
+        assert!(!registry.has_overlapping_model_check_worker(false));
+        ordinary
+            .control
+            .worker_active
+            .store(false, Ordering::SeqCst);
+        assert!(!registry.has_overlapping_model_check_worker(true));
+
+        let (check, _) = handle();
+        let mut check = Arc::try_unwrap(check).ok().unwrap();
+        check.model_check = true;
+        let check = Arc::new(check);
+        registry.insert("check".into(), check.clone());
+        assert!(registry.has_overlapping_model_check_worker(false));
+        check.control.worker_active.store(false, Ordering::SeqCst);
+        assert!(!registry.has_overlapping_model_check_worker(false));
     }
 
     #[test]
@@ -3326,13 +3882,10 @@ mod regression_tests {
         use crate::TrollmRuntime;
         use trollm_core::state::StateStatus;
         let base = TrustTestDir::new("worker-failure-resume");
-        for (index, saved_status) in [StateStatus::Running, StateStatus::Paused]
-            .into_iter()
-            .enumerate()
-        {
+        for saved_status in [StateStatus::Running, StateStatus::Paused] {
             for evicted in [false, true] {
                 let rt = TrollmRuntime::new(base.0.to_string_lossy().into_owned(), None).unwrap();
-                let id = format!("recover-{index}-{evicted}");
+                let id = uuid::Uuid::new_v4().to_string();
                 let dir = base.0.join("trollm/runs").join(&id);
                 fs::create_dir_all(&dir).unwrap();
                 let mut state = trollm_core::RunState::fresh(&id, "flow@sha256:absent", "work");
@@ -3632,6 +4185,7 @@ mod regression_tests {
             }),
             loaded: None,
             ctl,
+            trace_consent: false,
         }
     }
 
@@ -3748,6 +4302,65 @@ mod regression_tests {
                 .unwrap()
                 .is_empty());
             assert_eq!(handle.control.hold_ns.load(Ordering::Relaxed), 0);
+        }
+    }
+
+    #[test]
+    fn optional_sampling_measurement_crosses_both_native_loading_paths() {
+        struct Measured(trollm_models::MockModel);
+        impl ModelSlot for Measured {
+            fn generate(&mut self, request: GenerateRequest) -> Result<GenerateResponse> {
+                self.0.generate(request)
+            }
+            fn generate_with_timing(
+                &mut self,
+                request: GenerateRequest,
+                timing: Option<&mut trollm_models::ModelCallTiming>,
+            ) -> Result<GenerateResponse> {
+                if let Some(timing) = timing {
+                    timing.first_sampled_token_ms = Some(7);
+                }
+                self.generate(request)
+            }
+        }
+        let base = TrustTestDir::new("measured-slots");
+        let path = base.0.join("weights.gguf");
+        fs::write(&path, b"abc").unwrap();
+        for prepared in [false, true] {
+            let (handle, _) = handle();
+            let mut lazy = lazy_fixture(
+                path.clone(),
+                handle.control.clone(),
+                Default::default(),
+                Default::default(),
+            );
+            lazy.loader = Box::new(|_| {
+                Ok(Box::new(Measured(trollm_models::MockModel::scripted([
+                    "answer",
+                ]))))
+            });
+            let mut preparations = Preparations::default();
+            let inner: Box<dyn ModelSlot> = if prepared {
+                let slot = preparations.add(lazy);
+                preparations.start(Duration::from_secs(5)).unwrap();
+                slot
+            } else {
+                Box::new(lazy)
+            };
+            let mut model = ControlledModel {
+                slot: "coder".into(),
+                inner,
+                ctl: handle.control.clone(),
+            };
+            let mut timing = trollm_models::ModelCallTiming::default();
+            assert_eq!(
+                model
+                    .generate_with_timing(request(), Some(&mut timing))
+                    .unwrap()
+                    .text,
+                "answer"
+            );
+            assert_eq!(timing.first_sampled_token_ms, Some(7));
         }
     }
 

@@ -1,0 +1,150 @@
+# openshift uses the restricted SCC namespace range. kubernetes uses the
+# explicit non-root IDs below. Keep the IDs stable for a retained claim.
+security:
+  platform: openshift
+  runAsUser: 10001
+  runAsGroup: 10001
+
+# Images used only for HTTPS entry. Both are pinned for Linux/amd64.
+edge:
+  image:
+    repository: docker.io/nginx/nginx-unprivileged
+    digest: sha256:0c53a1f2890c3526bfd201440f0fd3970e5b78f80630f58284aad0d34b5ec7bd
+oidcProxy:
+  image:
+    repository: quay.io/oauth2-proxy/oauth2-proxy
+    digest: sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
+
+# Names of existing pull Secrets, for example when using a private image mirror.
+imagePullSecrets: []
+
+desktop:
+  enabled: true
+  image:
+    repository: ghcr.io/e2llm/trollm-desktop
+    digest: sha256:512a542ca02d7af4fe5c4ce4022584a43dc746084d67108aeaaa76b4c7cb42a8
+  # Optional v2 image for hosted inference and private MCP trust. The
+  # normal tunnel continues to use image above unless this image is selected.
+  v2Image:
+    repository: ghcr.io/e2llm/trollm-desktop
+    digest: ""
+  # Use this same local port when forwarding to the pod's port 8080.
+  localPort: 8080
+  access:
+    mode: tunnel
+    host: ""
+    ingressClassName: ""
+    tlsSecret: ""
+    ingressAnnotations: {}
+    # Both the namespace and pod must match. An empty pod selector admits
+    # the entire ingress namespace for pod-networked controllers.
+    routeNetworkPolicy: controller-pods
+    controllerNamespace: ""
+    controllerPodLabels: {}
+    oidc:
+      issuer: ""
+      operatorEmail: ""
+      existingSecret: ""
+      caConfigMap: ""
+      caKey: ca.pem
+  mcpTrust:
+    caConfigMap: ""
+    caKey: ca.crt
+  hostedModels:
+    configMap: ""
+    profileKey: profile.json
+    tokenSecret: ""
+    tokenKey: token
+    caConfigMap: ""
+    caKey: ca.pem
+  persistence:
+    size: 5Gi
+    # Empty uses the cluster default. Use an existing dedicated claim to manage
+    # storage outside Helm. The mount root must allow the pod to create a child.
+    storageClass: ""
+    existingClaim: ""
+    # OKD assigns a group from the namespace's SCC range when this is omitted.
+    fsGroup: null
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "2"
+      memory: 8Gi
+
+viewer:
+  enabled: true
+  access:
+    mode: tunnel
+    host: ""
+    ingressClassName: ""
+    tlsSecret: ""
+    ingressAnnotations: {}
+    # Both the namespace and pod must match. An empty pod selector admits
+    # the entire ingress namespace for pod-networked controllers.
+    routeNetworkPolicy: controller-pods
+    controllerNamespace: ""
+    controllerPodLabels: {}
+    oidc:
+      issuer: ""
+      operatorEmail: ""
+      existingSecret: ""
+      caConfigMap: ""
+      caKey: ca.pem
+  image:
+    repository: ghcr.io/e2llm/trollm-flow-review
+    digest: sha256:426a4c794bfd7c5a506d95ad4e7022ad385b6a702a540896610f33add7595ade
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: "2"
+      memory: 1Gi
+
+# Optional machine-to-machine receipt receiver. Default images predate this
+# command. Supply an image that contains --evidence-receiver when enabling it.
+receiver:
+  enabled: false
+  image:
+    repository: ghcr.io/e2llm/trollm-desktop
+    digest: ""
+  access:
+    mode: tunnel
+    host: ""
+    ingressClassName: ""
+    tlsSecret: ""
+    ingressAnnotations: {}
+    routeNetworkPolicy: controller-pods
+    controllerNamespace: ""
+    controllerPodLabels: {}
+  tokenSecret: ""
+  tokenKey: token
+  delivery:
+    targets: []
+    image:
+      repository: ghcr.io/e2llm/trollm-evidence-delivery
+      digest: ""
+    settingsSecret: ""
+    handoffsConfigMap: ""
+    caConfigMap: ""
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        cpu: "1"
+        memory: 512Mi
+  persistence:
+    size: 2Gi
+    storageClass: ""
+    existingClaim: ""
+    fsGroup: null
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: "1"
+      memory: 256Mi

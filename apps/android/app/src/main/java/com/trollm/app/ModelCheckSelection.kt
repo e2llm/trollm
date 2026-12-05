@@ -1,0 +1,17 @@
+package com.trollm.app
+
+/** App-private file and effective settings shown by the confirmation dialog. */
+internal data class ModelCheckSelection(
+    val label: String,
+    val model: ModelRequirement,
+    val verifiedPath: String,
+) {
+    fun configuration(): String = FlowSetup(
+        title = "On-device model check",
+        description = null,
+        inputLabel = null,
+        inputPlaceholder = null,
+        models = mapOf("reasoner" to model),
+        connections = emptyMap(),
+    ).configuration(mapOf("reasoner" to verifiedPath))
+}

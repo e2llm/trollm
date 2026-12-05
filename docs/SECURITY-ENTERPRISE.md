@@ -40,8 +40,16 @@ manifest paths. These are different trust boundaries.
 - **Endpoint-bound credentials**: manual secrets are retrieved only for their
   explicitly saved canonical HTTPS endpoint. Legacy name-only secrets require
   re-save; OAuth retains its separate grant/endpoint binding.
-- **No remote telemetry or analytics.** Numeric size/deadline diagnostics stay
-  in the local run journals; no crash-reporting or automatic diagnostic uploads.
+- The normal Android application keeps its evidence locally. The separate diagnostic
+  APK permits worker-scoped capture, local review, and explicit upload to an
+  operator-selected HTTPS receiver. A further explicit action authorizes MLflow
+  metrics, an eligible reviewed artifact, or an EvalHub evaluation. Source flows
+  cannot grant retention rights, authorize training, or select these destinations.
+- A configured desktop installation can send approved slots to an HTTPS model
+  service. Scope the operator profile to the complete bundle installation, keep
+  credentials outside it, and identify both the requested serving revision and
+  the returned model. The executor checks tool permissions and run budgets.
+  [Diagnostic and hosted operation](DIAGNOSTIC-AND-HOSTED.md)
 
 ## Deferred (tech debt) — ordered by priority
 
@@ -61,5 +69,5 @@ manifest paths. These are different trust boundaries.
 ## Explicit non-goals for v1
 
 - No cloud sync, no analytics, no crash-reporting SDKs.
-- No remote flow execution or remote model calls.
+- The v1 applications execute their model calls locally. The v2 desktop preview offers an explicit hosted model profile.
 - No dynamic plugin loading on-device.

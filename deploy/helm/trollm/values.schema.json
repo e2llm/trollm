@@ -1,0 +1,244 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["desktop", "viewer", "security", "edge", "oidcProxy", "imagePullSecrets", "receiver"],
+  "definitions": {
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "digest"],
+      "properties": {
+        "repository": {"type": "string", "pattern": "^[a-z0-9.:-]+(/[a-z0-9._-]+)+$"},
+        "digest": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"}
+      }
+    },
+    "cpuAndMemory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cpu", "memory"],
+      "properties": {
+        "cpu": {"type": ["string", "number"]},
+        "memory": {"type": ["string", "number"]}
+      }
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requests", "limits"],
+      "properties": {
+        "requests": {"$ref": "#/definitions/cpuAndMemory"},
+        "limits": {"$ref": "#/definitions/cpuAndMemory"}
+      }
+    },
+    "browserAccess": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "host", "ingressClassName", "tlsSecret", "ingressAnnotations", "routeNetworkPolicy", "controllerNamespace", "controllerPodLabels", "oidc"],
+      "properties": {
+        "mode": {"enum": ["tunnel", "ingress", "route"]},
+        "host": {
+          "type": "string",
+          "maxLength": 253,
+          "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+)?$"
+        },
+        "ingressClassName": {"type": "string", "maxLength": 253, "pattern": "^(?:[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?)?$"},
+        "tlsSecret": {"type": "string", "maxLength": 253, "pattern": "^(?:[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?)?$"},
+        "ingressAnnotations": {
+          "type": "object",
+          "additionalProperties": {"type": "string"}
+        },
+        "routeNetworkPolicy": {"enum": ["controller-pods", "openshift-ingress-policy-group"]},
+        "controllerNamespace": {"type": "string", "maxLength": 63, "pattern": "^(?:[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)?$"},
+        "controllerPodLabels": {
+          "type": "object",
+          "additionalProperties": {"type": "string"}
+        },
+        "oidc": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["issuer", "operatorEmail", "existingSecret", "caConfigMap", "caKey"],
+          "properties": {
+            "issuer": {"type": "string", "pattern": "^(?:https://[a-zA-Z0-9.-]+(?::[0-9]+)?(?:/[A-Za-z0-9._~/-]*)?)?$"},
+            "operatorEmail": {
+              "type": "string",
+              "maxLength": 254,
+              "pattern": "^(?:[A-Za-z0-9._+%-]+@[A-Za-z0-9.-]+\\.[A-Za-z0-9-]+)?$"
+            },
+            "existingSecret": {"type": "string", "maxLength": 253, "pattern": "^(?:[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?)?$"},
+            "caConfigMap": {"type": "string", "maxLength": 253, "pattern": "^(?:[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?)?$"},
+            "caKey": {"type": "string", "minLength": 1, "maxLength": 253, "pattern": "^[A-Za-z0-9_.-]+$"}
+          }
+        }
+      }
+    },
+    "receiverAccess": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "host", "ingressClassName", "tlsSecret", "ingressAnnotations", "routeNetworkPolicy", "controllerNamespace", "controllerPodLabels"],
+      "properties": {
+        "mode": {"enum": ["tunnel", "ingress", "route"]},
+        "host": {
+          "type": "string",
+          "maxLength": 253,
+          "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+)?$"
+        },
+        "ingressClassName": {"type": "string", "maxLength": 253, "pattern": "^(?:[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?)?$"},
+        "tlsSecret": {"type": "string", "maxLength": 253, "pattern": "^(?:[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?)?$"},
+        "ingressAnnotations": {
+          "type": "object",
+          "additionalProperties": {"type": "string"}
+        },
+        "routeNetworkPolicy": {"enum": ["controller-pods", "openshift-ingress-policy-group"]},
+        "controllerNamespace": {"type": "string", "maxLength": 63, "pattern": "^(?:[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)?$"},
+        "controllerPodLabels": {
+          "type": "object",
+          "additionalProperties": {"type": "string"}
+        }
+      }
+    },
+    "persistence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["size", "storageClass", "existingClaim"],
+      "properties": {
+        "size": {"type": "string", "minLength": 1},
+        "storageClass": {"type": "string", "maxLength": 253, "pattern": "^(?:[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?)?$"},
+        "existingClaim": {"type": "string", "maxLength": 253, "pattern": "^(?:[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?)?$"},
+        "fsGroup": {"type": ["integer", "null"], "minimum": 1, "maximum": 2147483647}
+      }
+    }
+  },
+  "properties": {
+    "desktop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "image", "v2Image", "localPort", "persistence", "resources", "access", "hostedModels", "mcpTrust"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "image": {"$ref": "#/definitions/image"},
+        "v2Image": {
+          "type": "object", "additionalProperties": false, "required": ["repository", "digest"],
+          "properties": {
+            "repository": {"type": "string", "pattern": "^[a-z0-9.:-]+(/[a-z0-9._-]+)+$"},
+            "digest": {"type": "string", "pattern": "^(?:sha256:[a-f0-9]{64})?$"}
+          }
+        },
+        "localPort": {"type": "integer", "minimum": 1024, "maximum": 65535},
+        "persistence": {"$ref": "#/definitions/persistence"},
+        "resources": {"$ref": "#/definitions/resources"},
+        "access": {"$ref": "#/definitions/browserAccess"},
+        "mcpTrust": {
+          "type":"object", "additionalProperties":false, "required":["caConfigMap","caKey"],
+          "properties":{
+            "caConfigMap":{"type":"string","maxLength":253,"pattern":"^(?:[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?)?$"},
+            "caKey":{"type":"string","maxLength":253,"pattern":"^[A-Za-z0-9][A-Za-z0-9._-]*$"}
+          }
+        },
+        "hostedModels": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["configMap", "profileKey", "tokenSecret", "tokenKey", "caConfigMap", "caKey"],
+          "properties": {
+            "configMap": {"type": "string", "maxLength": 253, "pattern": "^(?:[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?)?$"},
+            "profileKey": {"type": "string", "minLength": 1, "maxLength": 253, "pattern": "^[A-Za-z0-9_.-]+$"},
+            "tokenSecret": {"type": "string", "maxLength": 253, "pattern": "^(?:[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?)?$"},
+            "tokenKey": {"type": "string", "minLength": 1, "maxLength": 253, "pattern": "^[A-Za-z0-9_.-]+$"},
+            "caConfigMap": {"type": "string", "maxLength": 253, "pattern": "^(?:[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?)?$"},
+            "caKey": {"type": "string", "minLength": 1, "maxLength": 253, "pattern": "^[A-Za-z0-9_.-]+$"}
+          }
+        }
+      }
+    },
+    "viewer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "image", "resources", "access"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "image": {"$ref": "#/definitions/image"},
+        "resources": {"$ref": "#/definitions/resources"},
+        "access": {"$ref": "#/definitions/browserAccess"}
+      }
+    },
+    "security": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["platform", "runAsUser", "runAsGroup"],
+      "properties": {
+        "platform": {"enum": ["openshift", "kubernetes"]},
+        "runAsUser": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+        "runAsGroup": {"type": "integer", "minimum": 1, "maximum": 2147483647}
+      }
+    },
+    "edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["image"],
+      "properties": {
+        "image": {"$ref": "#/definitions/image"}
+      }
+    },
+    "oidcProxy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["image"],
+      "properties": {
+        "image": {"$ref": "#/definitions/image"}
+      }
+    },
+    "imagePullSecrets": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 253,
+        "pattern": "^(?:[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?)?$"
+      }
+    },
+    "receiver": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "image", "access", "tokenSecret", "tokenKey", "delivery", "persistence", "resources"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "image": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["repository", "digest"],
+          "properties": {
+            "repository": {"type": "string", "pattern": "^[a-z0-9.:-]+(/[a-z0-9._-]+)+$"},
+            "digest": {"type": "string", "pattern": "^(?:sha256:[a-f0-9]{64})?$"}
+          }
+        },
+        "access": {"$ref": "#/definitions/receiverAccess"},
+        "tokenSecret": {"type": "string", "maxLength": 253, "pattern": "^(?:[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?)?$"},
+        "tokenKey": {"type": "string", "minLength": 1, "maxLength": 253, "pattern": "^[A-Za-z0-9_.-]+$"},
+        "delivery": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["targets", "image", "settingsSecret", "handoffsConfigMap", "caConfigMap", "resources"],
+          "properties": {
+            "targets": {
+              "type": "array", "uniqueItems": true, "maxItems": 3,
+              "items": {"enum": ["mlflow", "evalhub", "evalhub-recorded"]}
+            },
+            "image": {
+              "type": "object", "additionalProperties": false, "required": ["repository", "digest"],
+              "properties": {
+                "repository": {"type": "string", "pattern": "^[a-z0-9.:-]+(/[a-z0-9._-]+)+$"},
+                "digest": {"type": "string", "pattern": "^(?:sha256:[a-f0-9]{64})?$"}
+              }
+            },
+            "settingsSecret": {"type": "string", "maxLength": 253, "pattern": "^(?:[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?)?$"},
+            "handoffsConfigMap": {"type": "string", "maxLength": 253, "pattern": "^(?:[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?)?$"},
+            "caConfigMap": {"type": "string", "maxLength": 253, "pattern": "^(?:[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?)?$"},
+            "resources": {"$ref": "#/definitions/resources"}
+          }
+        },
+        "persistence": {"$ref": "#/definitions/persistence"},
+        "resources": {"$ref": "#/definitions/resources"}
+      }
+    }
+  }
+}

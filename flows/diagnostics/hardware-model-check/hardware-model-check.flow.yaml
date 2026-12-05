@@ -1,0 +1,60 @@
+schemaVersion: ledger.execution-plan.v1
+id: hardware-model-check
+version: 1
+setup:
+  path: setup.json
+  sha256: e10f476896fa081dc34126cae56a1fc5075fb9d80c46fa815190451e509283c3
+input:
+  promptTemplate: ""
+limits:
+  maxSteps: 8
+  maxReasonerCalls: 7
+  maxTokensTotal: 16384
+  timeoutS: 300
+  artifactMaxMb: 1
+onLimit: abort
+models:
+  reasoner: { ctx: 4096 }
+mcp:
+  servers: []
+  policies: {}
+entryStep: initial
+nodes:
+  initial:
+    kind: task
+    taskRef: initial
+    onVerified: delivery-1
+    onError: { retry: 0, backoffS: 0, then: delivery-1 }
+  delivery-1:
+    kind: task
+    taskRef: delivery-1
+    onVerified: fit-1
+    onError: { retry: 0, backoffS: 0, then: fit-1 }
+  fit-1:
+    kind: task
+    taskRef: fit-1
+    onVerified: delivery-2
+    onError: { retry: 0, backoffS: 0, then: delivery-2 }
+  delivery-2:
+    kind: task
+    taskRef: delivery-2
+    onVerified: fit-2
+    onError: { retry: 0, backoffS: 0, then: fit-2 }
+  fit-2:
+    kind: task
+    taskRef: fit-2
+    onVerified: delivery-3
+    onError: { retry: 0, backoffS: 0, then: delivery-3 }
+  delivery-3:
+    kind: task
+    taskRef: delivery-3
+    onVerified: fit-3
+    onError: { retry: 0, backoffS: 0, then: fit-3 }
+  fit-3:
+    kind: task
+    taskRef: fit-3
+    onVerified: done
+    onError: { retry: 0, backoffS: 0, then: done }
+  done:
+    kind: end
+    outcome: succeeded

@@ -49,7 +49,9 @@ function Frame({
         <div className="bar-actions">
           {bootstrap && <div className={`backend ${bootstrap.backend}`}>
             <span className="status-dot" aria-hidden="true" />
-            {bootstrap.backend === "llama" ? "Local models" :
+            {bootstrap.hostedModelsConfigured ? "Hosted models configured" :
+              bootstrap.backend === "bitnet" ? "Local models · BitNet pilot" :
+              bootstrap.backend === "llama" ? "Local models" :
               bootstrap.backend === "stub" ? "Simulated models" : "Models unavailable"}
           </div>}
           {signOut && <button className="sign-out quiet" onClick={signOut}>Sign out</button>}

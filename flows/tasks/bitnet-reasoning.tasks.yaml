@@ -1,0 +1,15 @@
+schemaVersion: ledger.task-registry.v1
+id: bitnet-reasoning
+version: 1
+
+tasks:
+  assess-premise:
+    model: reasoner
+    maxOutputTokens: 128
+    generationTimeoutS: 90
+    prompt: prompts/bitnet-reasoning.md
+    tools: []
+    loop: { maxSteps: 1 }
+    outputContract:
+      outputs:
+        report: { from: model, type: prose }

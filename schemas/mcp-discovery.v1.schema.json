@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Selected MCP descriptor observed under one credential context",
+  "type": "object",
+  "required": [
+    "format",
+    "serverAlias",
+    "protocolVersion",
+    "endpointSha256",
+    "visibleTools",
+    "descriptorSha256",
+    "descriptorJson"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": "trollm.mcp-discovery.v1"
+    },
+    "serverAlias": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "protocolVersion": {
+      "enum": [
+        "2025-03-26",
+        "2025-06-18"
+      ]
+    },
+    "endpointSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "visibleTools": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1024
+    },
+    "descriptorSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "descriptorJson": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 4194304
+    }
+  },
+  "$comment": "The descriptor pin hashes the UTF-8 descriptorJson bytes. The endpoint pin hashes the exact reviewed HTTPS endpoint text. A catalog snapshot cannot grant another identity access."
+}

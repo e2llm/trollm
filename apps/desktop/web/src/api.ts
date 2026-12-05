@@ -1,7 +1,8 @@
 export interface Bootstrap {
   version: string;
-  backend: "llama" | "stub" | "unavailable";
+  backend: "llama" | "bitnet" | "stub" | "unavailable";
   needsSetup: boolean;
+  hostedModelsConfigured?: boolean;
 }
 
 export interface InputField {
@@ -15,13 +16,14 @@ export interface InputField {
 
 export interface Flow {
   sha256: string;
+  installationSha256?: string;
   id: string;
   title: string;
   description: string;
   version: number;
   setup: {
     input?: { label: string; placeholder?: string; fields?: InputField[] };
-    connections: Record<string, { url: string; auth: "bearer" | "oauth" }>;
+    connections: Record<string, { url: string; auth: "anonymous" | "bearer" | "oauth" }>;
   } | null;
 }
 
@@ -32,7 +34,8 @@ export interface ModelStatus {
   sha256: string;
   sizeBytes: number;
   downloadedBytes: number;
-  status: "missing" | "downloading" | "paused" | "ready" | "error";
+  hostedRevision?: string;
+  status: "missing" | "local-file" | "downloading" | "paused" | "ready" | "error" | "unsupported";
   error?: string;
 }
 

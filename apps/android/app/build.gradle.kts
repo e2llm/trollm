@@ -30,8 +30,12 @@ require(androidVersionCode in 1..2_100_000_000) {
     "workspace.metadata.android.version-code must be in 1..2100000000"
 }
 val rustFeatures = findProperty("trollm.rustFeatures") as String? ?: "llama"
-require(rustFeatures == "stub" || rustFeatures == "llama") {
-    "trollm.rustFeatures must be stub or llama"
+require(rustFeatures in setOf("stub", "llama", "bitnet")) {
+    "trollm.rustFeatures must be stub, llama or bitnet"
+}
+val diagnostic = (findProperty("trollm.diagnostic") as String? ?: "false").toBooleanStrict()
+require(!diagnostic || rustFeatures == "bitnet") {
+    "The diagnostic application requires the real BitNet and ordinary engines"
 }
 val androidTargets = linkedMapOf(
     "arm64-v8a" to "aarch64-linux-android",
@@ -39,10 +43,13 @@ val androidTargets = linkedMapOf(
     "x86_64" to "x86_64-linux-android",
 )
 val androidAbis = (findProperty("trollm.androidAbis") as String?
-    ?: androidTargets.keys.joinToString(","))
+    ?: if (rustFeatures == "bitnet") "arm64-v8a" else androidTargets.keys.joinToString(","))
     .split(',').map(String::trim).filter(String::isNotEmpty).distinct()
 require(androidAbis.isNotEmpty() && androidAbis.all(androidTargets::containsKey)) {
     "trollm.androidAbis contains an unsupported ABI"
+}
+require(rustFeatures != "bitnet" || androidAbis == listOf("arm64-v8a")) {
+    "The Android BitNet pilot supports arm64-v8a"
 }
 // Cargo metadata resolves config and relative CARGO_TARGET_DIR values from
 // repoDir, exactly as the build/generation commands below do.
@@ -54,7 +61,10 @@ val hostLibraryName = when {
         "libtrollm_uniffi.dylib"
     else -> "libtrollm_uniffi.so"
 }
-val jniLibsDir = layout.projectDirectory.dir("src/main/jniLibs")
+// Keep diagnostic native output separate from the ordinary BitNet pilot.
+val nativeVariant = if (diagnostic) "bitnet-diagnostic" else rustFeatures
+val jniLibsDir = layout.buildDirectory.dir("generated/jniLibs/$nativeVariant/${androidAbis.joinToString("-")}")
+
 val uniffiGenDir = layout.buildDirectory.dir("generated/uniffi")
 
 // Release signing is explicit and independent of the developer debug key.
@@ -63,6 +73,28 @@ val releaseSigning = listOf(
     "TROLLM_RELEASE_STORE_PASSWORD", "TROLLM_RELEASE_KEY_PASSWORD",
 ).associateWith { System.getenv(it) }
 val releaseSigningComplete = releaseSigning.values.all { !it.isNullOrBlank() }
+// Protected producers assemble unsigned release APKs for the scan and signing handoff.
+val unsignedDiagnostic = (findProperty("trollm.unsignedDiagnostic") as String? ?: "false").toBooleanStrict()
+val unsignedOrdinary = (findProperty("trollm.unsignedOrdinary") as String? ?: "false").toBooleanStrict()
+val unsignedRelease = unsignedDiagnostic || unsignedOrdinary
+val requestedTasks = gradle.startParameter.taskNames.map { it.substringAfterLast(':') }
+val androidBuildType = findProperty("trollm.androidBuildType") as String? ?: "debug"
+require(!unsignedDiagnostic || diagnostic) { "Unsigned diagnostic packaging requires the diagnostic application" }
+require(!unsignedOrdinary || (!diagnostic && rustFeatures == "llama" && androidAbis.toSet() == androidTargets.keys)) {
+    "Unsigned ordinary packaging requires llama and all ordinary ABIs"
+}
+require(!unsignedRelease || (androidBuildType == "release"
+        && releaseSigning.values.none { !it.isNullOrBlank() }
+        && listOf("TROLLM_DEBUG_KEYSTORE_B64", "TROLLM_DEBUG_KEYSTORE_PATH",
+            "TROLLM_DIAGNOSTIC_KEYSTORE_B64", "TROLLM_DIAGNOSTIC_KEY_ALIAS",
+            "TROLLM_DIAGNOSTIC_STORE_PASSWORD", "TROLLM_DIAGNOSTIC_KEY_PASSWORD",
+        ).none { !System.getenv(it).isNullOrBlank() }
+        && requestedTasks.isNotEmpty() && requestedTasks.all { it in setOf(
+            "prefetchAndroidKotlin", "prefetchAndroidUnitTestDependencies",
+            "exportAndroidSbom", "exportAndroidNotices", "testReleaseUnitTest", "assembleRelease", "lintRelease",
+        ) })) {
+    "Unsigned packaging is restricted to explicit release APK tasks without signing inputs"
+}
 val releaseSigningMessage = "Release builds require all TROLLM_RELEASE signing inputs: " +
     releaseSigning.keys.joinToString(", ")
 
@@ -78,11 +110,14 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.trollm.app"
+        applicationId = if (diagnostic) "com.trollm.app.diagnostic.rc" else "com.trollm.app"
+        resValue("string", "app_name", if (diagnostic) "trollm Diagnostics RC" else "trollm")
+        buildConfigField("boolean", "DIAGNOSTIC", diagnostic.toString())
         minSdk = 33 // UniFFI's generated JVM Cleaner bindings require Android 13.
         targetSdk = 35
         versionCode = androidVersionCode
         versionName = productVersion
+        buildConfigField("boolean", "BITNET_I2S", (rustFeatures == "bitnet").toString())
         buildConfigField("String", "SOURCE_REVISION", "\"$sourceRevision\"")
         ndk {
             abiFilters += androidAbis
@@ -109,11 +144,17 @@ android {
             signingConfig = signingConfigs.getByName("projectRelease")
         }
     }
-    buildTypes.getByName("release") { isDebuggable = false }
+    buildTypes.getByName("release") {
+        isDebuggable = false
+        if (diagnostic) {
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-diagnostic.pro")
+        }
+    }
 
-    if ((findProperty("trollm.androidBuildType") as String? ?: "debug") == "release" ||
-        gradle.startParameter.taskNames.any { it.substringAfterLast(':') in setOf("assembleRelease", "bundleRelease", "packageRelease") }) {
-        require(releaseSigningComplete) { releaseSigningMessage }
+    if (androidBuildType == "release" ||
+        requestedTasks.any { it in setOf("assembleRelease", "bundleRelease", "packageRelease") }) {
+        require(releaseSigningComplete || unsignedRelease) { releaseSigningMessage }
     }
 
     buildFeatures {
@@ -127,6 +168,11 @@ android {
     }
 
     sourceSets {
+        if (diagnostic) {
+            getByName("release") {
+                manifest.srcFile("src/diagnostic/AndroidManifest.xml")
+            }
+        }
         getByName("test") {
             // Shared Rust/JVM identity cases also work in the curated export without .git.
             resources.srcDir(repoDir.resolve("crates/trollm-uniffi/tests/fixtures"))
@@ -134,7 +180,7 @@ android {
         getByName("main") {
             assets.srcDir(layout.buildDirectory.dir("generated/third-party-notices/assets"))
             // cargo-ndk writes libtrollm_uniffi.so per ABI here.
-            jniLibs.srcDir(jniLibsDir)
+            jniLibs.setSrcDirs(listOf(jniLibsDir))
             // uniffi-bindgen Kotlin output.
             java.srcDir(uniffiGenDir)
         }
@@ -144,7 +190,9 @@ android {
 // Aggregate tasks (for example `assemble`) must not emit an unsigned release.
 tasks.matching { it.name == "packageRelease" || it.name == "packageReleaseBundle" }.configureEach {
     doFirst {
-        check(releaseSigningComplete) { releaseSigningMessage }
+        check(releaseSigningComplete || (name == "packageRelease" && unsignedRelease)) {
+            releaseSigningMessage
+        }
     }
 }
 
@@ -167,6 +215,8 @@ val buildRustHost = tasks.register<Exec>("buildRustHost") {
 // libtrollm_uniffi.so under <jniLibs>/<abi>/.
 val buildRustAndroid = tasks.register<Exec>("buildRustAndroid") {
     workingDir = repoDir
+    outputs.dir(jniLibsDir)
+    outputs.upToDateWhen { false }
     commandLine(buildList {
         addAll(listOf(
             "cargo", "ndk",
@@ -174,12 +224,19 @@ val buildRustAndroid = tasks.register<Exec>("buildRustAndroid") {
                 ?: error("Android minSdk is required for the Rust build")).toString(),
         ))
         androidAbis.forEach { abi -> addAll(listOf("-t", abi)) }
+        // Preserve the function table before AGP strips the APK's copy.
+        if (diagnostic) add("--no-strip")
+        val features = if (diagnostic) "$rustFeatures,android-trace" else rustFeatures
         addAll(listOf(
-            "-o", jniLibsDir.asFile.absolutePath,
-            "build", "--locked", "-p", "trollm-uniffi", "--release", "--features", rustFeatures,
+            "-o", jniLibsDir.get().asFile.absolutePath,
+            if (diagnostic) "rustc" else "build",
+            "--locked", "-p", "trollm-uniffi", "--release", "--features", features,
         ))
+        // Android's linker need not emit a build ID by default. Set one on
+        // the diagnostic library so simpleperf can match the offline symbols.
+        if (diagnostic) addAll(listOf("--lib", "--", "-C", "link-arg=-Wl,--build-id=sha1"))
     })
-    if (rustFeatures == "llama") {
+    if (rustFeatures in setOf("llama", "bitnet")) {
         environment("CMAKE_BUILD_PARALLEL_LEVEL", System.getenv("CMAKE_BUILD_PARALLEL_LEVEL")?.takeIf(String::isNotBlank) ?: "2")
         doLast {
             val ndk = file(System.getenv("ANDROID_NDK_HOME")
@@ -193,7 +250,7 @@ val buildRustAndroid = tasks.register<Exec>("buildRustAndroid") {
                 check(runtime.isFile) { "Missing NDK C++ runtime for $abi" }
                 copy {
                     from(runtime)
-                    into(jniLibsDir.dir(abi))
+                    into(jniLibsDir.get().dir(abi))
                 }
             }
         }

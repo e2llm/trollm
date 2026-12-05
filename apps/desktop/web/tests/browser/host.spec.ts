@@ -7,7 +7,8 @@ import { expect, test } from "@playwright/test";
 import type { Bootstrap } from "../../src/api";
 
 const liveHost = process.env.TROLLM_DESKTOP_BROWSER_URL;
-const native = process.env.TROLLM_DESKTOP_BROWSER_REAL_MODE === "llama";
+const expectedBackend = process.env.TROLLM_DESKTOP_BROWSER_REAL_MODE ?? "stub";
+const native = expectedBackend === "llama" || expectedBackend === "bitnet";
 
 const hash = (bytes: string) => createHash("sha256").update(bytes).digest("hex");
 
@@ -71,11 +72,12 @@ tasks:
 
 test("actual desktop host opens an installed flow and runs it explicitly", async ({ page, request }) => {
   test.skip(!liveHost, "Set TROLLM_DESKTOP_BROWSER_URL for a disposable desktop host.");
+  expect(["stub", "llama", "bitnet"]).toContain(expectedBackend);
   test.setTimeout(native ? 240000 : 45000);
   const bootstrapResponse = await request.get("/api/bootstrap");
   expect(bootstrapResponse.ok()).toBeTruthy();
   const bootstrap: Bootstrap = await bootstrapResponse.json();
-  expect(bootstrap.backend).toBe(native ? "llama" : "stub");
+  expect(bootstrap.backend).toBe(expectedBackend);
   const anonymous = await request.get("/api/flows");
   expect(anonymous.status()).toBe(401);
   const passphrase = process.env.TROLLM_DESKTOP_BROWSER_PASSPHRASE ?? "disposable browser test vault passphrase";
@@ -91,11 +93,14 @@ test("actual desktop host opens an installed flow and runs it explicitly", async
   }
   await expect(page.getByRole("heading", { name: "Flow library" })).toBeVisible({ timeout: 10000 });
 
-  const name = native ? (process.env.TROLLM_DESKTOP_BROWSER_FLOW ?? "Summarize text") : "Add two amounts";
+  const pilot = expectedBackend === "bitnet";
+  const name = native ? (process.env.TROLLM_DESKTOP_BROWSER_FLOW ?? (pilot ? "BitNet prose reasoning" : "Summarize text")) : "Add two amounts";
   if (native) {
-    await expect(page.getByText("Local models", { exact: true })).toBeVisible();
+    await expect(page.getByText(pilot ? "Local models · BitNet pilot" : "Local models", { exact: true })).toBeVisible();
     await page.getByRole("link", { name: `Open ${name}`, exact: true }).click();
-    await page.getByLabel("Short text to summarize").fill("This local test uses a small model on a Linux host to summarize supplied text.");
+    await page.getByLabel(pilot ? "Premise to assess" : "Short text to summarize").fill(pilot
+      ? "The receipt is 80.09 and the budget is 80.00. Is it over budget? Answer yes or no."
+      : "This local test uses a small model on a Linux host to summarize supplied text.");
   } else {
     await expect(page.getByText("Simulated models", { exact: true })).toBeVisible();
     await page.getByRole("link", { name: "Import flow" }).click();

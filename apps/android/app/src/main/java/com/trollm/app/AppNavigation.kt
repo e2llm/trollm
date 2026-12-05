@@ -2,7 +2,7 @@ package com.trollm.app
 
 import uniffi.trollm_uniffi.FlowInfo
 
-enum class AppPage { LIBRARY, FLOW, CONNECTIONS, IMPORT, MORAY }
+enum class AppPage { LIBRARY, FLOW, CONNECTIONS, IMPORT, MORAY, GENIE_PROFILE, FROZEN_REPLAY }
 
 /** Navigation is passive. A flow keeps its UI state while visiting Connections. */
 data class AppNavigation(
@@ -24,7 +24,12 @@ data class AppNavigation(
             page = AppPage.CONNECTIONS, connectionServer = server, connectionEndpoint = endpoint,
         )
 
-    fun back(): AppNavigation = if (page == AppPage.CONNECTIONS && returnToFlow) {
+    fun frozenReplay(fromFlow: Boolean): AppNavigation =
+        if (fromFlow && page == AppPage.FLOW) copy(page = AppPage.FROZEN_REPLAY, returnToFlow = true)
+        else if (page == AppPage.FROZEN_REPLAY) this
+        else AppNavigation(page = AppPage.FROZEN_REPLAY)
+
+    fun back(): AppNavigation = if (returnToFlow) {
         copy(page = AppPage.FLOW, connectionServer = null, connectionEndpoint = null, returnToFlow = false)
     } else AppNavigation()
 
@@ -76,7 +81,7 @@ data class AppNavigation(
             if (page == AppPage.FLOW || returning) {
                 require(!key.isNullOrBlank() && (flow != null || runId != null))
             }
-            require(!returning || page == AppPage.CONNECTIONS)
+            require(!returning || page == AppPage.CONNECTIONS || page == AppPage.FROZEN_REPLAY)
             AppNavigation(page, flow, runId, key, values[6] as String?, values[7] as String?,
                 values[8] as String?, values[9] as String?, returning)
         }.getOrDefault(AppNavigation())

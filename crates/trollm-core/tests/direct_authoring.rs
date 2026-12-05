@@ -13,6 +13,18 @@ struct RecordingModel {
     prompts: Arc<Mutex<Vec<String>>>,
 }
 
+struct RequestRecorder {
+    model: MockModel,
+    requests: Arc<Mutex<Vec<GenerateRequest>>>,
+}
+
+impl ModelSlot for RequestRecorder {
+    fn generate(&mut self, request: GenerateRequest) -> anyhow::Result<GenerateResponse> {
+        self.requests.lock().unwrap().push(request.clone());
+        self.model.generate(request)
+    }
+}
+
 impl ModelSlot for RecordingModel {
     fn generate(&mut self, request: GenerateRequest) -> anyhow::Result<GenerateResponse> {
         self.prompts.lock().unwrap().push(request.prompt.clone());
@@ -34,6 +46,52 @@ fn shipped_text_summary_starter_runs_without_tools() {
         "flows/starters/text-summary/text-summary.flow.yaml",
         "flows/starters/text-summary/text-summary.tasks.yaml",
     );
+}
+
+#[test]
+fn bitnet_prose_example_keeps_existing_executor_contract() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let plan =
+        ExecutionPlan::from_yaml_file(&root.join("flows/examples/bitnet-reasoning.flow.yaml"))
+            .expect("BitNet source example loads");
+    let registry =
+        TaskRegistry::from_yaml_file(&root.join("flows/tasks/bitnet-reasoning.tasks.yaml"))
+            .expect("BitNet prose registry and prompt load");
+    assert!(plan.mcp.servers.is_empty());
+    assert!(registry.tasks.values().all(|task| task.tools.is_empty()));
+
+    let base = common::tmp_dir(&plan.id);
+    let run = RunDir::under(&base);
+    let report = "The premise does not provide enough information to decide.";
+    let observed = Arc::new(Mutex::new(Vec::new()));
+    let model = RequestRecorder {
+        model: MockModel::scripted([report]),
+        requests: observed.clone(),
+    };
+    let mut executor = Executor::new(
+        plan,
+        registry,
+        "A person left an umbrella outside.".into(),
+        SlotMap::new().with("reasoner", model),
+        common::ScriptGateway::new(run.artifacts_dir()),
+        run.clone(),
+    )
+    .expect("example validates with a scripted reasoner");
+    assert_eq!(executor.run_until_blocked().unwrap(), RunStatus::Succeeded);
+    assert_eq!(
+        executor.state().stack[0].vars["assess"]["outputs"]["report"],
+        report
+    );
+    let requests = observed.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].grammar_gbnf.is_none());
+    assert_eq!(requests[0].max_tokens, 128);
+    assert_eq!(
+        requests[0].max_duration,
+        Some(std::time::Duration::from_secs(90))
+    );
+    drop(executor);
+    std::fs::remove_dir_all(base).unwrap();
 }
 
 fn run_summary_fixture(flow_path: &str, registry_path: &str) {

@@ -319,6 +319,79 @@ fn completed_mutations_after_snapshot_fail_closed_before_replay() {
 }
 
 #[test]
+fn returned_write_with_failed_snapshot_stops_warm_recovery() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    for use_resume in [false, true] {
+        let base = common::tmp_dir("completed-snapshot-failure");
+        write_prompt(&base);
+        let run_dir = RunDir::under(&base);
+        let yaml = plan_yaml().replace(
+            "onVerified: done }\n  done:",
+            "onVerified: next }\n  next: { kind: task, taskRef: mutate, onVerified: done }\n  done:",
+        );
+        let effects = Arc::new(AtomicUsize::new(0));
+        let mut exec = Executor::new(
+            ExecutionPlan::from_yaml_str(&yaml).unwrap(),
+            TaskRegistry::from_yaml_str(&registry_yaml("fail-run"), &base).unwrap(),
+            String::new(),
+            SlotMap::new().with(
+                "coder",
+                MockModel::scripted([FENCE, "first", FENCE, "second"]),
+            ),
+            CountingGateway {
+                effects: effects.clone(),
+                crash_after_effect: false,
+            },
+            run_dir.clone(),
+        )
+        .unwrap();
+
+        // Block the temp file only after a linked result was flushed, leaving
+        // the initial committed snapshot and the journal readable.
+        let snapshot_tmp = run_dir.snapshot_path().with_extension("tmp");
+        let blocker = snapshot_tmp.clone();
+        exec.set_event_sink(Arc::new(move |event, _| {
+            if event["type"] == "tool_call_result" {
+                std::fs::create_dir(&blocker).unwrap();
+            }
+        }));
+        let error = exec.run_until_blocked().unwrap_err();
+        assert!(
+            error.downcast_ref::<std::io::Error>().is_some(),
+            "{error:#}"
+        );
+        std::fs::remove_dir(snapshot_tmp).unwrap();
+
+        let committed: trollm_core::state::RunState =
+            serde_json::from_slice(&std::fs::read(run_dir.snapshot_path()).unwrap()).unwrap();
+        assert_eq!(committed.stack[0].node, "act");
+        assert_eq!(exec.state().stack[0].node, "next");
+        assert_eq!(exec.state().event_watermark, committed.event_watermark);
+        let events = read_events(run_dir.path());
+        let result = events
+            .iter()
+            .find(|event| event["type"] == "tool_call_result")
+            .unwrap();
+        assert!(result["intentSeq"].is_u64());
+        assert!(result["seq"].as_u64().unwrap() > committed.event_watermark);
+
+        let status = if use_resume {
+            exec.resume()
+        } else {
+            exec.run_until_blocked()
+        }
+        .unwrap();
+        assert!(matches!(status, RunStatus::Failed { reason } if reason.contains("unsafe replay")));
+        assert_eq!(effects.load(Ordering::SeqCst), 1);
+        assert!(matches!(exec.resume().unwrap(), RunStatus::Failed { .. }));
+        drop(exec);
+        std::fs::remove_dir_all(base).unwrap();
+    }
+}
+
+#[test]
 fn committed_mutation_does_not_block_legitimate_revisit_after_pause() {
     let base = common::tmp_dir("completed-revisit");
     write_prompt(&base);

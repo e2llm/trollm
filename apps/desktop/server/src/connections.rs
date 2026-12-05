@@ -183,6 +183,16 @@ impl ConnectionPins {
         Ok(())
     }
 
+    pub(crate) fn validate_declared_anonymous(&self, name: &str, url: &str) -> Result<()> {
+        if !self
+            .get(name, &canonical_endpoint(url)?)
+            .is_some_and(|pin| matches!(pin.authentication, PinAuth::Anonymous))
+        {
+            bail!("Saved authentication does not match this flow's public connection.");
+        }
+        Ok(())
+    }
+
     fn get(&self, name: &str, canonical_url: &str) -> Option<&ConnectionPin> {
         self.0.get(name).filter(|pin| pin.url == canonical_url)
     }
@@ -266,10 +276,16 @@ impl Connections {
         for request in expected {
             let name = request.name;
             check_name(name)?;
-            if pending_for(&inner, name, pending_at).is_some() {
-                bail!("Finish signing in before starting a new run.");
-            }
-            let (url, authentication) = match entries.get(name) {
+            let entry = if matches!(request.required_auth, Some(RequiredAuth::Anonymous)) {
+                // Verified public declarations use the default endpoint without a vault entry.
+                None
+            } else {
+                if pending_for(&inner, name, pending_at).is_some() {
+                    bail!("Finish signing in before starting a new run.");
+                }
+                entries.get(name)
+            };
+            let (url, authentication) = match entry {
                 Some(entry) => {
                     let authentication = match &entry.credential {
                         Credential::Anonymous => PinAuth::Anonymous,
@@ -286,7 +302,8 @@ impl Connections {
             if request.required_auth.is_some_and(|required| {
                 !matches!(
                     (required, authentication),
-                    (RequiredAuth::Bearer, PinAuth::Bearer { .. })
+                    (RequiredAuth::Anonymous, PinAuth::Anonymous)
+                        | (RequiredAuth::Bearer, PinAuth::Bearer { .. })
                         | (RequiredAuth::Oauth, PinAuth::Oauth { .. })
                 )
             }) {
@@ -360,6 +377,16 @@ impl Connections {
         default_url: &str,
         required_auth: Option<RequiredAuth>,
     ) -> Result<ConnectionStatus> {
+        if matches!(required_auth, Some(RequiredAuth::Anonymous)) {
+            return Ok(ConnectionStatus {
+                name: name.to_owned(),
+                url: canonical_endpoint(default_url)?,
+                mode: "anonymous",
+                connected: true,
+                pending: false,
+                status: "No sign-in required",
+            });
+        }
         let inner = self.lock()?;
         let entry = inner.vault.entries()?.get(name);
         let default_url = if entry.is_none() {
@@ -1525,6 +1552,63 @@ mod tests {
         save_grant(connections, grant);
         let pins = connections.capture_pins(&[browser_oauth()]).unwrap();
         (pins, id)
+    }
+
+    #[test]
+    fn declared_anonymous_connection_ignores_saved_and_pending_oauth() {
+        let (_root, connections) = connections();
+        let (_, grant_id) = saved_original_grant(&connections);
+        let _pending = begin_test_sign_in(&connections, ENDPOINT);
+        assert!(
+            connections
+                .status("browser", ENDPOINT, None)
+                .unwrap()
+                .pending
+        );
+        assert!(connections.capture_pins(&[browser_oauth()]).is_err());
+
+        let public_url = "https://public.example.org/mcp";
+        let required_auth = Some(RequiredAuth::Anonymous);
+        let status = connections
+            .status("browser", public_url, required_auth)
+            .unwrap();
+        assert!(status.connected);
+        assert!(!status.pending);
+        assert_eq!(status.url, public_url);
+        assert_eq!(status.mode, "anonymous");
+        let pins = connections
+            .capture_pins(&[PinRequest {
+                name: "browser",
+                default_url: public_url,
+                required_auth,
+            }])
+            .unwrap();
+        assert!(pins
+            .validate_declared_anonymous("browser", public_url)
+            .is_ok());
+        let provider = connections.pinned_provider(pins);
+        assert_eq!(
+            provider.connection_auth("browser".into(), public_url.into()),
+            ConnectionAuth::Anonymous
+        );
+        assert_eq!(
+            provider.connection_auth("browser".into(), ENDPOINT.into()),
+            ConnectionAuth::Unavailable
+        );
+        for url in [public_url, ENDPOINT] {
+            assert!(provider
+                .oauth_token("browser".into(), url.into(), grant_id.to_string())
+                .is_none());
+        }
+        let inner = connections.lock().unwrap();
+        assert!(pending_for(&inner, "browser", Instant::now()).is_some());
+        assert!(pinned_grant(
+            inner.vault.entries().unwrap(),
+            "browser",
+            ENDPOINT,
+            grant_id
+        )
+        .is_some());
     }
 
     fn browser_oauth() -> PinRequest<'static> {

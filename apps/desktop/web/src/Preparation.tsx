@@ -14,6 +14,8 @@ export const emptyDraft: Draft = { text: "", fields: new Map() };
 
 const modelLabels: Record<ModelStatus["status"], string> = {
   missing: "Download required",
+  "local-file": "Local GGUF required",
+  unsupported: "Engine unavailable",
   downloading: "Downloading",
   paused: "Download paused",
   ready: "Ready",
@@ -52,25 +54,32 @@ function Models({ api, sha, models, refresh, setChanging }: {
   }
 
   return <section className="panel" aria-labelledby="models-heading">
-    <h2 id="models-heading">Local models</h2>
+    <h2 id="models-heading">{models.some((model) => model.hostedRevision) ? "Models" : "Local models"}</h2>
+    {models.some((model) => model.hostedRevision) && <p className="muted">
+      Starting this flow sends the inputs and evidence used by hosted model steps to the configured inference service.
+    </p>}
     {models.length === 0 ? <p className="muted">No model downloads are needed for this flow.</p> : (
       <ul className="requirements">
         {models.map((model) => {
+          const offline = model.url === `urn:sha256:${model.sha256}`;
           const progress = model.sizeBytes > 0 ? Math.min(model.downloadedBytes / model.sizeBytes, 1) : 0;
           return <li key={model.slot}>
             <div className="requirement-heading">
               <div>
                 <strong>{model.name}</strong>
+                {model.hostedRevision && <p className="subtle">Revision {model.hostedRevision}</p>}
                 {model.sizeBytes > 0 && <p className="subtle">{size(model.sizeBytes)}</p>}
               </div>
-              <span className={`pill ${model.status}`}>{modelLabels[model.status]}</span>
+              <span className={`pill ${model.status}`}>{model.hostedRevision
+                ? model.status === "ready" ? "Hosted" : "Hosted unavailable"
+                : offline && model.status === "downloading" ? "Verifying local GGUF" : modelLabels[model.status]}</span>
             </div>
-            {(model.status === "downloading" || model.status === "paused") && <>
+            {!offline && (model.status === "downloading" || model.status === "paused") && <>
               <progress aria-label={`Download progress for ${model.name}`} max={1} value={progress} />
               <p className="subtle">{Math.floor(progress * 100)}% · {size(model.downloadedBytes)} of {size(model.sizeBytes)}</p>
             </>}
             {model.error && <p className="error-text">{model.error}</p>}
-            {model.status !== "ready" && <button
+            {!offline && model.status !== "ready" && model.status !== "unsupported" && <button
               type="button"
               className="secondary compact"
               disabled={!!working}
@@ -365,10 +374,20 @@ export function Prepare({
           <Models api={api} sha={sha} models={preparation.models} refresh={resource.refresh} setChanging={markChanging} />
           {preparation.connections.length > 0 && <section className="panel" aria-labelledby="connections-heading">
             <h2 id="connections-heading">Service connections</h2>
-            <ul className="requirements">{preparation.connections.map((connection) => <Connection
-              key={connection.name} api={api} connection={connection} defaults={preparation.flow.setup?.connections[connection.name]}
-              statusConfirmed={!resource.loading && !resource.error} refresh={resource.refresh} setChanging={markChanging}
-            />)}</ul>
+            <ul className="requirements">{preparation.connections.map((connection) => {
+              const defaults = preparation.flow.setup?.connections[connection.name];
+              if (defaults?.auth === "anonymous") return <li key={connection.name}>
+                <div className="requirement-heading">
+                  <strong>{connection.name}</strong>
+                  <span className="pill ready">No sign-in required</span>
+                </div>
+                <p className="subtle">{connection.url}</p>
+              </li>;
+              return <Connection
+                key={connection.name} api={api} connection={connection} defaults={defaults}
+                statusConfirmed={!resource.loading && !resource.error} refresh={resource.refresh} setChanging={markChanging}
+              />;
+            })}</ul>
           </section>}
         </div>
       </div>

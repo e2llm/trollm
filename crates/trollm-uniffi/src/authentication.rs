@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
+pub(crate) use trollm_mcp::canonical_mcp_endpoint as endpoint;
 use trollm_mcp::ServerConfig;
 
 const AUTH_FILE: &str = "connection-auth.json";
@@ -38,106 +39,14 @@ pub(crate) struct RunAuthentication {
     servers: BTreeMap<String, PinnedConnection>,
 }
 
-pub(crate) fn endpoint(value: &str) -> Result<String> {
-    // Url validates the network destination, but its serialization rewrites dot
-    // segments, IP spellings and Unicode. Those are distinct credential pins in
-    // Android's URI-based identity; do not feed rewritten values to callbacks.
-    if value.chars().any(|c| {
-        c.is_whitespace()
-            || c.is_control()
-            || matches!(c, '\\' | '"' | '<' | '>' | '`' | '^' | '{' | '}' | '|')
-    }) {
-        bail!("invalid MCP endpoint characters");
+pub(crate) fn require_anonymous_endpoint(name: &str, url: &str, declared: &str) -> Result<String> {
+    let endpoint_error =
+        || format!("anonymous connection '{name}' must use its installed setup endpoint");
+    let url = endpoint(url).with_context(endpoint_error)?;
+    if url != endpoint(declared)? {
+        bail!("{}", endpoint_error());
     }
-    let bytes = value.as_bytes();
-    for (index, byte) in bytes.iter().enumerate() {
-        if *byte == b'%'
-            && !(bytes.get(index + 1).is_some_and(u8::is_ascii_hexdigit)
-                && bytes.get(index + 2).is_some_and(u8::is_ascii_hexdigit))
-        {
-            bail!("invalid MCP endpoint escape");
-        }
-    }
-    let parsed = url::Url::parse(value).context("invalid MCP endpoint")?;
-    if parsed.scheme() != "https"
-        || parsed.host_str().is_none()
-        || !parsed.username().is_empty()
-        || parsed.password().is_some()
-        || parsed.fragment().is_some()
-    {
-        bail!("MCP endpoint must use HTTPS without credentials or fragments");
-    }
-    let (scheme, rest) = value.split_once("://").context("missing MCP authority")?;
-    if !scheme.eq_ignore_ascii_case("https") {
-        bail!("MCP endpoint must use HTTPS");
-    }
-    let boundary = rest.find(['/', '?']).unwrap_or(rest.len());
-    let (authority, suffix) = rest.split_at(boundary);
-    let path = suffix.split_once('?').map_or(suffix, |(path, _)| path);
-    if path.contains(['[', ']']) {
-        bail!("invalid MCP endpoint path");
-    }
-    if authority.is_empty() || !authority.is_ascii() || authority.contains(['@', '%']) {
-        bail!("invalid MCP endpoint authority");
-    }
-    let (host, port) = if authority.starts_with('[') {
-        let end = authority.find(']').context("invalid MCP IPv6 authority")? + 1;
-        if !matches!(parsed.host(), Some(url::Host::Ipv6(_))) {
-            bail!("invalid MCP IPv6 host");
-        }
-        let (host, remainder) = authority.split_at(end);
-        let port = if remainder.is_empty() {
-            ""
-        } else {
-            remainder.strip_prefix(':').context("invalid MCP port")?
-        };
-        (host, port)
-    } else {
-        let (host, port) = authority.split_once(':').unwrap_or((authority, ""));
-        // Match URI's ASCII server-host syntax without adopting Url's numeric
-        // host aliases (e.g. 127.1) or decoding percent-encoded DNS names.
-        let labels: Vec<_> = host.strip_suffix('.').unwrap_or(host).split('.').collect();
-        if labels.iter().any(|label| {
-            label.is_empty()
-                || !label
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || c == b'-')
-                || !label.as_bytes()[0].is_ascii_alphanumeric()
-                || !label.as_bytes()[label.len() - 1].is_ascii_alphanumeric()
-        }) {
-            bail!("invalid MCP hostname");
-        }
-        if labels.len() > 1
-            && !labels.last().unwrap().as_bytes()[0].is_ascii_alphabetic()
-            && (host.ends_with('.')
-                || labels.len() != 4
-                || labels.iter().any(|label| label.parse::<u8>().is_err()))
-        {
-            bail!("invalid MCP numeric hostname");
-        }
-        (host, port)
-    };
-    let port = if port.is_empty() {
-        None
-    } else {
-        if !port.bytes().all(|c| c.is_ascii_digit()) {
-            bail!("invalid MCP port");
-        }
-        Some(port.parse::<u16>().context("invalid MCP port")?)
-    };
-    let port = match port {
-        None | Some(443) => String::new(),
-        Some(port) => format!(":{port}"),
-    };
-    let suffix = if suffix.is_empty() || suffix.starts_with('?') {
-        format!("/{suffix}")
-    } else {
-        suffix.to_owned()
-    };
-    Ok(format!(
-        "https://{}{port}{suffix}",
-        host.to_ascii_lowercase()
-    ))
+    Ok(url)
 }
 
 impl RunAuthentication {
@@ -195,18 +104,20 @@ impl RunAuthentication {
 
     /// Validate every endpoint before consulting credentials. On cold resume,
     /// use the stored identity without asking the app to choose a new account.
-    pub(crate) fn resolve(
+    pub(crate) fn resolve_with_anonymous(
         run_dir: &Path,
         servers: &[ServerConfig],
+        anonymous: &BTreeMap<String, String>,
         provider: Option<&SharedTokenProvider>,
         resume: bool,
     ) -> Result<Self> {
         let mut endpoints = BTreeMap::new();
         for server in servers {
-            if server.name.trim().is_empty()
-                || endpoints
-                    .insert(server.name.clone(), endpoint(&server.url)?)
-                    .is_some()
+            let url = match anonymous.get(&server.name) {
+                Some(declared) => require_anonymous_endpoint(&server.name, &server.url, declared)?,
+                None => endpoint(&server.url)?,
+            };
+            if server.name.trim().is_empty() || endpoints.insert(server.name.clone(), url).is_some()
             {
                 bail!("MCP server names must be nonempty and unique");
             }
@@ -216,7 +127,7 @@ impl RunAuthentication {
                 Ok(bytes) => {
                     let saved: Self = serde_json::from_slice(&bytes)
                         .context("invalid saved connection authentication")?;
-                    saved.validate(&endpoints)?;
+                    saved.validate(&endpoints, anonymous)?;
                     return Ok(saved);
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -225,9 +136,13 @@ impl RunAuthentication {
         }
         let mut pins = BTreeMap::new();
         for (name, url) in &endpoints {
-            let auth = provider.map_or(ConnectionAuth::Anonymous, |provider| {
-                provider.connection_auth(name.clone(), url.clone())
-            });
+            let auth = if anonymous.contains_key(name) {
+                ConnectionAuth::Anonymous
+            } else {
+                provider.map_or(ConnectionAuth::Anonymous, |provider| {
+                    provider.connection_auth(name.clone(), url.clone())
+                })
+            };
             // Older runs have no grant identity to resume. Keep their manual
             // behavior, but never silently enroll them in a newly signed-in account.
             if resume && matches!(auth, ConnectionAuth::Oauth { .. }) {
@@ -245,7 +160,7 @@ impl RunAuthentication {
             version: 1,
             servers: pins,
         };
-        saved.validate(&endpoints)?;
+        saved.validate(&endpoints, anonymous)?;
         trollm_core::artifacts::write_atomic(
             run_dir,
             AUTH_FILE,
@@ -254,13 +169,20 @@ impl RunAuthentication {
         Ok(saved)
     }
 
-    fn validate(&self, endpoints: &BTreeMap<String, String>) -> Result<()> {
+    fn validate(
+        &self,
+        endpoints: &BTreeMap<String, String>,
+        anonymous: &BTreeMap<String, String>,
+    ) -> Result<()> {
         if self.version != 1 || !self.servers.keys().eq(endpoints.keys()) {
             bail!("saved authentication does not match the run's MCP connections");
         }
         for (name, pin) in &self.servers {
             if pin.url != endpoints[name] {
                 bail!("saved authentication endpoint does not match connection '{name}'");
+            }
+            if anonymous.contains_key(name) && pin.auth != ConnectionAuth::Anonymous {
+                bail!("saved authentication conflicts with anonymous connection '{name}'");
             }
             match &pin.auth {
                 ConnectionAuth::Unavailable => {
@@ -392,6 +314,82 @@ mod tests {
         ConnectionAuth::Oauth {
             grant_id: id.into(),
         }
+    }
+
+    impl RunAuthentication {
+        fn resolve(
+            run_dir: &Path,
+            servers: &[ServerConfig],
+            provider: Option<&SharedTokenProvider>,
+            resume: bool,
+        ) -> Result<Self> {
+            Self::resolve_with_anonymous(run_dir, servers, &BTreeMap::new(), provider, resume)
+        }
+    }
+
+    #[test]
+    fn explicit_anonymous_auth_never_inherits_an_account_or_accepts_conflicting_pins() {
+        let (state, provider) = provider(ConnectionAuth::Bearer);
+        let declared = BTreeMap::from([("browser".into(), server().url)]);
+        let dir = TestDir::new();
+        let resolve = |resume| {
+            RunAuthentication::resolve_with_anonymous(
+                &dir.0,
+                &[server()],
+                &declared,
+                Some(&provider),
+                resume,
+            )
+        };
+        let expected = serde_json::json!({
+            "version": 1,
+            "servers": {"browser": {"url": server().url, "auth": {"mode": "anonymous"}}},
+        });
+        let path = dir.0.join(AUTH_FILE);
+        for (resume, available_mode) in [
+            (false, ConnectionAuth::Bearer),
+            (true, oauth("already-signed-in")),
+            (true, ConnectionAuth::Unavailable),
+        ] {
+            *state.selected.lock().unwrap() = available_mode;
+            let auth = resolve(resume).unwrap();
+            assert!(auth
+                .bind(server(), Some(&provider))
+                .unwrap()
+                .token_getter
+                .is_none());
+            let saved: serde_json::Value =
+                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            assert_eq!(saved, expected);
+        }
+        fs::remove_file(&path).unwrap();
+        assert!(resolve(true)
+            .unwrap()
+            .bind(server(), Some(&provider))
+            .unwrap()
+            .token_getter
+            .is_none());
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&fs::read(&path).unwrap()).unwrap(),
+            expected
+        );
+        for mode in [ConnectionAuth::Bearer, oauth("saved-grant")] {
+            let mut changed = expected.clone();
+            changed["servers"]["browser"]["auth"] = serde_json::to_value(mode).unwrap();
+            fs::write(&path, serde_json::to_vec(&changed).unwrap()).unwrap();
+            assert!(resolve(true)
+                .unwrap_err()
+                .to_string()
+                .contains("conflicts with anonymous connection 'browser'"));
+        }
+        let mut changed = expected;
+        changed["servers"]["browser"]["url"] = "https://elsewhere.test/mcp".into();
+        fs::write(&path, serde_json::to_vec(&changed).unwrap()).unwrap();
+        assert!(resolve(true)
+            .unwrap_err()
+            .to_string()
+            .contains("saved authentication endpoint"));
+        assert_eq!(state.selections.load(Ordering::Relaxed), 0);
     }
 
     #[test]

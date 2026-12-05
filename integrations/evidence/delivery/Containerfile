@@ -1,0 +1,57 @@
+# The verified wheel set targets CPython 3.12 and musllinux x86_64.
+ARG PYTHON_IMAGE=docker.io/library/python:3.12-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
+FROM ${PYTHON_IMAGE}
+# Build-time trust can refer to a bundle mounted in the builder. The file is
+# outside the source context and neither it nor this arg becomes runtime env.
+ARG PIP_CERT
+WORKDIR /app
+# Apply the signed v3.24 security updates before installing the locked wheels.
+# The official Python base does not include these package revisions yet.
+RUN set -eu; \
+    packages="$(mktemp -d)"; \
+    cd "$packages"; \
+    printf '%s\n' \
+        '5aa726009dd00e4b0f07cc78b8ed7310c02dd628e2cc093cd8d2af577538b88b  busybox-1.37.0-r32.apk' \
+        'd07c503fd58968b3246c37a03084f053e58aaa81e7317a89983e603e93c30b8b  busybox-binsh-1.37.0-r32.apk' \
+        '4e3079af6bfb7ff406283fca446100744543defdbae4baa61b1787028e4d7739  ssl_client-1.37.0-r32.apk' \
+        '4d83ddbbfb98473a7a203abcef0388a1ded210d9e08d9605cc3efb1f5904c817  libcrypto3-3.5.10-r0.apk' \
+        'f854b75592662f5cf4057386deda2af70b88cf24c688ab516c45bb08039534a4  libssl3-3.5.10-r0.apk' \
+        'fad5b46a953e6a37a1bb61a84538fa08ecb6a07816f439eb06f2735aebfcbfbf  krb5-libs-1.22.3-r0.apk' \
+        > SHA256SUMS; \
+    printf '%s\n' \
+        'import os' \
+        'import ssl' \
+        'from pathlib import Path' \
+        'from urllib.request import urlopen' \
+        'base = "https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/"' \
+        'context = ssl.create_default_context(cafile=os.environ.get("PIP_CERT") or None)' \
+        'byte_limit = 2 * 1024 * 1024' \
+        'for entry in Path("SHA256SUMS").read_text().splitlines():' \
+        '    package = entry.split()[1]' \
+        '    url = base + package' \
+        '    with urlopen(url, context=context, timeout=25) as response:' \
+        '        data = response.read(byte_limit + 1)' \
+        '        if response.geturl() != url or len(data) > byte_limit:' \
+        '            raise ValueError("Unexpected Alpine package response for " + package)' \
+        '    Path(package).write_bytes(data)' \
+        | python3 -; \
+    sha256sum -c SHA256SUMS; \
+    apk add --no-network --no-cache ./*.apk; \
+    cd /; \
+    rm -r "$packages"
+COPY integrations/evidence/delivery/requirements-musllinux-amd64.txt /app/requirements.txt
+RUN python -m pip install --no-cache-dir --disable-pip-version-check --only-binary=:all: --no-deps --require-hashes -r /app/requirements.txt \
+    && python -m pip check
+COPY integrations/evidence/delivery/worker.py integrations/evidence/delivery/case_results.py integrations/evidence/delivery/publish_execution.py integrations/evidence/delivery/
+COPY integrations/evidence/protocol.py integrations/evidence/genie_profile.py integrations/evidence/hardware_profile.py integrations/evidence/model_check.py integrations/evidence/phase_metrics.py integrations/evidence/frozen_metrics.py integrations/evidence/execution_metrics.py integrations/evidence/native.py integrations/evidence/
+COPY integrations/evidence/evalhub/__init__.py integrations/evidence/evalhub/recorded_contract.py integrations/evidence/evalhub/recorded_job.py integrations/evidence/evalhub/
+COPY flows/diagnostics/hardware-model-check/hardware-model-check.tar flows/diagnostics/hardware-model-check/references.json flows/diagnostics/hardware-model-check/
+COPY scripts/run_evidence.py scripts/run_metrics.py scripts/
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 MLFLOW_DISABLE_TELEMETRY=true
+RUN python3 /app/integrations/evidence/delivery/worker.py --help >/dev/null \
+    && python3 /app/integrations/evidence/execution_metrics.py --help >/dev/null \
+    && python3 /app/integrations/evidence/delivery/publish_execution.py --help >/dev/null \
+    && python3 -c 'from mlflow import MlflowClient' \
+    && PYTHONPATH=/app/integrations/evidence python3 -c 'import model_check; model_check.canonical()'
+USER 65532:65532
+ENTRYPOINT ["python3", "/app/integrations/evidence/delivery/worker.py"]

@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "trollm Android model phase measurements, version 1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "traceSha256", "checkpointSha256", "analysisSha256", "selection", "coverage", "phases"],
+  "properties": {
+    "format": {"const": "trollm.android-phase-metrics.v1"},
+    "traceSha256": {"$ref": "#/$defs/digest"},
+    "checkpointSha256": {"$ref": "#/$defs/digest"},
+    "analysisSha256": {"$ref": "#/$defs/digest"},
+    "selection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["receiptSeq", "phase", "cpuScheduling", "railEnergy"],
+      "properties": {
+        "receiptSeq": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/sequence"}]},
+        "phase": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/phaseName"}]},
+        "cpuScheduling": {"type": "boolean"},
+        "railEnergy": {"type": "boolean"}
+      },
+      "anyOf": [
+        {"properties": {"cpuScheduling": {"const": true}}},
+        {"properties": {"railEnergy": {"const": true}}}
+      ]
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["matched", "absent", "ambiguous", "unfinished"],
+      "properties": {
+        "matched": {"$ref": "#/$defs/phaseCount"},
+        "absent": {"$ref": "#/$defs/phaseCount"},
+        "ambiguous": {"$ref": "#/$defs/phaseCount"},
+        "unfinished": {"$ref": "#/$defs/phaseCount"}
+      }
+    },
+    "phases": {"type": "array", "maxItems": 768, "items": {"$ref": "#/$defs/phase"}}
+  },
+  "$defs": {
+    "digest": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
+    "sequence": {"type": "integer", "minimum": 1, "maximum": 18446744073709551615},
+    "phaseCount": {"type": "integer", "minimum": 0, "maximum": 768},
+    "measurement": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+    "positive": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+    "nullableMeasurement": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/measurement"}]},
+    "phaseName": {"enum": ["verify", "load", "prepare", "prefill", "decode", "call"]},
+    "phase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seq", "phase", "durationNs", "cpuScheduling", "railEnergy"],
+      "properties": {
+        "seq": {"$ref": "#/$defs/sequence"},
+        "phase": {"$ref": "#/$defs/phaseName"},
+        "durationNs": {"$ref": "#/$defs/measurement"},
+        "cpuScheduling": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/cpuScheduling"}]},
+        "railEnergy": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/railGroup"}]}
+      }
+    },
+    "cpuScheduling": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["markerThread", "knownProcessThreads"],
+      "properties": {
+        "markerThread": {"$ref": "#/$defs/cpuScope"},
+        "knownProcessThreads": {"$ref": "#/$defs/cpuScope"}
+      }
+    },
+    "cpuScope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "observedRunningNs", "overlapSliceCount"],
+      "properties": {
+        "status": {"enum": ["observed", "no_closed_overlap", "empty_window", "inconsistent_intervals", "process_unavailable", "trace_loss_reported", "unsupported_trace_format"]},
+        "observedRunningNs": {"$ref": "#/$defs/nullableMeasurement"},
+        "overlapSliceCount": {"$ref": "#/$defs/nullableMeasurement"}
+      },
+      "if": {"properties": {"status": {"const": "observed"}}},
+      "then": {"properties": {"observedRunningNs": {"$ref": "#/$defs/positive"}, "overlapSliceCount": {"$ref": "#/$defs/positive"}}},
+      "else": {"properties": {"observedRunningNs": {"type": "null"}, "overlapSliceCount": {"type": "null"}}}
+    },
+    "railGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "rails"],
+      "properties": {
+        "status": {"enum": ["observed", "no_rail_samples", "no_usable_delta", "outside_rail_epoch", "trace_loss_reported", "unsupported_trace_format", "unsupported_rail_identity", "invalid_rail_samples"]},
+        "rails": {"type": "array", "maxItems": 257, "items": {"$ref": "#/$defs/rail"}}
+      }
+    },
+    "rail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["trackId", "status", "sampleCount", "coveredNs", "energyDeltaUj"],
+      "properties": {
+        "trackId": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+        "status": {"enum": ["observed", "missing_energy", "unsafe_precision", "conflicting_samples", "single_sample_time", "counter_reset", "trace_loss_reported", "outside_rail_epoch"]},
+        "sampleCount": {"$ref": "#/$defs/positive"},
+        "coveredNs": {"$ref": "#/$defs/nullableMeasurement"},
+        "energyDeltaUj": {"$ref": "#/$defs/nullableMeasurement"}
+      },
+      "if": {"properties": {"status": {"const": "observed"}}},
+      "then": {"properties": {"sampleCount": {"minimum": 2}, "coveredNs": {"$ref": "#/$defs/positive"}, "energyDeltaUj": {"$ref": "#/$defs/measurement"}}},
+      "else": {"properties": {"energyDeltaUj": {"type": "null"}}}
+    }
+  }
+}

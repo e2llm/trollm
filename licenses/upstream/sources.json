@@ -43,5 +43,10 @@
     "file": "rust-cuda-LICENSE-MIT.txt",
     "source": "https://github.com/Rust-GPU/rust-cuda/blob/aaa3f92fbad80afc6c6021fb2b58b6d13c00fc43/LICENSE-MIT",
     "sha256": "b47387386076db46382e2e37ca7d4fbbc85b77a5464a1666314a4a6eda6dd8a5"
+  },
+  {
+    "file": "microsoft-BitNet-LICENSE.txt",
+    "source": "https://github.com/microsoft/BitNet/blob/0b341e582afbf9e1011f24744b554c96a3477eb5/LICENSE",
+    "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
   }
 ]

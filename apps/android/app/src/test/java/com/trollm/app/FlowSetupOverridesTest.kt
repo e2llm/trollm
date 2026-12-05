@@ -18,6 +18,23 @@ class FlowSetupOverridesTest {
         try { block(); fail("Expected invalid settings to fail") } catch (_: Exception) { }
     }
 
+    @Test fun anonymousEndpointKeepsItsDeclaredDestinationAlongsideAnEditableConnection() {
+        val publicConnection = ConnectionRequirement("https://docs.example/mcp", "anonymous", null)
+        val mixed = defaults.copy(connections = defaults.connections + ("docs" to publicConnection))
+        assertEquals(setOf("browser"), mixed.signInConnections.keys)
+        val equivalent = FlowSetupOverrides(connections = mapOf(
+            "docs" to "https://DOCS.EXAMPLE:443/mcp",
+            "browser" to "https://other.example/mcp",
+        )).applyTo(mixed)
+        assertEquals(publicConnection, equivalent.connections.getValue("docs"))
+        assertEquals("https://other.example/mcp", equivalent.connections.getValue("browser").url)
+        for (url in listOf("https://other.example/mcp", "https://docs.example/other", "https://docs.example/mcp?copy=1")) {
+            val changed = FlowSetupOverrides(connections = mapOf("docs" to url))
+            fails { FlowSetupOverrides.parse(changed.toJson(), mixed) }
+            fails { changed.applyTo(mixed) }
+        }
+    }
+
     @Test fun persistenceRoundtripIsPerPinnedFlowAndPreservesDescriptorMetadata() {
         val saved = mutableMapOf<String, String>()
         fun store() = FlowSetupOverrideStore({ saved[it] }, { key, value ->

@@ -24,7 +24,7 @@ use std::{
     time::{Duration, Instant},
 };
 use trollm_uniffi::{
-    configuration::ResolvedModel,
+    configuration::{unavailable_engine_reason, ResolvedModel},
     setup::{FlowSetup, ModelSetup},
 };
 use url::Url;
@@ -46,6 +46,8 @@ pub(crate) struct ModelStatus {
     pub(crate) downloaded_bytes: u64,
     pub(crate) status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) hosted_revision: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) error: Option<String>,
 }
 
@@ -57,6 +59,9 @@ struct Pin {
 
 impl Pin {
     fn from_model(model: &ModelSetup) -> Result<Self> {
+        model
+            .engine
+            .validate_asset(&model.sha256, model.ctx, Some(model.size_bytes))?;
         if model.sha256.len() != 64
             || !model
                 .sha256
@@ -184,6 +189,20 @@ impl ModelManager {
             .iter()
             .map(|(slot, model)| {
                 let pin = Pin::from_model(model)?;
+                let status = |state, downloaded_bytes, error| ModelStatus {
+                    slot: slot.clone(),
+                    name: model.label.clone(),
+                    url: model.url.clone(),
+                    sha256: model.sha256.clone(),
+                    size_bytes: pin.size,
+                    downloaded_bytes,
+                    status: state,
+                    hosted_revision: None,
+                    error,
+                };
+                if let Some(reason) = unavailable_engine_reason(model.engine) {
+                    return Ok(status("unsupported", 0, Some(reason.to_owned())));
+                }
                 let final_file = inspect_file(&pin.path(&self.root, "gguf"))?;
                 let partial = inspect_file(&pin.path(&self.root, "part"))?;
                 let bytes = partial.map_or(0, |file| file.size.min(pin.size));
@@ -207,7 +226,7 @@ impl ModelManager {
                         pin.size,
                     )?;
                 }
-                let (status, downloaded_bytes, error) = match state.jobs.get(&pin) {
+                let (label, downloaded_bytes, error) = match state.jobs.get(&pin) {
                     Some(Job::Active(transfer)) => {
                         let status = if transfer.paused.load(Ordering::Relaxed) {
                             "paused"
@@ -217,6 +236,14 @@ impl ModelManager {
                         (status, transfer.bytes.load(Ordering::Relaxed), None)
                     }
                     Some(Job::Ready(file)) if Some(*file) == candidate => ("ready", pin.size, None),
+                    _ if model.requires_local_file() => (
+                        "local-file",
+                        0,
+                        Some(format!(
+                            "Place this verified GGUF in the desktop data directory at models/{}-{}.gguf.",
+                            pin.hash, pin.size
+                        )),
+                    ),
                     Some(Job::Failed {
                         final_file,
                         message,
@@ -230,16 +257,7 @@ impl ModelManager {
                     _ if bytes > 0 => ("paused", bytes, None),
                     _ => ("missing", 0, None),
                 };
-                Ok(ModelStatus {
-                    slot: slot.clone(),
-                    name: model.label.clone(),
-                    url: model.url.clone(),
-                    sha256: pin.hash,
-                    size_bytes: pin.size,
-                    downloaded_bytes,
-                    status,
-                    error,
-                })
+                Ok(status(label, downloaded_bytes, error))
             })
             .collect()
     }
@@ -253,7 +271,13 @@ impl ModelManager {
             .models
             .get(slot)
             .context("This flow has no such model slot.")?;
+        if let Some(reason) = unavailable_engine_reason(model.engine) {
+            bail!(reason);
+        }
         let pin = Pin::from_model(model)?;
+        if model.requires_local_file() {
+            bail!("This model requires a local GGUF file.");
+        }
         let url = download_url(&model.url)?;
         {
             let mut state = self.lock()?;
@@ -321,6 +345,9 @@ impl ModelManager {
             .models
             .iter()
             .map(|(slot, model)| {
+                if let Some(reason) = unavailable_engine_reason(model.engine) {
+                    bail!(reason);
+                }
                 let pin = Pin::from_model(model)?;
                 let path = pin.path(&self.root, "gguf");
                 let actual = inspect_file(&path)?;
@@ -331,6 +358,7 @@ impl ModelManager {
                 Ok((
                     slot.clone(),
                     ResolvedModel {
+                        engine: model.engine,
                         path: path
                             .to_str()
                             .context("The model path is not valid UTF-8.")?
@@ -704,10 +732,13 @@ mod tests {
             format: "trollm.flow-setup.v1".into(),
             title: "Test".into(),
             description: None,
+            diagnostic_capture: None,
+            diagnostic_evaluation: None,
             input: None,
             models: BTreeMap::from([(
                 "coder".into(),
                 ModelSetup {
+                    engine: Default::default(),
                     label: "Fixture".into(),
                     url: "https://example.org/model.gguf".into(),
                     sha256: format!("{:x}", Sha256::digest(bytes)),
@@ -719,6 +750,28 @@ mod tests {
             )]),
             connections: BTreeMap::new(),
         }
+    }
+
+    #[test]
+    fn bitnet_availability_is_visible_before_any_transfer() {
+        let root = private_tempdir();
+        let manager = ModelManager::new(root.path()).unwrap();
+        let setup: FlowSetup = serde_json::from_str(include_str!(
+            "../../../../flows/examples/bitnet-reasoning.setup.json"
+        ))
+        .unwrap();
+        let states = manager.status(&setup).unwrap();
+        assert_eq!(states.len(), 1);
+        if cfg!(feature = "bitnet") {
+            assert_eq!(states[0].status, "missing");
+        } else {
+            assert_eq!(states[0].status, "unsupported");
+            assert!(states[0].error.as_ref().unwrap().contains("BitNet I2_S"));
+            assert!(manager.start(&setup, "reasoner").is_err());
+            assert!(manager.resolved_models(&setup).is_err());
+        }
+        assert!(manager.lock().unwrap().jobs.is_empty());
+        assert!(fs::read_dir(&manager.root).unwrap().next().is_none());
     }
 
     fn wait_for_status(manager: &Arc<ModelManager>, setup: &FlowSetup, want: &str) {
@@ -799,6 +852,19 @@ mod tests {
         assert!(download_model(root.path(), &pin, url, &transfer()).is_ok());
         assert!(!partial.exists());
         assert_eq!(fs::read(final_path).unwrap(), b"exact-pinned-bytes");
+    }
+
+    #[test]
+    fn offline_source_waits_for_a_local_file_and_never_downloads() {
+        let root = private_tempdir();
+        let manager = ModelManager::new(root.path()).unwrap();
+        let mut setup = setup(b"verified");
+        let model = setup.models.get_mut("coder").unwrap();
+        model.url = format!("urn:sha256:{}", model.sha256);
+        assert_eq!(manager.status(&setup).unwrap()[0].status, "local-file");
+        let failure = manager.start(&setup, "coder").err().unwrap().to_string();
+        assert!(failure.contains("local GGUF file"));
+        assert_eq!(manager.lock().unwrap().active, 0);
     }
 
     #[test]

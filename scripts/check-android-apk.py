@@ -5,10 +5,13 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
-from zipfile import ZipFile
+from tempfile import TemporaryDirectory
+from zipfile import ZIP_DEFLATED, ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'scripts'))
 from release_version import read_version
@@ -16,52 +19,184 @@ from release_version import read_version
 ABIS = ('arm64-v8a', 'armeabi-v7a', 'x86_64')
 ELF_ARCHITECTURES = {'arm64-v8a': (2, 183), 'armeabi-v7a': (1, 40), 'x86_64': (2, 62)}
 LIBRARIES = ('libtrollm_uniffi.so', 'libjnidispatch.so')
+# This message belongs to the guarded native loader, independently of the Rust and Kotlin flags.
+BITNET_NATIVE_MARKER = b'the BitNet pilot requires the official single-file 2B4T I2_S profile'
+
+DIAGNOSTIC_APPLICATION_ID = 'com.trollm.app.diagnostic.rc'
+DIAGNOSTIC_APPLICATION_LABEL = 'trollm Diagnostics RC'
+ORDINARY_APPLICATION_ID = 'com.trollm.app'
+# Public production certificate, independently pinned in the ordinary CI lane.
+ORDINARY_CERTIFICATE_SHA256 = 'e34115258267beec63ff83eaf2b8cb51767a3f3b71f42cfcd3570c99ce2dc7a8'
+DIAGNOSTIC_ABI = 'arm64-v8a'
+DIAGNOSTIC_LIBRARY = f'lib/{DIAGNOSTIC_ABI}/libtrollm_uniffi.so'
+ANDROID_TRACE_IMPORTS = {'ATrace_isEnabled', 'ATrace_beginSection', 'ATrace_endSection'}
 
 
-def validate_release(apk, aapt, apksigner, expected_signer):
-    identity = read_version()
-    if not expected_signer or not re.fullmatch('[a-f0-9]{64}', expected_signer):
-        raise ValueError('Release requires an expected SHA256 signing certificate')
-    if not aapt or not apksigner:
-        raise ValueError('Release requires aapt and apksigner')
-    def tool(command, name, env=None):
-        try:
-            result = subprocess.run(command, capture_output=True, text=True, timeout=30, env=env)
-        except (OSError, subprocess.TimeoutExpired) as error:
-            raise ValueError(f'Release {name} validation could not run') from error
-        if result.returncode:
-            raise ValueError(f'Release {name} validation failed')
-        return result.stdout
-    badging = tool([str(aapt), 'dump', 'badging', str(apk)], 'manifest')
+def run_tool(command, name, *, base_env=None, **environment):
+    try:
+        result = subprocess.run([str(part) for part in command], capture_output=True, text=True,
+                                timeout=60, env=dict(os.environ if base_env is None else base_env,
+                                                     LC_ALL='C', **environment))
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ValueError(f'{name} could not run') from error
+    if result.returncode:
+        raise ValueError(f'{name} failed (exit {result.returncode})')
+    return result.stdout
+
+
+def contains_native_marker(stream, marker):
+    tail = b''
+    for chunk in iter(lambda: stream.read(64 * 1024), b''):
+        data = tail + chunk
+        if marker in data:
+            return True
+        tail = data[-(len(marker) - 1):]
+    return False
+
+
+def validate_release_profileability(xmltree, diagnostic):
+    # aapt prints the binary XML in tree order, with indentation for its hierarchy.
+    elements = []
+    applications = []
+    profiles = []
+    for line in xmltree.splitlines():
+        element = re.fullmatch(r'( *)E: (\S+)(?: \(line=\d+\))?', line)
+        if element:
+            indent, name = element.groups()
+            while elements and elements[-1][0] >= len(indent):
+                elements.pop()
+            path = tuple(item[1] for item in elements) + (name,)
+            attributes = {}
+            elements.append((len(indent), name, attributes))
+            if path == ('manifest', 'application'):
+                applications.append(attributes)
+            elif path == ('manifest', 'application', 'profileable'):
+                profiles.append(attributes)
+        elif line.lstrip().startswith('A: ') and elements:
+            attribute = re.fullmatch(r' +A: [^ (]+\((0x[\da-f]+)\)=(.*)', line)
+            if attribute:
+                resource_id, value = attribute.groups()
+                elements[-1][2].setdefault(resource_id, []).append(value)
+
+    def flag(attributes, resource_id, default):
+        if resource_id not in attributes:
+            return default
+        values = attributes[resource_id]
+        if len(values) != 1 or not re.fullmatch(r'\(type 0x12\)0x[\da-f]+', values[0]):
+            raise ValueError('Release manifest profiling and debug attributes must be literal booleans')
+        return int(values[0].rsplit('0x', 1)[1], 16) != 0
+
+    if len(applications) != 1 or len(profiles) > 1:
+        raise ValueError('Release manifest has invalid application or profileable elements')
+    if flag(applications[0], '0x0101000f', False):  # android:debuggable
+        raise ValueError('Release APK must not be debuggable')
+    profile = profiles[0] if profiles else {}
+    shell = flag(profile, '0x01010594', False)  # android:shell
+    enabled = flag(profile, '0x0101000e', True)  # android:enabled
+    if diagnostic and not (shell and enabled):
+        raise ValueError('Diagnostic APK must allow shell profiling')
+    if not diagnostic and shell:
+        raise ValueError('Ordinary release APK must not allow shell profiling')
+    return shell
+
+
+def validate_release_manifest(apk, aapt, identity, diagnostic, *, tool_env=None, ordinary_product=False):
+    if not aapt:
+        raise ValueError('Release requires aapt')
+    application_id = DIAGNOSTIC_APPLICATION_ID if diagnostic else ORDINARY_APPLICATION_ID
+    badging = run_tool([aapt, 'dump', 'badging', apk], 'Release manifest badging validation', base_env=tool_env)
     package = next((line for line in badging.splitlines() if line.startswith('package: ')), '')
     attributes = dict(re.findall(r"([A-Za-z]+)='([^']*)'", package))
-    if (attributes.get('name') != 'com.trollm.app'
+    if (attributes.get('name') != application_id
             or attributes.get('versionCode') != str(identity['versionCode'])
             or attributes.get('versionName') != identity['versionName']):
-        raise ValueError(f'Release package/version does not match com.trollm.app {identity}')
+        raise ValueError(f'Release package/version does not match {application_id} {identity}')
+    if diagnostic and "sdkVersion:'33'" not in badging.splitlines():
+        raise ValueError('Diagnostic APK requires Android API 33 minimum')
+    if diagnostic and f"application-label:'{DIAGNOSTIC_APPLICATION_LABEL}'" not in badging.splitlines():
+        raise ValueError(f'Diagnostic APK requires launcher label {DIAGNOSTIC_APPLICATION_LABEL}')
+    if ordinary_product and not {"sdkVersion:'33'", "application-label:'trollm'"} <= set(badging.splitlines()):
+        raise ValueError('Ordinary product APK requires Android API 33 minimum and launcher label trollm')
     if any(line.strip() == 'application-debuggable' for line in badging.splitlines()):
         raise ValueError('Release APK must not be debuggable')
-    certificates = tool([str(apksigner), 'verify', '--verbose', '--print-certs', str(apk)],
-                        'signature', dict(os.environ, JAVA_TOOL_OPTIONS='-Xmx256m'))
+    xmltree = run_tool([aapt, 'dump', 'xmltree', apk, 'AndroidManifest.xml'],
+                       'Release binary manifest validation', base_env=tool_env)
+    shell_profileable = validate_release_profileability(xmltree, diagnostic)
+    return {'applicationId': attributes['name'], 'versionCode': int(attributes['versionCode']),
+            'versionName': attributes['versionName'],
+            'debuggable': False, 'shellProfileable': shell_profileable}
+
+
+def validate_release_signature(apk, apksigner, expected_signer, *, require_v2_v3=False, tool_env=None):
+    if not expected_signer or not re.fullmatch('[a-f0-9]{64}', expected_signer):
+        raise ValueError('Release requires an expected SHA256 signing certificate')
+    if not apksigner:
+        raise ValueError('Release requires apksigner')
+    # Android 7 through 8 exercise v2. An API-33-only verification can skip it.
+    schemes = ['--min-sdk-version', '24'] if require_v2_v3 else []
+    certificates = run_tool([apksigner, 'verify', '--verbose', '--print-certs', *schemes, apk],
+                            'Release signature validation', JAVA_TOOL_OPTIONS='-Xmx256m', base_env=tool_env)
     signers = re.findall(r'^Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]{64})$',
                          certificates, re.MULTILINE)
     if len(signers) != 1 or signers[0].lower() != expected_signer:
         raise ValueError('Release APK signing certificate does not match the project identity')
-    return {'applicationId': attributes['name'], 'versionCode': int(attributes['versionCode']),
-            'versionName': attributes['versionName'],
-            'debuggable': False, 'certificateSha256': signers[0].lower()}
+    if require_v2_v3 and not all(
+            any(line.startswith(f'Verified using v{scheme} scheme (') and line.endswith(': true')
+                for line in certificates.splitlines()) for scheme in (2, 3)):
+        raise ValueError('Rehearsal APK requires verified v2 and v3 signatures')
+    return signers[0].lower()
+
+
+def validate_unsigned_apk(apk):
+    with ZipFile(apk) as archive, apk.open('rb') as raw:
+        if archive.start_dir >= 16:
+            raw.seek(archive.start_dir - 16)
+            if raw.read(16) == b'APK Sig Block 42':
+                raise ValueError('Unsigned diagnostic APK contains an APK Signing Block')
+        for name in archive.namelist():
+            if re.fullmatch(r'META-INF/(?:[^/]+\.(?:RSA|DSA|EC|SF)|SIG-[^/]+)', name, re.I):
+                raise ValueError('Unsigned diagnostic APK contains a JAR signature entry')
+
+
+def validate_release(apk, aapt, apksigner, expected_signer, diagnostic_signing=None, *, ordinary_unsigned=False):
+    if diagnostic_signing and expected_signer == ORDINARY_CERTIFICATE_SHA256:
+        raise ValueError('Diagnostic APK requires an independent signing identity')
+    result = validate_release_manifest(apk, aapt, read_version(), bool(diagnostic_signing),
+                                       ordinary_product=ordinary_unsigned)
+    if ordinary_unsigned:
+        if expected_signer or diagnostic_signing:
+            raise ValueError('Unsigned ordinary release must not specify signing inputs')
+        validate_unsigned_apk(apk)
+        result.update(applicationVariant='ordinary', signingIdentity='unsigned-ordinary',
+                      expectedCertificateSha256=ORDINARY_CERTIFICATE_SHA256)
+        return result
+    if diagnostic_signing == 'unsigned':
+        if expected_signer:
+            raise ValueError('Unsigned diagnostic APK must not specify a certificate')
+        validate_unsigned_apk(apk)
+        result.update(applicationVariant='diagnostic', signingIdentity='unsigned-diagnostic')
+        return result
+    result['certificateSha256'] = validate_release_signature(apk, apksigner, expected_signer)
+    if diagnostic_signing:
+        result.update(applicationVariant='diagnostic',
+                      signingIdentity='per-job-test-only' if diagnostic_signing == 'test'
+                      else 'dedicated-diagnostic')
+    return result
 
 
 def validate(apk, backend='stub', abis=None):
-    if backend not in ('stub', 'llama'):
-        raise ValueError('Android backend must be stub or llama')
-    selected = tuple(ABIS if abis is None else abis)
+    if backend not in ('stub', 'llama', 'bitnet'):
+        raise ValueError('Android backend must be stub, llama or bitnet')
+    default_abis = ('arm64-v8a',) if backend == 'bitnet' else ABIS
+    selected = tuple(default_abis if abis is None else abis)
     if not selected or any(abi not in ABIS for abi in selected):
         raise ValueError('Select at least one supported Android ABI')
     if len(set(selected)) != len(selected):
         raise ValueError('Android ABI selections must not contain duplicates')
+    if backend == 'bitnet' and any(abi not in default_abis for abi in selected):
+        raise ValueError('The Android BitNet pilot supports arm64-v8a')
     selected = tuple(abi for abi in ABIS if abi in selected)
-    libraries = LIBRARIES + (('libc++_shared.so',) if backend == 'llama' else ())
+    libraries = LIBRARIES + (('libc++_shared.so',) if backend in ('llama', 'bitnet') else ())
     with ZipFile(apk) as archive:
         packaged = {parts[1] for name in archive.namelist()
                     if len(parts := name.split('/')) >= 3 and parts[0] == 'lib'}
@@ -73,10 +208,16 @@ def validate(apk, backend='stub', abis=None):
                 name = f'lib/{abi}/{library}'
                 if archive.getinfo(name).file_size == 0:
                     raise ValueError(f'Empty APK native library: {name}')
-                # Read only the ELF identification/type/machine fields. All
+                # Check the ELF identification and each bridge's compiled backend. All
                 # supported Android ABIs use little-endian ELF version 1.
                 with archive.open(name) as stream:
                     header = stream.read(20)
+                    if library == 'libtrollm_uniffi.so':
+                        has_pilot = contains_native_marker(stream, BITNET_NATIVE_MARKER)
+                        if backend == 'bitnet' and not has_pilot:
+                            raise ValueError(f'BitNet I2_S native loader missing from {name}')
+                        if backend != 'bitnet' and has_pilot:
+                            raise ValueError(f'Unexpected BitNet I2_S native loader in {backend} package: {name}')
                 elf_class, machine = ELF_ARCHITECTURES[abi]
                 if (len(header) != 20 or header[:4] != b'\x7fELF'
                         or header[4] != elf_class or header[5:7] != b'\x01\x01'
@@ -99,17 +240,173 @@ def validate_notices(apk, notices):
     return digest
 
 
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with path.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def read_native_elf(readelf, path):
+    with path.open('rb') as stream:
+        header = stream.read(20)
+    if (len(header) != 20 or header[:7] != b'\x7fELF\x02\x01\x01'
+            or header[16:20] != b'\x03\x00\xb7\x00'):
+        raise ValueError('Native symbol pairing requires an AArch64 ELF shared object')
+    output = run_tool([readelf, '-W', '-S', '-l', '-n', path], 'Native ELF inspection')
+    sections = {}
+    for name, kind, address, offset, size, flags in re.findall(
+            r'^\s*\[\s*\d+\]\s+(\S+)\s+(\S+)\s+([0-9a-f]+)\s+([0-9a-f]+)\s+'
+            r'([0-9a-f]+)\s+[0-9a-f]+\s+([A-Z]*)\s+\d+\s+\d+\s+\d+\s*$',
+            output, re.MULTILINE):
+        sections[name] = (kind, int(address, 16), int(offset, 16), int(size, 16), flags)
+    build_ids = re.findall(r'\bBuild ID: ([0-9a-f]+)[ \t]*$', output, re.MULTILINE)
+    if len(build_ids) != 1 or '.note.gnu.build-id' not in sections:
+        raise ValueError('Expected one GNU ELF build ID')
+    executable = {}
+    for line in output.splitlines():
+        fields = line.split()
+        if len(fields) > 7 and fields[0] == 'LOAD' and 'E' in ''.join(fields[6:-1]):
+            offset, address = (int(value, 16) for value in fields[1:3])
+            executable[address] = address - offset
+    if not executable or '.text' not in sections:
+        raise ValueError('Expected native executable ELF sections and load mappings')
+    return build_ids[0], sections, executable[min(executable)]
+
+
+def validate_android_trace_imports(readelf, path):
+    output = run_tool([readelf, '-W', '--dyn-syms', '--dynamic', path], 'Diagnostic ATrace linkage inspection')
+    imported = set()
+    for line in output.splitlines():
+        fields = line.split()
+        if len(fields) >= 8 and fields[3:7] == ['FUNC', 'GLOBAL', 'DEFAULT', 'UND']:
+            # NDK symbol versioning appends @LIBANDROID (or an API-specific version).
+            imported.add(fields[7].partition('@')[0])
+    missing = ANDROID_TRACE_IMPORTS - imported
+    if missing:
+        raise ValueError(f'Diagnostic APK is missing ATrace function imports: {", ".join(sorted(missing))}')
+    if not re.search(r'\(NEEDED\)\s+Shared library: \[libandroid\.so\][ \t]*$', output, re.MULTILINE):
+        raise ValueError('Diagnostic APK requires the libandroid.so dynamic dependency')
+
+
+def write_symbol_image(source, output, metadata_sections):
+    # Retain offsets and only copy metadata explicitly needed by symbol readers.
+    # Sparse holes replace the executable contents and all ELF segment padding.
+    file_size = source.stat().st_size
+    with source.open('rb') as stream, output.open('wb') as dest:
+        header = stream.read(64)
+        program_offset, section_offset = struct.unpack_from('<QQ', header, 32)
+        header_size, program_size, program_count, section_size, section_count = (
+            struct.unpack_from('<HHHHH', header, 52))
+        if (header_size, program_size, section_size) != (64, 56, 64):
+            raise ValueError('Native symbol ELF has malformed headers')
+        regions = [(0, header_size), (program_offset, program_size * program_count),
+                   (section_offset, section_size * section_count)]
+        regions.extend((offset, size) for _, _, offset, size, _ in metadata_sections)
+        dest.truncate(file_size)
+        for offset, size in regions:
+            if offset + size > file_size:
+                raise ValueError('Native symbol ELF metadata exceeds its file bounds')
+            stream.seek(offset)
+            dest.seek(offset)
+            while size:
+                chunk = stream.read(min(size, 1024 * 1024))
+                if not chunk:
+                    raise ValueError('Native symbol ELF metadata is truncated')
+                dest.write(chunk)
+                size -= len(chunk)
+
+
+def make_native_symbols(apk, apk_digest, unstripped, output, ndk_bin):
+    with TemporaryDirectory(dir=output.parent) as temp_dir:
+        temp = Path(temp_dir)
+        packaged = temp / 'packaged.so'
+        with ZipFile(apk) as archive:
+            if archive.namelist().count(DIAGNOSTIC_LIBRARY) != 1:
+                raise ValueError('Expected one trollm native library in diagnostic APK')
+            with archive.open(DIAGNOSTIC_LIBRARY) as source, packaged.open('wb') as dest:
+                shutil.copyfileobj(source, dest)
+
+        readelf = ndk_bin / 'llvm-readelf'
+        validate_android_trace_imports(readelf, packaged)
+        apk_build_id, apk_sections, apk_load_delta = read_native_elf(readelf, packaged)
+        if any(name == '.symtab' or name.startswith(('.debug', '.zdebug', '.gnu_debug'))
+               for name in apk_sections):
+            raise ValueError('Diagnostic APK native library must be stripped')
+        source_build_id, source_sections, _ = read_native_elf(readelf, unstripped)
+        if source_build_id != apk_build_id:
+            raise ValueError('Native symbols have a different ELF build ID from the diagnostic APK')
+        executable_sections = {name for name, section in source_sections.items()
+                               if 'X' in section[4] and 'A' in section[4]}
+        extracted = temp / 'extracted.so'
+        keep = sorted(executable_sections | {'.note.gnu.build-id'})
+        run_tool([ndk_bin / 'llvm-objcopy', '--strip-debug',
+                  *(f'--only-section={section}' for section in keep), unstripped, extracted],
+                 'Native symbol extraction')
+        build_id, sections, load_delta = read_native_elf(readelf, extracted)
+        if build_id != apk_build_id or load_delta != apk_load_delta:
+            raise ValueError('Native symbol ELF identity or executable load mapping differs from the APK')
+        allowed_tables = {'.symtab', '.strtab', '.shstrtab'}
+        required = {'.symtab', '.text', '.note.gnu.build-id'}
+        if not required <= sections.keys() or sections.keys() - set(keep) - allowed_tables:
+            raise ValueError('Native symbol ELF has unexpected or missing sections')
+
+        for name in executable_sections:
+            kind, address, _, size, _ = sections[name]
+            packaged_section = apk_sections.get(name)
+            if (kind != 'PROGBITS' or packaged_section is None
+                    or (address, size) != (packaged_section[1], packaged_section[3])):
+                raise ValueError('Native symbol ELF executable section differs from the APK')
+
+        companion = temp / 'libtrollm_uniffi.so'
+        metadata = (allowed_tables | {'.note.gnu.build-id'}) & sections.keys()
+        write_symbol_image(extracted, companion, (sections[name] for name in metadata))
+        sanitized_id, _, sanitized_load_delta = read_native_elf(readelf, companion)
+        if (sanitized_id, sanitized_load_delta) != (apk_build_id, apk_load_delta):
+            raise ValueError('Sanitized native symbol ELF no longer matches the APK')
+        symbol_output = run_tool([readelf, '-W', '-s', companion], 'Native function symbol inspection')
+        functions = re.findall(
+            r'^\s*\d+:\s+[0-9a-f]+\s+\d+\s+FUNC\s+(\S+)\s+\S+\s+\d+\s+\S+\s*$',
+            symbol_output, re.MULTILINE)
+        if 'LOCAL' not in functions or re.search(r'^\s*\d+:.*\sFILE\s', symbol_output, re.MULTILINE):
+            raise ValueError('Expected local function symbols without source-file symbols')
+        with companion.open('rb') as stream:
+            for name in (allowed_tables - {'.symtab'}) & sections.keys():
+                _, _, offset, size, _ = sections[name]
+                stream.seek(offset)
+                names = stream.read(size)
+                if b'/' in names or b'\\' in names:
+                    raise ValueError('Native symbol ELF has path-like names')
+
+        info = {'schemaVersion': 1, 'apkSha256': apk_digest, 'abi': DIAGNOSTIC_ABI,
+                'apkLibrary': DIAGNOSTIC_LIBRARY, 'elfBuildId': build_id,
+                'functionSymbols': len(functions), 'contents': 'function symbol table and ELF layout'}
+        staged = temp / 'native-symbols.zip'
+        with ZipFile(staged, 'w', compression=ZIP_DEFLATED) as archive:
+            archive.write(companion, DIAGNOSTIC_LIBRARY)
+            archive.writestr('symbols-info.json', json.dumps(info, indent=2) + '\n')
+        staged.chmod(0o600)
+        staged.replace(output)
+    return {'archive': output.name, 'archiveSha256': sha256_file(output), **info}
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('apk', type=Path)
     parser.add_argument('--build-info', type=Path)
     parser.add_argument('--abi', action='append', choices=ABIS,
-                        help='Expected APK ABI; repeat for a subset (default: all three)')
-    parser.add_argument('--backend', choices=('stub', 'llama'), default='stub')
+                        help='Expected APK ABI; repeat for a subset (default: the backend ABI set)')
+    parser.add_argument('--backend', choices=('stub', 'llama', 'bitnet'), default='stub')
     parser.add_argument('--build-type', choices=('debug', 'release'), default='debug')
     parser.add_argument('--aapt', type=Path)
     parser.add_argument('--apksigner', type=Path)
     parser.add_argument('--expected-signer-sha256')
+    parser.add_argument('--diagnostic-signing', choices=('test', 'dedicated', 'unsigned'))
+    parser.add_argument('--ordinary-unsigned', action='store_true')
+    parser.add_argument('--native-symbols-from', type=Path, help='Unstripped diagnostic JNI library')
+    parser.add_argument('--native-symbols-output', type=Path, help='Private diagnostic symbol ZIP')
+    parser.add_argument('--ndk-bin', type=Path, help='NDK LLVM tools for diagnostic symbol packaging')
     parser.add_argument('--notices', type=Path)
     args = parser.parse_args()
     # Never leave a stale provenance artifact if packaging validation fails.
@@ -117,27 +414,41 @@ if __name__ == '__main__':
         args.build_info.unlink(missing_ok=True)
     checksum = args.apk.with_name(args.apk.name + '.sha256')
     checksum.unlink(missing_ok=True)
-    if args.build_type == 'release' and args.backend != 'llama':
-        raise ValueError('Release APK must use the llama backend')
+    if args.diagnostic_signing:
+        if (args.build_type, args.backend, args.abi) != ('release', 'bitnet', ['arm64-v8a']):
+            raise ValueError('Diagnostic APK requires a release-optimized arm64-v8a BitNet build')
+        if not all((args.native_symbols_from, args.native_symbols_output, args.ndk_bin, args.build_info)):
+            raise ValueError('Diagnostic APK requires the private native symbols companion')
+        args.native_symbols_output.unlink(missing_ok=True)
+    elif any((args.native_symbols_from, args.native_symbols_output, args.ndk_bin)):
+        raise ValueError('Native symbols are only packaged for the diagnostic APK')
+    elif args.build_type == 'release' and args.backend != 'llama':
+        raise ValueError('Ordinary release APK must use the llama backend')
+    if args.ordinary_unsigned and (args.diagnostic_signing or args.build_type != 'release'
+                                   or args.backend != 'llama' or args.abi):
+        raise ValueError('Unsigned ordinary release requires the full ordinary llama ABI set')
     if args.build_type == 'release' and not args.notices:
         raise ValueError('Release APK requires packaged third-party notices')
     validated_abis = validate(args.apk, args.backend, args.abi)
     notices_sha256 = validate_notices(args.apk, args.notices) if args.notices else None
-    release = (validate_release(args.apk, args.aapt, args.apksigner, args.expected_signer_sha256)
+    release = (validate_release(args.apk, args.aapt, args.apksigner, args.expected_signer_sha256,
+                                args.diagnostic_signing, ordinary_unsigned=args.ordinary_unsigned)
                if args.build_type == 'release' else {})
     if args.build_info:
         commit = os.environ['CI_COMMIT_SHA']
-        digest = hashlib.sha256()
-        with args.apk.open('rb') as stream:
-            for chunk in iter(lambda: stream.read(1024 * 1024), b''):
-                digest.update(chunk)
+        if (args.diagnostic_signing or args.ordinary_unsigned) and not re.fullmatch('[0-9a-f]{40}', commit):
+            raise ValueError('Private Android handoff requires an exact source SHA-1 commit')
+        digest = sha256_file(args.apk)
+        if args.diagnostic_signing:
+            release['nativeSymbols'] = make_native_symbols(args.apk, digest, args.native_symbols_from,
+                                                           args.native_symbols_output, args.ndk_bin)
         info = {'schemaVersion': 1, 'sourceCommit': commit, 'backend': args.backend,
                 'buildType': args.build_type,
-                'apkSha256': digest.hexdigest(), 'minSdk': 33,
+                'apkSha256': digest, 'minSdk': 33,
                 'supportedAbis': list(validated_abis),
                 'noticesSha256': notices_sha256,
                 'pipelineId': os.environ.get('CI_PIPELINE_ID'),
                 'jobId': os.environ.get('CI_JOB_ID'), **release}
         args.build_info.write_text(json.dumps(info, indent=2) + '\n')
-        checksum.write_text(f'{digest.hexdigest()}  {args.apk.name}\n')
+        checksum.write_text(f'{digest}  {args.apk.name}\n')
     print(f'APK ELF packaging valid for {args.backend} on {", ".join(validated_abis)}')

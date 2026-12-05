@@ -59,6 +59,8 @@ pub struct LlamaCppSlot {
     path: PathBuf,
     ctx_size: u32,
     options: LlamaCppOptions,
+    engine: crate::ModelEngine,
+    trace_consent: bool,
 }
 
 // `Send` is required by `ModelSlot`. `LlamaModel` is `Send` upstream; the
@@ -97,6 +99,15 @@ impl LlamaCppSlot {
 
     /// Like [`LlamaCppSlot::new`], with explicit sampling options.
     pub fn with_options(path: &Path, ctx: u32, options: LlamaCppOptions) -> Result<Self> {
+        Self::load(path, ctx, options, crate::ModelEngine::LlamaCpp)
+    }
+
+    pub(crate) fn load(
+        path: &Path,
+        ctx: u32,
+        options: LlamaCppOptions,
+        engine: crate::ModelEngine,
+    ) -> Result<Self> {
         if ctx == 0 || ctx > i32::MAX as u32 {
             bail!(
                 "llama context size must be between 1 and {} tokens",
@@ -105,6 +116,17 @@ impl LlamaCppSlot {
         }
         let backend = shared_backend()?;
         let model_params = LlamaModelParams::default();
+        #[cfg(feature = "bitnet")]
+        let model_params = if engine == crate::ModelEngine::BitNet {
+            let mut params = Box::pin(model_params.with_n_gpu_layers(0));
+            params.as_mut().append_kv_override(
+                c"trollm.bitnet.i2_s",
+                llama_cpp_2::model::params::kv_overrides::ParamOverrideValue::Bool(true),
+            );
+            params
+        } else {
+            Box::pin(model_params)
+        };
         let model = LlamaModel::load_from_file(&backend, path, &model_params)
             .with_context(|| format!("failed to load GGUF model from {}", path.display()))?;
         Ok(Self {
@@ -113,7 +135,15 @@ impl LlamaCppSlot {
             path: path.to_path_buf(),
             ctx_size: ctx,
             options,
+            engine,
+            trace_consent: false,
         })
+    }
+
+    /// Allow marker emission for a consenting diagnostic worker, subject to ATrace.
+    pub fn with_trace_consent(mut self, consent: bool) -> Self {
+        self.trace_consent = consent;
+        self
     }
 
     /// Path of the loaded GGUF (for diagnostics / event-log lines).
@@ -129,7 +159,15 @@ impl LlamaCppSlot {
 
 impl ModelSlot for LlamaCppSlot {
     fn generate(&mut self, req: GenerateRequest) -> Result<GenerateResponse> {
-        let mut timer = crate::GenerationTimer::new();
+        self.generate_with_timing(req, None)
+    }
+
+    fn generate_with_timing(
+        &mut self,
+        req: GenerateRequest,
+        mut timing: Option<&mut crate::ModelCallTiming>,
+    ) -> Result<GenerateResponse> {
+        let mut timer = crate::GenerationTimer::new(self.trace_consent);
         let result = (|| -> Result<GenerateResponse> {
             let deadline = crate::deadline::GenerationDeadline::new(req.max_duration);
             timer.checked(deadline.check())?;
@@ -150,7 +188,14 @@ impl ModelSlot for LlamaCppSlot {
             )?;
             let ctx_params = LlamaContextParams::default().with_n_ctx(Some(ctx_size));
             timer.diagnostics.settings = crate::GenerationSettings {
-                engine: Some("llama.cpp".into()),
+                engine: Some(
+                    match self.engine {
+                        crate::ModelEngine::LlamaCpp => "llama.cpp",
+                        crate::ModelEngine::BitNet => "bitnet-i2s",
+                    }
+                    .into(),
+                ),
+                backend: (self.engine == crate::ModelEngine::BitNet).then(|| "cpu".into()),
                 configured_context_tokens: Some(self.ctx_size),
                 configured_threads: Some(ctx_params.n_threads()),
                 configured_batch_threads: Some(ctx_params.n_threads_batch()),
@@ -164,14 +209,20 @@ impl ModelSlot for LlamaCppSlot {
             timer.diagnostics.settings.batch_tokens = Some(ctx.n_batch());
             timer.diagnostics.settings.micro_batch_tokens = Some(ctx.n_ubatch());
 
-            let template = timer.checked(self.model.chat_template(None)
-            .context("GGUF model has no usable chat template; provide an instruction model with a supported template"))?;
-            let template = timer.checked(
-                template
-                    .as_c_str()
-                    .to_str()
-                    .context("GGUF chat template is not UTF-8"),
-            )?;
+            let template = if self.engine == crate::ModelEngine::BitNet {
+                crate::BITNET_CHAT_TEMPLATE.to_owned()
+            } else {
+                let embedded = timer.checked(self.model.chat_template(None)
+                .context("GGUF model has no usable chat template; provide an instruction model with a supported template"))?;
+                timer
+                    .checked(
+                        embedded
+                            .as_c_str()
+                            .to_str()
+                            .context("GGUF chat template is not UTF-8"),
+                    )?
+                    .to_owned()
+            };
             let bos = timer.checked(
                 String::from_utf8(if vocab.bos().0 >= 0 {
                     vocab.token_to_piece(vocab.bos(), true, None)
@@ -189,12 +240,15 @@ impl ModelSlot for LlamaCppSlot {
                 .context("GGUF EOS token is not UTF-8"),
             )?;
             let prompt =
-                timer.checked(crate::chat::render_chat(template, &req.prompt, &bos, &eos))?;
+                timer.checked(crate::chat::render_chat(&template, &req.prompt, &bos, &eos))?;
             // Templates can already include BOS (e.g. Gemma). Recognize their
             // control tokens, then add BOS only if the vocabulary requires it and
             // the template did not supply it. Never append EOS to the open reply.
             let mut prompt_tokens = vocab.tokenize(prompt.as_bytes(), false, true);
-            ensure_bos(&mut prompt_tokens, vocab.bos(), vocab.should_add_bos());
+            // The official BitNet tokenizer applies its chat template with add_special_tokens=false.
+            if self.engine == crate::ModelEngine::LlamaCpp {
+                ensure_bos(&mut prompt_tokens, vocab.bos(), vocab.should_add_bos());
+            }
             if prompt_tokens.is_empty() {
                 timer.stop();
                 bail!("prompt tokenizes to zero tokens");
@@ -302,6 +356,11 @@ impl ModelSlot for LlamaCppSlot {
                         FinishReason::Stop
                     };
                     break;
+                }
+                if tokens_out == 0 {
+                    if let Some(measurement) = timing.as_deref_mut() {
+                        timer.first_sampled_token(measurement, std::time::Instant::now());
+                    }
                 }
                 text_bytes.extend_from_slice(&vocab.token_to_piece(token, false, None));
                 tokens_out += 1;
@@ -420,20 +479,25 @@ mod tests {
     fn generate_smoke_with_real_weights() {
         let path = required_fixture();
         let mut slot = LlamaCppSlot::new(&path, 2048).unwrap();
+        let mut timing = crate::ModelCallTiming::default();
         let resp = slot
-            .generate(GenerateRequest {
-                prompt: "The capital of France is".into(),
-                grammar_gbnf: None,
-                max_tokens: 16,
-                max_duration: None,
-                stop: vec![],
-            })
+            .generate_with_timing(
+                GenerateRequest {
+                    prompt: "The capital of France is".into(),
+                    grammar_gbnf: None,
+                    max_tokens: 16,
+                    max_duration: None,
+                    stop: vec![],
+                },
+                Some(&mut timing),
+            )
             .unwrap();
         assert!(matches!(
             resp.finish,
             FinishReason::Stop | FinishReason::Length
         ));
         assert!(resp.tokens_out > 0);
+        assert!(timing.first_sampled_token_ms.is_some());
     }
 
     /// Grammar smoke test: with weights, a fence-constrained generation must
@@ -442,12 +506,28 @@ mod tests {
     #[ignore = "requires existing instruction GGUF fixture via TROLLM_TEST_MODEL and real inference"]
     fn grammar_constrained_generation_parses() {
         let path = required_fixture();
-        let grammar =
-            crate::fence::tool_call_grammar(&[("tracker".to_string(), "get_issue".to_string())]);
-        let mut slot = LlamaCppSlot::new(&path, 2048).unwrap();
+        // Match the runtime's required-call completion and its projected argument schema.
+        let tool = ("tracker".to_owned(), "get_issue".to_owned());
+        let schema = serde_json::json!({
+            "type":"object","properties":{"id":{"type":"integer"}},"required":["id"],"additionalProperties":false
+        });
+        let grammar = crate::fence::tool_call_grammar_with_argument_schemas(
+            std::slice::from_ref(&tool),
+            &[(tool.clone(), schema)].into_iter().collect(),
+            crate::fence::ToolCallGrammarMode::SingleToolCall,
+        );
+        let mut slot = LlamaCppSlot::with_options(
+            &path,
+            2048,
+            LlamaCppOptions {
+                temperature: 0.0,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         let resp = slot
             .generate(GenerateRequest {
-                prompt: "Fetch issue 7 from the tracker. Reply with a tool call.".into(),
+                prompt: "Call tracker.get_issue for issue 7. Its args object has one integer field named id. Return one complete tool call.".into(),
                 grammar_gbnf: Some(grammar),
                 max_tokens: 128,
                 max_duration: None,
@@ -460,7 +540,11 @@ mod tests {
             "expected at least one fence: {:?}",
             resp.text
         );
-        assert!(calls.iter().all(Result::is_ok));
+        assert!(
+            calls.iter().all(Result::is_ok),
+            "incomplete or invalid constrained response: {:?}",
+            resp.text
+        );
         assert!(calls.iter().all(|call| {
             let call = call.as_ref().unwrap();
             call.server == "tracker" && call.tool == "get_issue"

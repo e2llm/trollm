@@ -7,6 +7,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BundleInputTest {
+    @Test fun restoredSelectionKeepsItsOriginalPinAndDistinguishesAnUnpinnedChoice() {
+        val bytes = "abc".toByteArray()
+        val savedPin = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        BundleInput.verifySelection(bytes, savedPin)
+        assertThrows(IllegalArgumentException::class.java) { BundleInput.verifySelection(byteArrayOf(), savedPin) }
+        assertThrows(IllegalArgumentException::class.java) { BundleInput.verifySelection(bytes, null) }
+        BundleInput.verifySelection(bytes, "")
+    }
+
     @Test fun exactLimitIsAcceptedAndPreservesBytes() {
         val bytes = ByteArray(16_384) { (it % 251).toByte() }
         assertArrayEquals(bytes, BundleInput.read(ByteArrayInputStream(bytes), bytes.size))

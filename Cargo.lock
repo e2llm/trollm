@@ -1135,8 +1135,6 @@ dependencies = [
 [[package]]
 name = "llama-cpp-sys-2"
 version = "0.1.159"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1a96d43d9370ff79293fe9777c9a4bda9d3bacb7100b61ed1e3690df39e9ad9e"
 dependencies = [
  "bindgen",
  "cc",
@@ -2234,7 +2232,7 @@ dependencies = [
 
 [[package]]
 name = "trollm-core"
-version = "1.2.0-rc.1"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -2249,7 +2247,7 @@ dependencies = [
 
 [[package]]
 name = "trollm-desktop"
-version = "1.2.0-rc.1"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2277,7 +2275,7 @@ dependencies = [
 
 [[package]]
 name = "trollm-flow-review"
-version = "1.2.0-rc.1"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2291,12 +2289,13 @@ dependencies = [
  "tower",
  "tower-http",
  "trollm-core",
+ "trollm-mcp",
  "trollm-uniffi",
 ]
 
 [[package]]
 name = "trollm-mcp"
-version = "1.2.0-rc.1"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bytes",
@@ -2314,27 +2313,35 @@ dependencies = [
  "sha2",
  "tokio",
  "tokio-rustls",
+ "url",
  "webpki-roots",
 ]
 
 [[package]]
 name = "trollm-models"
-version = "1.2.0-rc.1"
+version = "2.0.0"
 dependencies = [
  "anyhow",
+ "getrandom 0.4.3",
  "llama-cpp-2",
+ "llama-cpp-sys-2",
  "minijinja",
  "minijinja-contrib",
+ "reqwest",
  "serde",
  "serde_json",
+ "sha2",
+ "tokio",
+ "url",
 ]
 
 [[package]]
 name = "trollm-uniffi"
-version = "1.2.0-rc.1"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "rustix",
  "rustls",
  "serde",
  "serde_json",
@@ -2346,6 +2353,7 @@ dependencies = [
  "trollm-models",
  "uniffi",
  "url",
+ "uuid",
 ]
 
 [[package]]

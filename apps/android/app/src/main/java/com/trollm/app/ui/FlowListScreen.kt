@@ -1,5 +1,6 @@
 package com.trollm.app.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,9 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -76,6 +75,8 @@ fun FlowListScreen(
     onInstall: () -> Unit,
     onConnections: () -> Unit,
     onMoray: () -> Unit = {},
+    onGenieProfile: (() -> Unit)? = null,
+    onFrozenReplay: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -160,7 +161,7 @@ fun FlowListScreen(
 
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         ScreenHeader("Flow library", actions = {
-            OverflowMenu("Manage flows") { dismiss ->
+            ActionMenu("Manage flows") { dismiss ->
                 DropdownMenuItem(
                     text = { Text("Import flow file") },
                     onClick = {
@@ -175,6 +176,16 @@ fun FlowListScreen(
                         dismiss()
                         onConnections()
                     },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
+                if (onFrozenReplay != null) DropdownMenuItem(
+                    text = { Text("Prompt reruns") },
+                    onClick = { dismiss(); onFrozenReplay() },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
+                if (onGenieProfile != null) DropdownMenuItem(
+                    text = { Text("Genie device profile") },
+                    onClick = { dismiss(); onGenieProfile() },
                     modifier = Modifier.heightIn(min = 48.dp),
                 )
                 DropdownMenuItem(
@@ -281,7 +292,7 @@ fun FlowListScreen(
                 }
             },
             confirmButton = {
-                Button(
+                TextButton(
                     onClick = {
                         details = null
                         selected.onOpen()
@@ -350,15 +361,13 @@ private fun FeaturedCard(
     content: @Composable () -> Unit,
 ) {
     Surface(color = background, contentColor = foreground, shape = MaterialTheme.shapes.large) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(title, modifier = Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                 DetailsButton("Details for $title", onDetails)
             }
             content()
-            Button(onClick = onOpen, modifier = Modifier.heightIn(min = 48.dp), shape = MaterialTheme.shapes.medium) {
-                Text(action)
-            }
+            PrimaryAction(action, onClick = onOpen)
         }
     }
 }
@@ -371,19 +380,24 @@ private fun LibraryRow(
     onDetails: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(
-            Modifier.weight(1f).heightIn(min = 48.dp)
-                .clickable(role = Role.Button, onClickLabel = onOpenLabel, onClick = onOpen)
-                .padding(vertical = 12.dp, horizontal = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            content()
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                Modifier.weight(1f).heightIn(min = 56.dp)
+                    .clickable(role = Role.Button, onClickLabel = onOpenLabel, onClick = onOpen)
+                    .padding(vertical = 12.dp, horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                content()
+            }
+            DetailsButton("Details for $title", onDetails)
         }
-        DetailsButton("Details for $title", onDetails)
     }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 @Composable

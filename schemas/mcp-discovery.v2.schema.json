@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Selected MCP descriptor and the visible tool catalog",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format", "serverAlias", "protocolVersion", "endpointSha256", "visibleTools",
+    "descriptorSha256", "descriptorJson", "catalog"
+  ],
+  "properties": {
+    "format": { "const": "trollm.mcp-discovery.v2" },
+    "serverAlias": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+      "not": { "enum": ["local", "flow"] }
+    },
+    "protocolVersion": { "enum": ["2025-03-26", "2025-06-18"] },
+    "endpointSha256": { "$ref": "#/$defs/sha256" },
+    "visibleTools": { "type": "integer", "minimum": 1, "maximum": 1024 },
+    "descriptorSha256": { "$ref": "#/$defs/sha256" },
+    "descriptorJson": { "type": "string", "minLength": 2, "maxLength": 4194304 },
+    "catalog": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1024,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "descriptorSha256", "annotations"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S",
+            "not": { "pattern": "[\\u0000-\\u001f\\u007f-\\u009f]" }
+          },
+          "descriptorSha256": { "$ref": "#/$defs/sha256" },
+          "annotations": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "readOnlyHint": { "type": "boolean" },
+              "destructiveHint": { "type": "boolean" },
+              "idempotentHint": { "type": "boolean" },
+              "openWorldHint": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+  },
+  "$comment": "Catalog rows come from the same discovery session, sorted by unique name. Names are limited to 128 UTF-8 bytes. The reader checks the count and verifies the selected row against the hashed descriptorJson and its hints. An observed catalog does not grant access."
+}

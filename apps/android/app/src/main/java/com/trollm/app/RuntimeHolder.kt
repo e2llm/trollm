@@ -46,7 +46,11 @@ object RuntimeHolder {
                         OAuthConnections.get(appContext).accessTokenBlocking(serverName, serverUrl, grantId)
                     } catch (_: Exception) { null }
                 }
-                TrollmRuntime(appContext.filesDir.absolutePath, provider)
+                TrollmRuntime.android(
+                    appContext.filesDir.absolutePath,
+                    appContext.getExternalFilesDir("models")?.absolutePath,
+                    provider,
+                )
                     .also { instance = it }
             }
         }

@@ -5,6 +5,7 @@ Procurement is a design skeleton: its registry and evaluate-product subflow are
 not supplied. Validate its schema/edges, but do not present it as executable.
 """
 import json
+import hashlib
 from pathlib import Path
 
 import yaml
@@ -18,9 +19,13 @@ validator = Draft202012Validator(schema)
 task_result_schema = json.loads((ROOT / "schemas/task-result-artifact.v1.schema.json").read_text())
 Draft202012Validator.check_schema(task_result_schema)
 task_result_validator = Draft202012Validator(task_result_schema)
+setup_schema = json.loads((ROOT / "schemas/flow-setup.v1.schema.json").read_text())
+Draft202012Validator.check_schema(setup_schema)
+setup_validator = Draft202012Validator(setup_schema)
 plans = {}
-starter_plans = sorted((ROOT / "flows/starters").glob("*/*.flow.yaml"))
-for path in sorted((ROOT / "flows/examples").glob("*.flow.yaml")) + starter_plans:
+flow_packages = [ROOT / "flows/starters", ROOT / "flows/diagnostics"]
+packaged_plans = sorted(path for directory in flow_packages for path in directory.glob("*/*.flow.yaml"))
+for path in sorted((ROOT / "flows/examples").glob("*.flow.yaml")) + packaged_plans:
     plan = yaml.safe_load(path.read_text())
     errors = sorted(validator.iter_errors(plan), key=lambda error: str(error.path))
     if errors:
@@ -28,6 +33,15 @@ for path in sorted((ROOT / "flows/examples").glob("*.flow.yaml")) + starter_plan
     if plan["id"] in plans:
         raise ValueError(f"duplicate flow ID: {plan['id']}")
     plans[plan["id"]] = plan
+    if reference := plan.get("setup"):
+        descriptor = (path.parent / reference["path"]).resolve()
+        if not descriptor.is_relative_to(path.parent.resolve()) or not descriptor.is_file():
+            raise ValueError(f"{path}: missing or escaping setup descriptor")
+        data = descriptor.read_bytes()
+        if hashlib.sha256(data).hexdigest() != reference["sha256"]:
+            raise ValueError(f"{path}: setup descriptor SHA-256 mismatch")
+        setup_validator.validate(json.loads(data))
+        print(f"setup schema and pin OK: {descriptor.relative_to(ROOT)}")
     nodes = plan["nodes"]
     if plan["entryStep"] not in nodes:
         raise ValueError(f"{path}: missing entry step")
@@ -50,16 +64,17 @@ for path in sorted((ROOT / "flows/examples").glob("*.flow.yaml")) + starter_plan
 references = [(name, ROOT / "flows/tasks" / registry) for name, registry in (
     ("ticket-triage", "tickets.tasks.yaml"),
     ("minimal-summary", "minimal-summary.tasks.yaml"),
+    ("bitnet-reasoning", "bitnet-reasoning.tasks.yaml"),
     ("prose-calculation", "prose-calculation.tasks.yaml"),
     ("adaptive-routing", "adaptive-routing.tasks.yaml"),
     ("record-lookup", "record-lookup.tasks.yaml"),
     ("direct-calculation", "direct-calculation.tasks.yaml"),
 )]
-# A starter package can contain reusable child plans sharing its root registry.
+# A flow package can contain reusable child plans sharing its root registry.
 # Validate every plan above, then resolve each package from its named root.
 references.extend((directory.name,
                    directory / f"{directory.name}.tasks.yaml")
-                  for directory in sorted((ROOT / "flows/starters").iterdir())
+                  for parent in flow_packages for directory in sorted(parent.glob("*/"))
                   if directory.is_dir() and (directory / f"{directory.name}.flow.yaml").is_file())
 for root_flow, registry_path in references:
     registry = yaml.safe_load(registry_path.read_text())

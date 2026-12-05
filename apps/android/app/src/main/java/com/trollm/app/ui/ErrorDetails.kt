@@ -10,7 +10,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -26,9 +25,7 @@ import com.trollm.app.UiError
 @Composable
 fun TechnicalDetails(details: String) {
     var expanded by remember(details) { mutableStateOf(false) }
-    TextButton(onClick = { expanded = !expanded }) {
-        Text(if (expanded) "Hide technical details" else "Technical details")
-    }
+    DisclosureRow("Technical details", expanded) { expanded = !expanded }
     if (expanded) key(details) {
         Surface(
             color = MaterialTheme.colorScheme.surfaceVariant,

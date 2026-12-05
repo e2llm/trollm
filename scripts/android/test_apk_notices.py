@@ -25,6 +25,11 @@ class ApkNoticesTest(unittest.TestCase):
         self.assertEqual([p['name'] for p in runtime_packages(self.metadata(Path('/fixture')))],
                          ['fixture-runtime'])
 
+    def test_linked_path_sys_crate_keeps_its_native_notices(self):
+        metadata = self.metadata(Path('/fixture'))
+        metadata['packages'][1].update(name='llama-cpp-sys-2', source=None)
+        self.assertEqual([p['name'] for p in runtime_packages(metadata)], ['llama-cpp-sys-2'])
+
     def test_architecture_specific_runtime_dependencies_are_retained(self):
         first = self.metadata(Path('/fixture'))
         second = json.loads(json.dumps(first))

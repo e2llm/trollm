@@ -17,6 +17,23 @@
       "type": "string",
       "pattern": "\\S"
     },
+    "diagnosticCapture": {
+      "enum": ["off", "receipts", "content"]
+    },
+    "diagnosticEvaluation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["casePackSha256", "casesByTask"],
+      "properties": {
+        "casePackSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "casesByTask": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 32,
+          "additionalProperties": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"}
+        }
+      }
+    },
     "description": {
       "type": [
         "string",
@@ -168,10 +185,18 @@
             "type": "string",
             "pattern": "\\S"
           },
+          "engine": {
+            "enum": [
+              "llamaCpp",
+              "bitnet"
+            ],
+            "default": "llamaCpp"
+          },
           "url": {
             "type": "string",
-            "pattern": "^https://[^/@\\s?#]+(?:[/?#][^\\s]*)?$",
-            "format": "uri"
+            "pattern": "^(?:https://[^/@\\s?#]+(?:[/?#][^\\s]*)?|urn:sha256:[0-9a-f]{64})$",
+            "format": "uri",
+            "$comment": "The Rust and Android readers require a model URN digest to equal this model's sha256 field."
           },
           "sha256": {
             "type": "string",
@@ -199,7 +224,53 @@
             "maximum": 1,
             "default": 0.95
           }
-        }
+        },
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "engine"
+              ],
+              "properties": {
+                "engine": {
+                  "const": "bitnet"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "sha256": {
+                  "const": "4221b252fdd5fd25e15847adfeb5ee88886506ba50b8a34548374492884c2162"
+                },
+                "sizeBytes": {
+                  "const": 1187801280
+                },
+                "ctx": {
+                  "maximum": 4096
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "sha256": {
+                  "const": "4221b252fdd5fd25e15847adfeb5ee88886506ba50b8a34548374492884c2162"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "engine"
+              ],
+              "properties": {
+                "engine": {
+                  "const": "bitnet"
+                }
+              }
+            }
+          }
+        ]
       }
     },
     "connections": {
@@ -222,9 +293,11 @@
           },
           "auth": {
             "enum": [
+              "anonymous",
               "bearer",
               "oauth"
-            ]
+            ],
+            "description": "An explicit anonymous connection uses the declared HTTPS endpoint without account credentials."
           },
           "issuerUrl": {
             "anyOf": [
@@ -238,6 +311,13 @@
               }
             ]
           }
+        },
+        "if": {
+          "properties": { "auth": { "const": "anonymous" } },
+          "required": ["auth"]
+        },
+        "then": {
+          "properties": { "issuerUrl": { "type": "null" } }
         }
       }
     }

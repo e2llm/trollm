@@ -1,0 +1,151 @@
+{{- $root := . }}
+{{- $hosts := dict }}
+{{- $oidcSecrets := dict }}
+{{- range $app := list
+      (dict "name" "desktop" "component" "desktop" "values" .Values.desktop "port" 8440)
+      (dict "name" "viewer" "component" "flow-review" "values" .Values.viewer "port" 8441)
+      (dict "name" "receiver" "component" "receiver" "values" .Values.receiver "port" 8442) }}
+{{- $access := $app.values.access }}
+{{- if and $app.values.enabled (ne $access.mode "tunnel") }}
+{{- $name := printf "%s-%s-edge" $root.Release.Name $app.name }}
+{{- $config := dict "root" $root "name" $app.name "component" $app.component "port" $app.port "access" $access }}
+{{- $labels := include "trollm.labels" $config }}
+{{- $policyGroup := eq $access.routeNetworkPolicy "openshift-ingress-policy-group" }}
+{{- if and $policyGroup (or (ne $access.mode "route") $access.controllerNamespace $access.controllerPodLabels) }}
+  {{- fail "OpenShift ingress policy group is supported for Route and replaces controller namespace and pod labels" }}
+{{- end }}
+{{- if or (not $access.host) (and (not $policyGroup) (not $access.controllerNamespace)) }}
+  {{- fail (printf "%s.access requires host and controllerNamespace for %s" $app.name $access.mode) }}
+{{- end }}
+{{- if or (hasKey $hosts $access.host) (eq $access.host "localhost.localdomain") (regexMatch "^[0-9.]+$" $access.host) }}
+  {{- fail (printf "%s.access.host must be a dedicated DNS host" $app.name) }}
+{{- end }}
+{{- $_ := set $hosts $access.host true }}
+{{- with $access.oidc }}
+  {{- if or (not .issuer) (not .operatorEmail) (not .existingSecret) }}
+    {{- fail (printf "%s.access.oidc requires issuer, operatorEmail and existingSecret" $app.name) }}
+  {{- end }}
+  {{- if hasKey $oidcSecrets .existingSecret }}
+    {{- fail (printf "%s.access.oidc requires a dedicated existingSecret" $app.name) }}
+  {{- end }}
+  {{- $_ := set $oidcSecrets .existingSecret true }}
+{{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  nginx.conf: |
+    {{- include "trollm.edge.config" $config | nindent 4 }}
+  {{- with $access.oidc }}
+  operator: |
+    {{ .operatorEmail }}
+  {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- $labels | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- $labels | nindent 4 }}
+  ports:
+    - name: edge
+      port: {{ $app.port }}
+      targetPort: edge
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- $labels | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- $labels | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{- if $policyGroup }}
+              policy-group.network.openshift.io/ingress: ""
+              {{- else }}
+              kubernetes.io/metadata.name: {{ $access.controllerNamespace | quote }}
+              {{- end }}
+          {{- with $access.controllerPodLabels }}
+          podSelector:
+            matchLabels:
+              {{- toYaml . | nindent 14 }}
+          {{- end }}
+      ports:
+        - port: {{ $app.port }}
+          protocol: TCP
+{{- if eq $access.mode "ingress" }}
+{{- if not ($root.Capabilities.APIVersions.Has "networking.k8s.io/v1") }}
+  {{- fail "Ingress requires networking.k8s.io/v1" }}
+{{- end }}
+{{- if or (not $access.ingressClassName) (not $access.tlsSecret) }}
+  {{- fail (printf "%s.access requires ingressClassName and tlsSecret for ingress" $app.name) }}
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- $labels | nindent 4 }}
+  {{- with $access.ingressAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  ingressClassName: {{ $access.ingressClassName | quote }}
+  tls:
+    - hosts: [{{ $access.host | quote }}]
+      secretName: {{ $access.tlsSecret | quote }}
+  rules:
+    - host: {{ $access.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $name }}
+                port:
+                  name: edge
+{{- else }}
+{{- if not ($root.Capabilities.APIVersions.Has "route.openshift.io/v1") }}
+  {{- fail "Route requires route.openshift.io/v1" }}
+{{- end }}
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- $labels | nindent 4 }}
+  annotations:
+    haproxy.router.openshift.io/set-forwarded-headers: replace
+spec:
+  host: {{ $access.host | quote }}
+  to:
+    kind: Service
+    name: {{ $name }}
+  port:
+    targetPort: edge
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+{{- end }}
+{{- end }}
+{{- end }}

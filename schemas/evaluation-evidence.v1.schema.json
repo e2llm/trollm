@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "trollm evaluation observation, version 1",
+  "type": "object",
+  "required": ["format", "id", "axis", "source", "data"],
+  "additionalProperties": false,
+  "properties": {
+    "format": {"const": "trollm.evidence.v1"},
+    "id": {"$ref": "#/$defs/id"},
+    "axis": {"enum": ["semanticQuality", "executionIntegrity", "deviceFitness"]},
+    "source": {
+      "type": "object", "required": ["kind", "name"], "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["device", "host", "hosted", "fixture", "vendorReference"]},
+        "name": {"$ref": "#/$defs/label"}, "revision": {"$ref": "#/$defs/label"},
+        "sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "trial": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "caseId", "casePackSha256", "candidate"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "caseId": {"$ref": "#/$defs/id"},
+        "candidate": {"$ref": "#/$defs/id"}, "casePackSha256": {"$ref": "#/$defs/digest"},
+        "repeat": {"$ref": "#/$defs/positive32"}, "flowSha256": {"$ref": "#/$defs/digest"},
+        "installationSha256": {"$ref": "#/$defs/digest"},
+        "modelSha256": {"$ref": "#/$defs/digest"}, "settingsSha256": {"$ref": "#/$defs/digest"},
+        "runtimeRevision": {"$ref": "#/$defs/label"}
+      }
+    },
+    "event": {
+      "type": "object", "required": ["stream", "seq"], "additionalProperties": false,
+      "properties": {"stream": {"enum": ["main", "proxy"]}, "seq": {"$ref": "#/$defs/positive64"}}
+    },
+    "data": {"type": "object"}
+  },
+  "allOf": [
+    {"if": {"properties": {"axis": {"const": "semanticQuality"}}},
+     "then": {"required": ["trial"], "properties": {"data": {"$ref": "#/$defs/semantic"}}}},
+    {"if": {"properties": {"axis": {"const": "executionIntegrity"}}},
+     "then": {"properties": {"data": {"$ref": "#/$defs/integrity"}}}},
+    {"if": {"properties": {"axis": {"const": "deviceFitness"}}},
+     "then": {"properties": {"data": {"$ref": "#/$defs/fitness"}},
+              "if": {"properties": {"data": {"properties": {"metrics": {"maxProperties": 0}}}}},
+              "then": {"required": ["event"], "properties": {"event": {"properties": {"stream": {"const": "main"}}}}}}},
+    {"if": {"required": ["event"]}, "then": {"properties": {"source": {"required": ["sha256"]}}}},
+    {"if": {"properties": {"source": {"properties": {"kind": {"const": "vendorReference"}}}}},
+     "then": {"properties": {"axis": {"const": "deviceFitness"}, "source": {"required": ["sha256", "revision"]}},
+              "not": {"anyOf": [{"required": ["trial"]}, {"required": ["event"]}]}}},
+    {"if": {"properties": {"data": {"required": ["resultSeq"]}}},
+     "then": {"required": ["event"], "properties": {"event": {"properties": {"stream": {"const": "main"}}}}}}
+  ],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"},
+    "label": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "\\S"},
+    "nullableLabel": {"anyOf": [{"$ref": "#/$defs/label"}, {"type": "null"}]},
+    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "positive32": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+    "count": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+    "positive64": {"$ref": "#/$defs/count", "minimum": 1},
+    "measurement": {"type": "number", "minimum": 0},
+    "semantic": {
+      "type": "object", "additionalProperties": false, "required": ["outcome"],
+      "properties": {"outcome": {"enum": ["response", "error", "timeout"]}, "response": {"type": "string", "maxLength": 65536}},
+      "if": {"properties": {"outcome": {"const": "response"}}}, "then": {"required": ["response"]},
+      "else": {"not": {"required": ["response"]}}
+    },
+    "integrity": {
+      "type": "object", "additionalProperties": false, "required": ["check", "basis", "outcome"],
+      "properties": {
+        "check": {"enum": ["journalSequence", "transition", "artifactDigest", "recovery", "mutationEffect"]},
+        "basis": {"type": "string"}, "outcome": {"enum": ["pass", "fail", "unknown"]},
+        "resultSeq": {"$ref": "#/$defs/positive64"}, "sequenceGaps": {"$ref": "#/$defs/count"}
+      },
+      "oneOf": [
+        {"properties": {"check": {"const": "journalSequence"}, "basis": {"const": "journal"}}},
+        {"properties": {"check": {"const": "transition"}, "basis": {"const": "graphCheck"}}},
+        {"properties": {"check": {"const": "artifactDigest"}, "basis": {"const": "digestCheck"}}},
+        {"properties": {"check": {"const": "recovery"}, "basis": {"const": "recoveryCheck"}}},
+        {"properties": {"check": {"const": "mutationEffect"}, "basis": {"const": "observedEffect"}}},
+        {"properties": {"check": {"const": "mutationEffect"}, "basis": {"enum": ["intent", "toolResult"]}, "outcome": {"const": "unknown"}}}
+      ],
+      "allOf": [
+        {"if": {"required": ["resultSeq"]}, "then": {"properties": {"basis": {"const": "toolResult"}}}},
+        {"if": {"required": ["sequenceGaps"]}, "then": {"properties": {"check": {"const": "journalSequence"}},
+          "if": {"properties": {"sequenceGaps": {"const": 0}}}, "then": {"properties": {"outcome": {"const": "pass"}}},
+          "else": {"properties": {"outcome": {"const": "unknown"}}}}}
+      ]
+    },
+    "fitness": {
+      "type": "object", "additionalProperties": false,
+      "required": ["device", "model", "runtime", "precision", "contextTokens", "requestedCompute", "toolVersions", "metrics"],
+      "properties": {
+        "device": {"$ref": "#/$defs/nullableLabel"}, "model": {"$ref": "#/$defs/nullableLabel"},
+        "runtime": {"$ref": "#/$defs/nullableLabel"}, "precision": {"$ref": "#/$defs/nullableLabel"},
+        "requestedCompute": {"$ref": "#/$defs/nullableLabel"}, "actualCompute": {"$ref": "#/$defs/nullableLabel"},
+        "contextTokens": {"anyOf": [{"$ref": "#/$defs/positive32"}, {"type": "null"}]},
+        "preparationAsync": {"type": "boolean"},
+        "method": {"$ref": "#/$defs/nullableLabel"}, "slot": {"$ref": "#/$defs/nullableLabel"},
+        "state": {"enum": ["cold", "warm", "unknown"]},
+        "toolVersions": {"type": "object", "maxProperties": 16, "propertyNames": {"$ref": "#/$defs/label"}, "additionalProperties": {"$ref": "#/$defs/label"}},
+        "metrics": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "modelBytes": {"$ref": "#/$defs/count"}, "peakRssBytes": {"$ref": "#/$defs/count"},
+            "peakPssBytes": {"$ref": "#/$defs/count"}, "inputTokens": {"$ref": "#/$defs/count"},
+            "outputTokens": {"$ref": "#/$defs/count"}, "interruptions": {"$ref": "#/$defs/count"},
+            "executorCallMs": {"$ref": "#/$defs/measurement"}, "weightVerifyMs": {"$ref": "#/$defs/measurement"},
+            "loadMs": {"$ref": "#/$defs/measurement"}, "prepareMs": {"$ref": "#/$defs/measurement"},
+            "prefillMs": {"$ref": "#/$defs/measurement"}, "generationMs": {"$ref": "#/$defs/measurement"},
+            "firstSampledTokenMs": {"$ref": "#/$defs/measurement"}, "firstVisibleTextMs": {"$ref": "#/$defs/measurement"},
+            "prefillTokensPerSecond": {"$ref": "#/$defs/measurement"}, "generationTokensPerSecond": {"$ref": "#/$defs/measurement"},
+            "preparationWaitMs": {"$ref": "#/$defs/measurement"},
+            "energyJoules": {"$ref": "#/$defs/measurement"}, "temperatureCelsius": {"type": "number", "minimum": -273.15}
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,384 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Phone and hosted evaluation candidate",
+  "type": "object",
+  "required": [
+    "format",
+    "casePackSha256",
+    "bundleSha256",
+    "installationSha256",
+    "entryFlowSha256",
+    "taskRegistrySha256",
+    "phoneModel",
+    "settingsSha256",
+    "requestSource",
+    "caseBounds"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": "trollm.candidate.v1"
+    },
+    "casePackSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "bundleSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "installationSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "entryFlowSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "taskRegistrySha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "phoneModel": {
+      "type": "object",
+      "required": [
+        "label",
+        "url",
+        "sizeBytes",
+        "sha256",
+        "ctx",
+        "temperature",
+        "topP"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 4
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "ctx": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32768
+        },
+        "temperature": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "topP": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        },
+        "engine": {
+          "enum": [
+            "llamaCpp",
+            "bitnet"
+          ]
+        }
+      }
+    },
+    "settingsSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "requestSource": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "authored-case-prompts"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "sourceBundleSha256",
+            "journalSha256",
+            "captureSha256",
+            "selectionSha256",
+            "cases"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "native-receipt-reference"
+            },
+            "sourceBundleSha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "journalSha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "captureSha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "selectionSha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "cases": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 32,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "caseId",
+                  "eventSeq",
+                  "requestSha256"
+                ],
+                "properties": {
+                  "caseId": {
+                    "type": "string"
+                  },
+                  "eventSeq": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "requestSha256": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "workerSelectionSha256",
+            "flowSha256",
+            "installationSha256",
+            "entryFlowSha256",
+            "registrySha256",
+            "cases"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "verified-android-worker-set"
+            },
+            "workerSelectionSha256": {
+              "$ref": "#/$defs/digest"
+            },
+            "flowSha256": {
+              "$ref": "#/$defs/digest"
+            },
+            "installationSha256": {
+              "$ref": "#/$defs/digest"
+            },
+            "entryFlowSha256": {
+              "$ref": "#/$defs/digest"
+            },
+            "registrySha256": {
+              "$ref": "#/$defs/digest"
+            },
+            "cases": {
+              "type": "object",
+              "minProperties": 1,
+              "maxProperties": 32,
+              "propertyNames": {
+                "$ref": "#/$defs/caseId"
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/workerEvent"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "caseErrorPolicy": {
+      "const": "advance",
+      "description": "Attempts each independent case once and advances after task errors. An absent policy uses the original stop-on-error behavior."
+    },
+    "caseBounds": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+      },
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "minItems": 2,
+        "maxItems": 2
+      }
+    },
+    "trainingReportSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "conversionReportSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "dependentRequired": {
+    "conversionReportSha256": [
+      "trainingReportSha256"
+    ],
+    "trainingReportSha256": [
+      "conversionReportSha256"
+    ]
+  },
+  "$comment": "The verifier rebuilds the exact tar and validates the phone model identity, file-only URN and any supplied conversion receipt.",
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "nullableDigest": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/digest"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 18446744073709551615
+    },
+    "caseId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+    },
+    "workerEvent": {
+      "type": "object",
+      "required": [
+        "segmentManifestSha256",
+        "runSha256",
+        "workerSha256",
+        "recordedModelSha256",
+        "eventSha256",
+        "requestSha256",
+        "planSha256",
+        "attemptContextSha256",
+        "eventSeq",
+        "modelCallOrdinal",
+        "sourceCasePackSha256",
+        "sourceCaseId",
+        "sourceCallFailed",
+        "sourceFinishReason",
+        "sourceResponseSha256"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "segmentManifestSha256": {
+          "$ref": "#/$defs/digest"
+        },
+        "runSha256": {
+          "$ref": "#/$defs/digest"
+        },
+        "workerSha256": {
+          "$ref": "#/$defs/digest"
+        },
+        "recordedModelSha256": {
+          "$ref": "#/$defs/digest"
+        },
+        "eventSha256": {
+          "$ref": "#/$defs/digest"
+        },
+        "requestSha256": {
+          "$ref": "#/$defs/digest"
+        },
+        "planSha256": {
+          "$ref": "#/$defs/digest"
+        },
+        "attemptContextSha256": {
+          "$ref": "#/$defs/digest"
+        },
+        "eventSeq": {
+          "$ref": "#/$defs/sequence"
+        },
+        "modelCallOrdinal": {
+          "$ref": "#/$defs/sequence"
+        },
+        "sourceCasePackSha256": {
+          "$ref": "#/$defs/nullableDigest"
+        },
+        "sourceCaseId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/caseId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sourceCallFailed": {
+          "type": "boolean"
+        },
+        "sourceFinishReason": {
+          "enum": [
+            null,
+            "stop",
+            "length",
+            "timeout",
+            "grammar-reject"
+          ]
+        },
+        "sourceResponseSha256": {
+          "$ref": "#/$defs/nullableDigest"
+        }
+      },
+      "if": {
+        "properties": {
+          "sourceCallFailed": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "sourceResponseSha256": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "sourceResponseSha256": {
+            "$ref": "#/$defs/digest"
+          }
+        }
+      }
+    }
+  }
+}

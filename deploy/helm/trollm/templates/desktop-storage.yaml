@@ -1,0 +1,3 @@
+{{- if and .Values.desktop.enabled (not .Values.desktop.persistence.existingClaim) }}
+{{- include "trollm.claim" (dict "root" . "component" "desktop" "persistence" .Values.desktop.persistence) }}
+{{- end }}

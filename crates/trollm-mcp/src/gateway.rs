@@ -90,12 +90,174 @@ impl ServerConfig {
         self.protocol_version = Some(version.into());
         Ok(self)
     }
+
+    /// Inspect one selected tool under this connection's identity. Only initialize and
+    /// paginated tools/list are sent. The endpoint and credentials stay outside the result.
+    pub fn inspect_tool_contract(self, name: &str) -> Result<Value> {
+        self.inspect_catalog(name, false)
+    }
+
+    /// Include a summary of every advertised tool from the same discovery session.
+    /// The summary carries names, descriptor digests and advisory capability hints.
+    pub fn inspect_tool_contract_with_catalog(self, name: &str) -> Result<Value> {
+        self.inspect_catalog(name, true)
+    }
+
+    fn inspect_catalog(self, name: &str, include_catalog: bool) -> Result<Value> {
+        let alias = self.name.clone();
+        if include_catalog {
+            // The loopback test constructor can speak HTTP. Installed profiles
+            // use the same HTTPS identity rules as Start and cold Resume.
+            let local_test = self.allow_loopback_http && self.url.starts_with("http://");
+            anyhow::ensure!(
+                (self.url.starts_with("https://") || local_test)
+                    && self.url.chars().count() <= 2048
+                    && !self.url.contains(['?', '#'])
+                    && reqwest::Url::parse(&self.url)?.port() != Some(0),
+                "catalog endpoint must match the address accepted for exchange"
+            );
+            if !local_test {
+                crate::canonical_mcp_endpoint(&self.url)
+                    .context("catalog endpoint must match the address accepted for exchange")?;
+            }
+            anyhow::ensure!(
+                alias.len() <= 64
+                    && alias
+                        .as_bytes()
+                        .first()
+                        .is_some_and(u8::is_ascii_alphanumeric)
+                    && alias
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+                    && !matches!(alias.as_str(), "local" | "flow"),
+                "catalog review requires a remote server alias"
+            );
+            anyhow::ensure!(
+                name.len() <= 128
+                    && name
+                        .as_bytes()
+                        .first()
+                        .is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_')
+                    && name
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.')),
+                "select a tool that can be named in a flow grant"
+            );
+        }
+        let endpoint_sha = format!("{:x}", Sha256::digest(self.url.as_bytes()));
+        let protocol = self
+            .protocol_version
+            .clone()
+            .context("pin an MCP protocol for catalog exchange")?;
+        let entry = ServerEntry {
+            config: self,
+            contract_pins: BTreeMap::new(),
+            #[cfg(feature = "hosted-reads")]
+            hosted_read_tools: HashSet::new(),
+            client: Mutex::new(None),
+            catalog: Mutex::new(None),
+        };
+        entry.require_credentials()?;
+        let mut selected = None;
+        let mut catalog = include_catalog.then(BTreeMap::new);
+        let visible = entry.visit_catalog(None, |tool_name, input, raw| {
+            let is_selected = tool_name == name;
+            let descriptor = if is_selected {
+                if include_catalog {
+                    anyhow::ensure!(
+                        input.is_object() && raw.get("outputSchema").is_none_or(Value::is_object),
+                        "a portable selected tool requires object schemas"
+                    );
+                }
+                ToolSchema::compile(input)?;
+                reviewed_descriptor(tool_name, input, raw)?
+            } else if include_catalog {
+                canonical_descriptor(tool_name, input, raw)?
+            } else {
+                return Ok(());
+            };
+            let canonical = serde_json::to_string(&descriptor)?;
+            let digest = format!("{:x}", Sha256::digest(canonical.as_bytes()));
+            if let Some(catalog) = &mut catalog {
+                anyhow::ensure!(
+                    !tool_name.chars().any(char::is_control),
+                    "catalog tool name contains control characters"
+                );
+                catalog.insert(
+                    tool_name.to_owned(),
+                    json!({
+                        "name": tool_name,
+                        "descriptorSha256": digest,
+                        "annotations": descriptor.get("annotations").cloned().unwrap_or_else(|| json!({})),
+                    }),
+                );
+            }
+            if is_selected {
+                selected = Some((canonical, digest));
+            }
+            Ok(())
+        })?;
+        let (canonical, digest) = selected.context("selected tool not advertised")?;
+        let mut response = json!({
+            "format": if include_catalog { "trollm.mcp-discovery.v2" } else { "trollm.mcp-discovery.v1" },
+            "serverAlias": alias,
+            "endpointSha256": endpoint_sha,
+            "protocolVersion": protocol,
+            "visibleTools": visible,
+            "descriptorSha256": digest,
+            "descriptorJson": canonical,
+        });
+        if let Some(catalog) = catalog {
+            response["catalog"] = Value::Array(catalog.into_values().collect());
+        }
+        Ok(response)
+    }
+}
+
+fn reviewed_descriptor(tool_name: &str, input: &Value, raw: &Value) -> Result<Value> {
+    if let Some(output) = raw.get("outputSchema") {
+        ToolSchema::compile_result(output)?;
+    }
+    canonical_descriptor(tool_name, input, raw)
+}
+
+// Catalog hints are evidence for review. Only the authored policy grants access.
+fn canonical_descriptor(tool_name: &str, input: &Value, raw: &Value) -> Result<Value> {
+    let mut descriptor = json!({"name":tool_name, "inputSchema":input});
+    if let Some(output) = raw.get("outputSchema") {
+        descriptor["outputSchema"] = output.clone();
+    }
+    if let Some(annotations) = raw.get("annotations") {
+        let source = annotations
+            .as_object()
+            .context("invalid tool annotations")?;
+        let mut hints = serde_json::Map::new();
+        for key in [
+            "readOnlyHint",
+            "destructiveHint",
+            "idempotentHint",
+            "openWorldHint",
+        ] {
+            if let Some(value) = source.get(key) {
+                anyhow::ensure!(value.is_boolean(), "invalid tool capability hint");
+                hints.insert(key.into(), value.clone());
+            }
+        }
+        if !hints.is_empty() {
+            descriptor["annotations"] = Value::Object(hints);
+        }
+    }
+    descriptor.sort_all_objects();
+    Ok(descriptor)
 }
 
 struct ServerEntry {
     config: ServerConfig,
     client: Mutex<Option<McpClient>>,
     catalog: Mutex<Option<Arc<ToolCatalog>>>,
+    contract_pins: BTreeMap<String, String>,
+    #[cfg(feature = "hosted-reads")]
+    hosted_read_tools: HashSet<String>,
 }
 
 struct CatalogTool {
@@ -131,11 +293,55 @@ impl ServerEntry {
         if let Some(catalog) = stored.as_ref() {
             return Ok(Arc::clone(catalog));
         }
+        let mut catalog = BTreeMap::new();
+        self.visit_catalog(deadline, |name, input_schema, tool| {
+            if let Some(pin) = self.contract_pins.get(name) {
+                let descriptor =
+                    serde_json::to_string(&reviewed_descriptor(name, input_schema, tool)?)?;
+                anyhow::ensure!(
+                    &format!("{:x}", Sha256::digest(descriptor.as_bytes())) == pin,
+                    "remote tool descriptor differs from its reviewed pin"
+                );
+            }
+            #[cfg(feature = "hosted-reads")]
+            if self.hosted_read_tools.contains(name) {
+                let annotations = &tool["annotations"];
+                anyhow::ensure!(
+                    annotations["readOnlyHint"] == true && annotations["destructiveHint"] != true,
+                    "hosted remote tool does not affirm the reviewed read-only capability"
+                );
+            }
+            let schema = ToolSchema::compile(input_schema).with_context(|| {
+                format!("invalid schema for MCP tool '{}.{name}'", self.config.name)
+            })?;
+            catalog.insert(
+                name.to_string(),
+                CatalogTool {
+                    descriptor: ToolDescriptor {
+                        server: self.config.name.clone(),
+                        name: name.to_string(),
+                        input_schema: input_schema.clone(),
+                    },
+                    schema,
+                },
+            );
+            Ok(())
+        })?;
+        let result = Arc::new(catalog);
+        *stored = Some(Arc::clone(&result));
+        Ok(result)
+    }
+
+    fn visit_catalog(
+        &self,
+        deadline: Option<Instant>,
+        mut visit: impl FnMut(&str, &Value, &Value) -> Result<()>,
+    ) -> Result<usize> {
         const MAX_PAGES: usize = 16;
         const MAX_TOOLS: usize = 1024;
         const MAX_BYTES: usize = 4 * 1024 * 1024;
         let started = Instant::now();
-        let mut catalog = BTreeMap::new();
+        let mut names = HashSet::new();
         let mut cursor: Option<String> = None;
         let mut seen_cursors = HashSet::new();
         let mut bytes = 0;
@@ -169,7 +375,7 @@ impl ServerEntry {
                 if started.elapsed() >= Duration::from_secs(30) {
                     bail!("MCP tool discovery exceeded time limit");
                 }
-                if catalog.len() >= MAX_TOOLS {
+                if names.len() >= MAX_TOOLS {
                     bail!("MCP tool catalog exceeds tool limit");
                 }
                 let name = tool
@@ -177,26 +383,13 @@ impl ServerEntry {
                     .and_then(Value::as_str)
                     .filter(|name| !name.trim().is_empty() && name.len() <= 128)
                     .context("MCP tool must have a nonempty name of at most 128 bytes")?;
-                if catalog.contains_key(name) {
+                if !names.insert(name.to_owned()) {
                     bail!("MCP tool catalog contains a duplicate name");
                 }
                 let input_schema = tool
                     .get("inputSchema")
                     .context("MCP tool is missing inputSchema")?;
-                let schema = ToolSchema::compile(input_schema).with_context(|| {
-                    format!("invalid schema for MCP tool '{}.{name}'", self.config.name)
-                })?;
-                catalog.insert(
-                    name.to_string(),
-                    CatalogTool {
-                        descriptor: ToolDescriptor {
-                            server: self.config.name.clone(),
-                            name: name.to_string(),
-                            input_schema: input_schema.clone(),
-                        },
-                        schema,
-                    },
-                );
+                visit(name, input_schema, tool)?;
             }
             cursor = match page.get("nextCursor") {
                 None | Some(Value::Null) => None,
@@ -211,9 +404,7 @@ impl ServerEntry {
                         bail!("MCP tool discovery exceeded time limit");
                     }
                     self.require_credentials()?;
-                    let catalog = Arc::new(catalog);
-                    *stored = Some(Arc::clone(&catalog));
-                    return Ok(catalog);
+                    return Ok(names.len());
                 }
                 Some(cursor) if !seen_cursors.insert(cursor.clone()) => {
                     bail!("MCP tool catalog cursor repeated")
@@ -350,6 +541,20 @@ impl McpGateway {
         // Freeze legacy bearer callbacks. Grant-bound callbacks may refresh
         // tokens, but the caller must keep their grant and endpoint fixed.
         for server in &mut servers {
+            for (key, policy) in &policies.policies {
+                if split_policy_key(key).is_some_and(|(alias, _)| alias == server.name) {
+                    if let Some(version) = &policy.descriptor_protocol_version {
+                        anyhow::ensure!(
+                            server
+                                .protocol_version
+                                .as_ref()
+                                .is_none_or(|v| v == version),
+                            "conflicting reviewed protocol versions for one MCP server"
+                        );
+                        server.protocol_version = Some(version.clone());
+                    }
+                }
+            }
             if server.grant_bound {
                 continue;
             }
@@ -372,6 +577,17 @@ impl McpGateway {
                 (
                     config.name.clone(),
                     ServerEntry {
+                        #[cfg(feature = "hosted-reads")]
+                        hosted_read_tools: HashSet::new(),
+                        contract_pins: policies
+                            .policies
+                            .iter()
+                            .filter_map(|(key, policy)| {
+                                let (server, name) = split_policy_key(key)?;
+                                let pin = policy.descriptor_sha256.as_ref()?;
+                                (server == config.name).then(|| (name.to_owned(), pin.clone()))
+                            })
+                            .collect(),
                         config,
                         client: Mutex::new(None),
                         catalog: Mutex::new(None),
@@ -514,6 +730,34 @@ impl McpGateway {
             }
         }
         Ok(())
+    }
+
+    /// Require explicit read-only capability in addition to the descriptor
+    /// and protocol pins for grants sent to a hosted model.
+    #[cfg(feature = "hosted-reads")]
+    pub fn with_hosted_read_grants(
+        mut self,
+        grants: impl IntoIterator<Item = String>,
+    ) -> Result<Self> {
+        for grant in grants {
+            let (server, tool) = split_policy_key(&grant).context("invalid hosted read grant")?;
+            anyhow::ensure!(
+                self.policies
+                    .get(server, tool)
+                    .is_some_and(|policy| policy.class == ToolClass::Read),
+                "hosted remote grant requires a read policy"
+            );
+            let entry = self
+                .servers
+                .get_mut(server)
+                .context("hosted read server is undeclared")?;
+            anyhow::ensure!(
+                entry.contract_pins.contains_key(tool),
+                "hosted remote read requires the reviewed descriptor pin"
+            );
+            entry.hosted_read_tools.insert(tool.to_owned());
+        }
+        Ok(self)
     }
 
     fn ensure_catalog_for(&self, server: &str) -> Result<()> {

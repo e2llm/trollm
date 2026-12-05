@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "frozen-call-results.v1.schema.json",
+  "title": "Terminal frozen model-call session export",
+  "type": "object", "additionalProperties": false,
+  "required": ["format","runId","state","planned","completed","packSha256","casePackSha256","sourceSha256","modelSha256","modelBytes","engine","runtime","settings","executionPlatform","elapsedMs","device","contentCaptured","includeContent","contentOmissions","cancelRequested","toolDispatches","cases","pendingCase","deviceSamples","omittedDeviceSamples","hardwareProfile","preparation","failure"],
+  "properties": {
+    "format": {"const":"trollm.frozen-call-results.v1"}, "runId": {"type":"string","format":"uuid"},
+    "state": {"enum":["succeeded","failed","cancelled","interrupted"]},
+    "planned": {"type":"integer","minimum":1,"maximum":16}, "completed": {"type":"integer","minimum":0,"maximum":16},
+    "packSha256": {"$ref":"#/$defs/sha"}, "casePackSha256": {"oneOf":[{"$ref":"#/$defs/sha"},{"type":"null"}]},
+    "sourceSha256": {"$ref":"#/$defs/sha"}, "modelSha256": {"$ref":"#/$defs/sha"},
+    "capturedSource": {
+      "type":"object","additionalProperties":false,
+      "required":["checkpointSha256","runSha256","eventSha256","installationSha256","slotSha256","taskRefSha256","originalReplyPresent"],
+      "properties":{
+        "checkpointSha256":{"$ref":"#/$defs/sha"},"runSha256":{"$ref":"#/$defs/sha"},"eventSha256":{"$ref":"#/$defs/sha"},
+        "installationSha256":{"$ref":"#/$defs/sha"},"slotSha256":{"$ref":"#/$defs/sha"},"taskRefSha256":{"$ref":"#/$defs/sha"},"originalReplyPresent":{"type":"boolean"}
+      }
+    },
+    "modelBytes": {"type":"integer","minimum":4,"maximum":34359738368},
+    "engine": {"enum":["llamaCpp","bitnet"]}, "runtime": {"enum":["llama.cpp","bitnet-i2s"]},
+    "settings": {"$ref":"frozen-calls.v1.schema.json#/$defs/settings"}, "executionPlatform": {"enum":["android","linux"]},
+    "elapsedMs": {"$ref":"#/$defs/optionalCount"}, "device": {"type":"object"},
+    "contentCaptured": {"type":"boolean"}, "includeContent": {"type":"boolean"}, "contentOmissions": {"$ref":"#/$defs/count"},
+    "cancelRequested": {"type":"boolean"}, "toolDispatches": {"const":0},
+    "cases": {"type":"array","maxItems":16,"items":{"$ref":"#/$defs/case"}},
+    "pendingCase": {
+      "oneOf": [
+        {"type":"null"},
+        {"type":"object","additionalProperties":false,"required":["id","requestSha256"],"properties":{"id":{"$ref":"frozen-calls.v1.schema.json#/$defs/id"},"requestSha256":{"$ref":"#/$defs/sha"}}}
+      ]
+    },
+    "deviceSamples": {"$ref":"android-diagnostic.v1.schema.json#/properties/deviceSamples"},
+    "omittedDeviceSamples": {"$ref":"#/$defs/count"},
+    "hardwareProfile": {"oneOf":[{"type":"null"},{"$ref":"android-hardware-profile.v1.schema.json"}]},
+    "preparation": {
+      "type":"object","additionalProperties":false,"required":["weightVerifyMs","loadMs","tracePreparationId"],
+      "properties":{"weightVerifyMs":{"$ref":"#/$defs/optionalCount"},"loadMs":{"$ref":"#/$defs/optionalCount"},"tracePreparationId":{"$ref":"#/$defs/traceId"}}
+    },
+    "failure": {"enum":[null,"worker_interrupted","receipt_write_failed","worker_failed","model_file_changed","preparation_timeout","load_error","weight_verification_failed"]}
+  },
+  "allOf": [{
+    "if": {"required":["capturedSource"]},
+    "then": {"properties":{"casePackSha256":{"type":"null"},"executionPlatform":{"const":"android"},"planned":{"const":1}}},
+    "else": {"properties":{"casePackSha256":{"$ref":"#/$defs/sha"}}}
+  }],
+  "if": {"properties":{"executionPlatform":{"const":"android"}}},
+  "then": {"properties":{"device":{"$ref":"android-diagnostic.v1.schema.json#/properties/device"}}},
+  "else": {
+    "properties":{"device":{
+      "type":"object","additionalProperties":false,"required":["buildSha256","revision","architecture"],
+      "properties":{"buildSha256":{"$ref":"#/$defs/sha"},"revision":{"type":"string","pattern":"^[0-9a-f]{40}$"},"architecture":{"type":"string","minLength":1}}
+    }}
+  },
+  "$defs": {
+    "sha": {"$ref":"frozen-calls.v1.schema.json#/$defs/sha"},
+    "count": {"type":"integer","minimum":0}, "optionalCount": {"type":["integer","null"],"minimum":0},
+    "traceId": {"type":["string","null"],"pattern":"^[0-9a-f]{32}$","minLength":32,"maxLength":32},
+    "case": {
+      "type":"object","additionalProperties":false,
+      "required":["id","sourceEventSeq","sourceLinkSha256","requestSha256","grammarSha256","modelState","finish","rawReplySha256","replyBytes","contentOmitted","metrics"],
+      "properties":{
+        "id":{"$ref":"frozen-calls.v1.schema.json#/$defs/id"}, "sourceEventSeq":{"type":"integer","minimum":1},
+        "sourceLinkSha256":{"$ref":"#/$defs/sha"}, "requestSha256":{"$ref":"#/$defs/sha"},
+        "grammarSha256":{"oneOf":[{"type":"null"},{"$ref":"#/$defs/sha"}]},
+        "modelState":{"enum":[null,"fresh-model","reused-model"]},
+        "finish":{"enum":["stop","length","timeout","grammar_reject","generate_error","unsupported-bitnet-grammar"]},
+        "rawReplySha256":{"oneOf":[{"type":"null"},{"$ref":"#/$defs/sha"}]}, "replyBytes":{"$ref":"#/$defs/optionalCount"},
+        "contentOmitted":{"type":"boolean"},"responseText":{"type":"string","maxLength":24576},"metrics":{"type":"object"}
+      },
+      "if":{"properties":{"finish":{"const":"unsupported-bitnet-grammar"}}},
+      "then":{"properties":{"modelState":{"type":"null"},"metrics":{"maxProperties":0},"rawReplySha256":{"type":"null"},"replyBytes":{"type":"null"}}},
+      "else":{"properties":{"metrics":{
+        "type":"object","additionalProperties":false,
+        "required":["executorCallMs","inputTokens","outputTokens","firstSampledTokenMs","capacity","prepareMs","prefillMs","generationMs","traceCallId","nativeSettings"],
+        "properties":{
+          "executorCallMs":{"$ref":"#/$defs/count"},"inputTokens":{"$ref":"#/$defs/optionalCount"},"outputTokens":{"$ref":"#/$defs/optionalCount"},
+          "firstSampledTokenMs":{"$ref":"#/$defs/optionalCount"},"prepareMs":{"$ref":"#/$defs/optionalCount"},
+          "prefillMs":{"$ref":"#/$defs/optionalCount"},"generationMs":{"$ref":"#/$defs/optionalCount"},
+          "traceCallId":{"$ref":"#/$defs/traceId"},"capacity":{"type":["object","null"]},"nativeSettings":{"type":["object","null"]}
+        }
+      }}}
+    }
+  }
+}

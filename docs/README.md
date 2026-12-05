@@ -1,7 +1,16 @@
-# Learn trollm and choose a reading track
+# Run and improve SLM workflows on edge devices
 
-To run an existing flow, start with the [Android installation guide](INSTALL-ANDROID.md)
-or the [Linux desktop quickstart](../apps/desktop/README.md#install-and-start).
+**Run a flow.** Install the signed Android app, choose a bundled example and
+download its local models. The same workflow can run on a Linux CPU. When
+you are ready to change it, start with its YAML steps and Markdown prompts.
+[Android installation](INSTALL-ANDROID.md) · [Linux quickstart](../apps/desktop/README.md#install-and-start) · [Anatomy of a flow](ANATOMY-OF-A-FLOW.md)
+
+**Improve it with evidence.** Choose what to capture for a run in the Android
+app. Inspect the actual model and tool calls, revise the flow, and
+compare it against the original on the same inputs. Track selected metrics
+with MLflow, evaluate labeled cases with Inspect AI, or export approved
+examples as JSONL. Take the chosen revision back to the phone to check
+device behavior. [Diagnostic and hosted workflow](DIAGNOSTIC-AND-HOSTED.md) · [Evaluation tools](../integrations/evidence/evalhub/README.md) · [Reviewed datasets](../integrations/training/README.md)
 
 The teaching path builds a product picture before asking you to navigate runtime
 contracts. Start with [Learn trollm](LEARN-TROLLM.md): one existing flow explains
@@ -56,6 +65,9 @@ The [architecture](ARCHITECTURE-ANDROID.md) is the deeper reference, including
 later implementation qualifications; it is not a universal first read.
 
 ## Choose the relevant contract
+
+For local model-call evidence, legacy replay coverage and a bundle's declared
+tools, see [Inspect run evidence and tool requirements](RUN-EVIDENCE.md).
 
 | Working on… | Read for this question |
 | --- | --- |

@@ -65,10 +65,10 @@ OpenMP, including their package records and copyright notices in
 | Serde | 1.0.229 | Serialization | MIT OR Apache-2.0; [source](https://docs.rs/crate/serde/1.0.229/source/) |
 | serde_json | 1.0.152 | JSON | MIT OR Apache-2.0; [source](https://docs.rs/crate/serde_json/1.0.152/source/) |
 | serde_yaml | 0.9.34+deprecated | YAML plans and registries | MIT OR Apache-2.0; [source](https://docs.rs/crate/serde_yaml/0.9.34+deprecated/source/) |
-| uuid | 1.28.0 | Identifiers | MIT OR Apache-2.0; [source](https://docs.rs/crate/uuid/1.28.0/source/) |
+| uuid | 1.28.0 | Run, worker and application identifiers | MIT OR Apache-2.0; [source](https://docs.rs/crate/uuid/1.28.0/source/) |
 | RustCrypto sha2 | 0.10.9 | Integrity hashes | MIT OR Apache-2.0; [source](https://docs.rs/crate/sha2/0.10.9/source/) |
 | jsonschema | 0.58.6 | Tool argument validation | MIT; [source](https://docs.rs/crate/jsonschema/0.58.6/source/) |
-| reqwest | 0.12.28 | MCP HTTP transport | MIT OR Apache-2.0; [source](https://docs.rs/crate/reqwest/0.12.28/source/) |
+| reqwest | 0.12.28 | MCP HTTP transport and optional desktop model client | MIT OR Apache-2.0; [source](https://docs.rs/crate/reqwest/0.12.28/source/) |
 | hyper | 1.12.0 | Native HTTP transport | MIT; [source](https://docs.rs/crate/hyper/1.12.0/source/) |
 | hyper-util | 0.1.21 | HTTP connection adapters | MIT; [source](https://docs.rs/crate/hyper-util/0.1.21/source/) |
 | http-body-util | 0.1.5 | HTTP body handling | MIT; [source](https://docs.rs/crate/http-body-util/0.1.5/source/) |
@@ -78,9 +78,10 @@ OpenMP, including their package records and copyright notices in
 | rustls | 0.23.45 | TLS implementation | Apache-2.0 OR ISC OR MIT; [source](https://docs.rs/crate/rustls/0.23.45/source/) |
 | webpki-roots | 1.0.9 | Mozilla trust anchors | CDLA-Permissive-2.0; [source](https://docs.rs/crate/webpki-roots/1.0.9/source/) |
 | libc | 0.2.190 | Native OS interfaces | MIT OR Apache-2.0; [source](https://docs.rs/crate/libc/0.2.190/source/) |
+| getrandom | 0.4.3 | Transient correlation IDs for Android diagnostic traces | MIT OR Apache-2.0 · [source](https://docs.rs/crate/getrandom/0.4.3/source/) |
 | base64 | 0.22.1 | Bridge encoding | MIT OR Apache-2.0; [source](https://docs.rs/crate/base64/0.22.1/source/) |
 | cc | 1.7.0 | Build-time C compiler invocation | MIT OR Apache-2.0; [source](https://docs.rs/crate/cc/1.7.0/source/) |
-| url | 2.5.8 | URL handling | MIT OR Apache-2.0; [source](https://docs.rs/crate/url/2.5.8/source/) |
+| url | 2.5.8 | MCP endpoint validation and application URL handling | MIT OR Apache-2.0; [source](https://docs.rs/crate/url/2.5.8/source/) |
 | Mozilla UniFFI | 0.28.3 | Rust runtime interface and Kotlin binding generation | MPL-2.0; [pinned upstream source](https://github.com/mozilla/uniffi-rs/tree/0d38fc51ec057c271233b70db51b13ef403e360d), [published source](https://docs.rs/crate/uniffi/0.28.3/source/) |
 | MiniJinja and minijinja-contrib | 2.12.0 each | Model chat templates; optional `chat-template` / `llama` features | Apache-2.0; [MiniJinja source](https://docs.rs/crate/minijinja/2.12.0/source/), [contrib source](https://docs.rs/crate/minijinja-contrib/2.12.0/source/) |
 | llama-cpp-2 and llama-cpp-sys-2 | 0.1.159 each | Optional `llama` inference backend | MIT OR Apache-2.0 for the Rust wrappers; [upstream](https://github.com/utilityai/llama-cpp-rs), [sys package](https://docs.rs/crate/llama-cpp-sys-2/0.1.159/source/) |
@@ -176,12 +177,17 @@ files; it does not relicense the rest of Moray RPA.
 version, 0.1.159, is not a llama.cpp release number. Both locked Rust packages
 record upstream wrapper commit `3cfdd729d65e35da407e5f820edf73201bfa54f6` in their
 `.cargo_vcs_info.json`; see the [pinned wrapper source](https://github.com/utilityai/llama-cpp-rs/tree/3cfdd729d65e35da407e5f820edf73201bfa54f6).
-The exact vendored source is included in the published `llama-cpp-sys-2` 0.1.159
+The upstream base is included in the published `llama-cpp-sys-2` 0.1.159
 crate archive, whose Cargo checksum is
 `1a96d43d9370ff79293fe9777c9a4bda9d3bacb7100b61ed1e3690df39e9ad9e`.
 This identifies the packaged source without substituting current `master`.
 The pinned wrapper tree points to llama.cpp commit
 [`26394b4e6749a41c3633db040e0987500a5f7013`](https://github.com/ggml-org/llama.cpp/tree/26394b4e6749a41c3633db040e0987500a5f7013).
+
+The opt-in BitNet I2_S CPU port follows Microsoft's MIT-licensed packed
+format and activation quantization. The build uses one copy of llama.cpp.
+The official model is a separate download. [Microsoft license](licenses/upstream/microsoft-BitNet-LICENSE.txt)
+and [native source provenance](crates/trollm-models/vendor/README.md).
 
 The following text is reproduced from that exact package's `llama.cpp/LICENSE`:
 

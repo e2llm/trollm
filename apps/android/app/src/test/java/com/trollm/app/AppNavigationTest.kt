@@ -38,6 +38,28 @@ class AppNavigationTest {
         assertEquals(selected, AppNavigation.restore(selected.savedValues()))
     }
 
+    @Test fun frozen_replay_retains_only_the_navigation_context_of_the_opening_flow() {
+        val draft = AppNavigation.flow(flow, "draft-replay", "installation-pin", "original-association")
+        val diagnostic = draft.frozenReplay(fromFlow = true)
+        assertEquals(AppPage.FROZEN_REPLAY, diagnostic.page)
+        assertNull(diagnostic.runId)
+        val restored = AppNavigation.restore(diagnostic.savedValues())
+        assertEquals(draft, restored.back())
+        assertEquals(restored, restored.reconcileSelectedRun(run))
+
+        val libraryReplay = AppNavigation().frozenReplay(fromFlow = false)
+        assertNull(libraryReplay.runScreenKey)
+        assertEquals(AppNavigation(), libraryReplay.back())
+    }
+
+    @Test fun replay_from_history_returns_to_the_original_run() {
+        val original = AppNavigation.savedRun(run)
+        val replay = original.frozenReplay(fromFlow = true)
+        val restored = AppNavigation.restore(replay.savedValues())
+        assertEquals(AppPage.FROZEN_REPLAY, restored.page)
+        assertEquals(original, restored.back())
+    }
+
     @Test fun invalid_saved_state_returns_to_the_library() {
         assertEquals(AppNavigation(), AppNavigation.restore(emptyList()))
         val invalid = AppNavigation.savedRun(run).savedValues().toMutableList()

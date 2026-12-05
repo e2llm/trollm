@@ -1,0 +1,141 @@
+{{- if .Values.desktop.enabled }}
+{{- $access := .Values.desktop.access }}
+{{- $exposed := ne $access.mode "tunnel" }}
+{{- $hosted := .Values.desktop.hostedModels }}
+{{- $candidate := .Values.desktop.v2Image }}
+{{- $needsV2 := or $hosted.configMap .Values.desktop.mcpTrust.caConfigMap }}
+{{- if and $needsV2 (or (not $candidate.digest) (eq $candidate.digest "sha256:512a542ca02d7af4fe5c4ce4022584a43dc746084d67108aeaaa76b4c7cb42a8")) }}
+{{- fail "desktop hostedModels and mcpTrust require an explicitly approved v2Image digest" }}
+{{- end }}
+{{- $image := .Values.desktop.image }}
+{{- if $candidate.digest }}
+{{- $image = $candidate }}
+{{- end }}
+{{- if and (not $hosted.configMap) (or $hosted.tokenSecret $hosted.caConfigMap) }}
+{{- fail "desktop.hostedModels needs configMap before referencing an inference token or CA" }}
+{{- end }}
+{{- $edge := dict "root" . "name" "desktop" "port" 8440 "access" $access }}
+{{- $name := printf "%s-desktop" .Release.Name }}
+{{- $labels := include "trollm.labels" (dict "root" . "component" "desktop") }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- $labels | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- $labels | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- $labels | nindent 8 }}
+      {{- if $exposed }}
+      annotations:
+        checksum/trollm-edge: {{ include "trollm.edge.config" $edge | sha256sum }}
+        checksum/trollm-operator: {{ $access.oidc.operatorEmail | sha256sum }}
+      {{- end }}
+    spec:
+      {{- include "trollm.pullSecrets" . | nindent 6 }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      nodeSelector:
+        kubernetes.io/os: linux
+        kubernetes.io/arch: amd64
+      securityContext:
+        {{- include "trollm.podSecurityContext" . | nindent 8 }}
+        {{- include "trollm.storageSecurityContext" (dict "root" . "persistence" .Values.desktop.persistence) | nindent 8 }}
+      containers:
+        - name: desktop
+          image: {{ include "trollm.image" $image }}
+          env:
+            {{- if .Values.desktop.mcpTrust.caConfigMap }}
+            - name: TROLLM_DESKTOP_MCP_CA_FILE
+              value: /etc/trollm-mcp/ca.pem
+            {{- end }}
+            - name: TROLLM_DESKTOP_BIND
+              value: "127.0.0.1:8080"
+            - name: TROLLM_DESKTOP_ORIGIN
+              {{- if $exposed }}
+              value: {{ printf "https://%s" $access.host | quote }}
+              {{- else }}
+              value: {{ printf "http://127.0.0.1:%d" (.Values.desktop.localPort | int) | quote }}
+              {{- end }}
+            - name: TROLLM_DESKTOP_DATA
+              value: /persistent/data
+            {{- if $hosted.configMap }}
+            - name: TROLLM_DESKTOP_HOSTED_MODELS_FILE
+              value: /etc/trollm-inference/profile.json
+            {{- end }}
+          securityContext:
+            {{- include "trollm.containerSecurityContext" . | nindent 12 }}
+          readinessProbe:
+            {{- include "trollm.readiness" "/app/trollm-desktop" | nindent 12 }}
+          resources:
+            {{- toYaml .Values.desktop.resources | nindent 12 }}
+          volumeMounts:
+            {{- if .Values.desktop.mcpTrust.caConfigMap }}
+            - name: mcp-trust
+              mountPath: /etc/trollm-mcp
+              readOnly: true
+            {{- end }}
+            - name: data
+              mountPath: /persistent
+            - name: scratch
+              mountPath: /tmp
+            {{- if $hosted.configMap }}
+            - name: hosted-models
+              mountPath: /etc/trollm-inference
+              readOnly: true
+            {{- end }}
+        {{- if $exposed }}
+        {{- include "trollm.edge.container" $edge | nindent 8 }}
+        {{- include "trollm.oidc.container" $edge | nindent 8 }}
+        {{- end }}
+      volumes:
+        {{- if .Values.desktop.mcpTrust.caConfigMap }}
+        - name: mcp-trust
+          configMap:
+            name: {{ .Values.desktop.mcpTrust.caConfigMap | quote }}
+            items: [{key: {{ .Values.desktop.mcpTrust.caKey | quote }}, path: ca.pem}]
+        {{- end }}
+        {{- if $exposed }}
+        {{- include "trollm.edge.volumes" $edge | nindent 8 }}
+        {{- include "trollm.oidc.volumes" $edge | nindent 8 }}
+        {{- end }}
+        {{- if $hosted.configMap }}
+        - name: hosted-models
+          projected:
+            sources:
+              - configMap:
+                  name: {{ $hosted.configMap | quote }}
+                  items:
+                    - key: {{ $hosted.profileKey | quote }}
+                      path: profile.json
+              {{- if $hosted.tokenSecret }}
+              - secret:
+                  name: {{ $hosted.tokenSecret | quote }}
+                  items:
+                    - key: {{ $hosted.tokenKey | quote }}
+                      path: token
+              {{- end }}
+              {{- if $hosted.caConfigMap }}
+              - configMap:
+                  name: {{ $hosted.caConfigMap | quote }}
+                  items:
+                    - key: {{ $hosted.caKey | quote }}
+                      path: ca.pem
+              {{- end }}
+        {{- end }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ .Values.desktop.persistence.existingClaim | default (printf "%s-data" $name) | quote }}
+        - name: scratch
+          emptyDir:
+            sizeLimit: 64Mi
+{{- end }}

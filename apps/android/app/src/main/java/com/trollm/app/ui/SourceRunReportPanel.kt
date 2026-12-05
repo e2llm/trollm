@@ -1,6 +1,5 @@
 package com.trollm.app.ui
 
-import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
@@ -37,7 +36,7 @@ fun SourceRunReportPanel(runtime: TrollmRuntime, runId: String, eligible: Boolea
             Text("Report: ${it.getString("reportId")}")
             Text(if (it.has("receipt")) "Delivery acknowledged as device-reported." else "Retained locally; delivery not confirmed.")
         }
-        Button(enabled = eligible && !busy, onClick = {
+        SecondaryAction("Retain native observations", enabled = eligible && !busy, onClick = {
             busy = true; problem = null
             scope.launch {
                 try { saved = withContext(Dispatchers.IO) { MoraySource.reports(context, runtime).retain(runId) } }
@@ -45,8 +44,8 @@ fun SourceRunReportPanel(runtime: TrollmRuntime, runId: String, eligible: Boolea
                 catch (_: Exception) { problem = "Native report could not be retained. Execution is unchanged." }
                 finally { busy = false }
             }
-        }) { Text("Retain native observations") }
-        Button(enabled = saved != null && saved?.has("receipt") == false && !busy, onClick = {
+        })
+        SecondaryAction("Send or retry retained report", enabled = saved != null && saved?.has("receipt") == false && !busy, onClick = {
             busy = true; problem = null
             scope.launch {
                 try { saved = runInterruptible(Dispatchers.IO) { MoraySource.reports(context, runtime).send(runId) } }
@@ -54,7 +53,7 @@ fun SourceRunReportPanel(runtime: TrollmRuntime, runId: String, eligible: Boolea
                 catch (_: Exception) { problem = "Report delivery not confirmed. Retry sends the same retained report without repeating execution." }
                 finally { busy = false }
             }
-        }) { Text("Send or retry retained report") }
+        })
         problem?.let { Text(it) }
     }
 }

@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "trollm independently labelled coder decisions, version 1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "id", "cases"],
+  "properties": {
+    "format": {"const": "trollm.coder-replay-cases.v1"},
+    "id": {"$ref": "#/$defs/id"},
+    "cases": {
+      "type": "array", "minItems": 1, "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "query", "label"],
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "query": {"type": "string", "minLength": 1, "maxLength": 65536, "pattern": "\\S"},
+          "label": {"oneOf": [{"$ref": "#/$defs/prose"}, {"$ref": "#/$defs/route"}, {"$ref": "#/$defs/tool"}]}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$", "not": {"pattern": "[\\r\\n]"}},
+    "prose": {
+      "type": "object", "additionalProperties": false, "required": ["kind", "text"],
+      "properties": {"kind": {"const": "prose"}, "text": {"type": "string", "maxLength": 65536}}
+    },
+    "route": {
+      "type": "object", "additionalProperties": false, "required": ["kind", "route"],
+      "properties": {
+        "kind": {"const": "route"},
+        "route": {"type": "string", "maxLength": 64, "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$", "not": {"pattern": "[\\r\\n]"}}
+      }
+    },
+    "tool": {
+      "type": "object", "additionalProperties": false, "required": ["kind", "server", "tool", "args"],
+      "properties": {
+        "kind": {"const": "tool"},
+        "server": {"const": "local"},
+        "tool": {"const": "calculate"},
+        "args": {"$ref": "local-calculate.v1.input.schema.json"}
+      }
+    }
+  }
+}

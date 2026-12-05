@@ -1,0 +1,62 @@
+{{- if .Values.viewer.enabled }}
+{{- $access := .Values.viewer.access }}
+{{- $exposed := ne $access.mode "tunnel" }}
+{{- $edge := dict "root" . "name" "viewer" "port" 8441 "access" $access }}
+{{- $labels := include "trollm.labels" (dict "root" . "component" "flow-review") }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-viewer
+  labels:
+    {{- $labels | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- $labels | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- $labels | nindent 8 }}
+      {{- if $exposed }}
+      annotations:
+        checksum/trollm-edge: {{ include "trollm.edge.config" $edge | sha256sum }}
+        checksum/trollm-operator: {{ $access.oidc.operatorEmail | sha256sum }}
+      {{- end }}
+    spec:
+      {{- include "trollm.pullSecrets" . | nindent 6 }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/os: linux
+        kubernetes.io/arch: amd64
+      securityContext:
+        {{- include "trollm.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: viewer
+          image: {{ include "trollm.image" .Values.viewer.image }}
+          env:
+            - name: FLOW_REVIEW_BIND
+              value: "127.0.0.1:8080"
+          securityContext:
+            {{- include "trollm.containerSecurityContext" . | nindent 12 }}
+          readinessProbe:
+            {{- include "trollm.readiness" "/app/trollm-flow-review" | nindent 12 }}
+          resources:
+            {{- toYaml .Values.viewer.resources | nindent 12 }}
+          volumeMounts:
+            - name: scratch
+              mountPath: /tmp
+        {{- if $exposed }}
+        {{- include "trollm.edge.container" $edge | nindent 8 }}
+        {{- include "trollm.oidc.container" $edge | nindent 8 }}
+        {{- end }}
+      volumes:
+        {{- if $exposed }}
+        {{- include "trollm.edge.volumes" $edge | nindent 8 }}
+        {{- include "trollm.oidc.volumes" $edge | nindent 8 }}
+        {{- end }}
+        - name: scratch
+          emptyDir:
+            sizeLimit: 64Mi
+{{- end }}

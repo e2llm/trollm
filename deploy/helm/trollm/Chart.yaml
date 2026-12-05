@@ -1,0 +1,5 @@
+apiVersion: v2
+name: trollm
+description: Single-operator desktop runtime, flow review and optional evidence receipts
+type: application
+version: 0.3.0

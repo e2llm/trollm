@@ -102,6 +102,11 @@ pub struct ResultValidation {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ToolPolicy {
+    /// Optional digest of the reviewed remote descriptor (name, schemas and capability hints).
+    #[serde(rename = "descriptorSha256", default)]
+    pub descriptor_sha256: Option<String>,
+    #[serde(rename = "descriptorProtocolVersion", default)]
+    pub descriptor_protocol_version: Option<String>,
     #[serde(default = "default_class")]
     pub class: ToolClass,
     #[serde(default)]
@@ -209,6 +214,25 @@ impl PolicySet {
 
     pub(crate) fn validate(&self) -> Result<()> {
         for (key, policy) in &self.policies {
+            anyhow::ensure!(
+                policy.descriptor_sha256.is_some() == policy.descriptor_protocol_version.is_some()
+                    && policy
+                        .descriptor_protocol_version
+                        .as_deref()
+                        .is_none_or(|v| matches!(v, "2025-03-26" | "2025-06-18")),
+                "a reviewed remote tool requires its digest and supported MCP protocol version"
+            );
+            if let Some(pin) = &policy.descriptor_sha256 {
+                anyhow::ensure!(
+                    split_policy_key(key)
+                        .is_some_and(|(server, _)| server != "local" && server != "flow")
+                        && pin.len() == 64
+                        && pin
+                            .bytes()
+                            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)),
+                    "descriptorSha256 requires a remote tool and a lowercase SHA-256 digest"
+                );
+            }
             if split_policy_key(key).is_some_and(|(server, _)| server == "flow") {
                 bail!("policy '{key}': flow is reserved for runtime control tools");
             }

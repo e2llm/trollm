@@ -18,6 +18,15 @@
         android:theme="@style/Theme.Trollm"
         tools:targetApi="35">
 
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.diagnostics"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/diagnostic_share_paths" />
+        </provider>
+
         <activity android:name=".OAuthCallbackActivity" android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden" />
         <activity
@@ -28,7 +37,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="com.trollm.app" android:host="oauth" android:path="/callback" />
+                <data android:scheme="${applicationId}" android:host="oauth" android:path="/callback" />
             </intent-filter>
         </activity>
 

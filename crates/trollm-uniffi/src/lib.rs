@@ -22,7 +22,13 @@ mod collection_installation;
 pub mod collection_members;
 pub mod collection_provider;
 pub mod configuration;
+mod diagnostic;
+mod diagnostic_segments;
+pub use diagnostic_segments::DiagnosticArchiveBudget;
+mod frozen_replay;
+mod hardware_profile;
 mod history;
+mod model_check;
 mod observation;
 pub mod run;
 mod selected_start;
@@ -37,12 +43,11 @@ use run::{RunPhase, RunRegistry};
 use trollm_core::ExecutionPlan;
 
 pub use authentication::ConnectionAuth;
+pub use diagnostic::DiagnosticDevice;
+pub use hardware_profile::{DiagnosticAbi, DiagnosticHardwareInventory, DiagnosticHardwareSample};
 pub use history::RunSummaryInfo;
 
-/// Canonical credential identity for an MCP endpoint, shared by host adapters.
-pub fn canonical_mcp_endpoint(value: &str) -> anyhow::Result<String> {
-    authentication::endpoint(value)
-}
+pub use trollm_mcp::canonical_mcp_endpoint;
 
 uniffi::setup_scaffolding!();
 
@@ -306,12 +311,14 @@ pub struct RunObservation {
 pub struct TrollmRuntime {
     /// `<app filesDir>/trollm` (§8 root).
     base: PathBuf,
+    android_storage: Option<diagnostic::AndroidStorage>,
     token_provider: Mutex<Option<SharedTokenProvider>>,
     runs: RunRegistry,
-    /// Serializes explicit resume reconstruction and registry insertion only;
-    /// workers execute independently after their handles have been registered.
+    /// Serializes start/resume admission and registration. Workers run
+    /// independently once registered.
     resume_lock: Mutex<()>,
     observations: Mutex<observation::ColdCache>,
+    frozen_replay: Mutex<Option<Arc<frozen_replay::ReplaySession>>>,
 }
 
 #[uniffi::export]
@@ -323,7 +330,35 @@ impl TrollmRuntime {
         files_dir: String,
         token_provider: Option<Box<dyn TokenProvider>>,
     ) -> Result<Arc<Self>, TrollmError> {
-        let base = Path::new(&files_dir).join("trollm");
+        Self::open(Path::new(&files_dir), None, token_provider)
+    }
+
+    /// Bind evidence and model access to this APK's private Android storage.
+    #[uniffi::constructor]
+    pub fn android(
+        files_dir: String,
+        external_models_dir: Option<String>,
+        token_provider: Option<Box<dyn TokenProvider>>,
+    ) -> Result<Arc<Self>, TrollmError> {
+        let files_dir = Path::new(&files_dir)
+            .canonicalize()
+            .map_err(|error| TrollmError::run(error.into()))?;
+        let android_storage = diagnostic::AndroidStorage::new(
+            &files_dir,
+            external_models_dir.as_deref().map(Path::new),
+        )
+        .map_err(TrollmError::run)?;
+        Self::open(&files_dir, Some(android_storage), token_provider)
+    }
+}
+
+impl TrollmRuntime {
+    fn open(
+        files_dir: &Path,
+        android_storage: Option<diagnostic::AndroidStorage>,
+        token_provider: Option<Box<dyn TokenProvider>>,
+    ) -> Result<Arc<Self>, TrollmError> {
+        let base = files_dir.join("trollm");
         for sub in ["flows", "tasks", "bundles", "models", "runs", "cache/mcp"] {
             std::fs::create_dir_all(base.join(sub)).map_err(|e| {
                 TrollmError::Io(format!("creating {}: {e}", base.join(sub).display()))
@@ -331,13 +366,18 @@ impl TrollmRuntime {
         }
         Ok(Arc::new(Self {
             base,
+            android_storage,
             token_provider: Mutex::new(token_provider.map(Arc::new)),
             runs: RunRegistry::default(),
             resume_lock: Mutex::new(()),
             observations: Mutex::new(observation::ColdCache::default()),
+            frozen_replay: Mutex::new(None),
         }))
     }
+}
 
+#[uniffi::export]
+impl TrollmRuntime {
     /// §9: list installed flows (from the canonical §8 pins).
     pub fn list_flows(&self) -> Result<Vec<FlowInfo>, TrollmError> {
         let mut out = Vec::new();
@@ -440,6 +480,8 @@ impl TrollmRuntime {
     ) -> Result<String, TrollmError> {
         let association = serde_json::from_str(&association_json)
             .map_err(|e| TrollmError::Bundle(format!("invalid source association: {e}")))?;
+        let _start = self.resume_lock.lock().unwrap();
+        self.check_model_check_overlap(false)?;
         let spawned = run::spawn_source_run(
             self.base.clone(),
             flow_sha256,
@@ -467,6 +509,8 @@ impl TrollmRuntime {
             .map_err(|e| TrollmError::Bundle(format!("invalid source association: {e}")))?;
         let configuration = serde_json::from_str(&configuration_json)
             .map_err(|e| TrollmError::Run(format!("invalid run configuration: {e}")))?;
+        let _start = self.resume_lock.lock().unwrap();
+        self.check_model_check_overlap(false)?;
         let spawned = run::spawn_source_run(
             self.base.clone(),
             flow_sha256,
@@ -497,6 +541,7 @@ impl TrollmRuntime {
         invocation_key: String,
     ) -> Result<String, TrollmError> {
         let _start = self.resume_lock.lock().unwrap();
+        self.check_model_check_overlap(false)?;
         let installation = collection_installation::load(
             &self.base,
             &private_installation_key,
@@ -654,7 +699,9 @@ impl TrollmRuntime {
     /// UI admission hint: keep one native inference run active by default.
     /// Core callers may still explicitly use concurrent runs.
     pub fn has_active_run(&self) -> bool {
-        self.runs.has_active()
+        // Report confirmed workers here. Native Start and Resume surface
+        // lease I/O errors through their fallible admission checks.
+        self.runs.has_active() || self.has_active_frozen_replay().unwrap_or(false)
     }
 
     /// Lightweight history metadata, without event-log or result-artifact reads.
@@ -677,6 +724,8 @@ impl TrollmRuntime {
         flow_sha256: String,
         user_input: String,
     ) -> Result<String, TrollmError> {
+        let _start = self.resume_lock.lock().unwrap();
+        self.check_model_check_overlap(false)?;
         let spawned = run::spawn_run(
             self.base.clone(),
             flow_sha256,
@@ -986,6 +1035,30 @@ impl TrollmRuntime {
         self.resume_using(run_id, Some(Arc::new(provider)))
     }
 
+    fn check_frozen_replay_overlap(&self) -> Result<(), TrollmError> {
+        if self
+            .has_active_frozen_replay()
+            .map_err(|error| TrollmError::run(error.into()))?
+        {
+            return Err(TrollmError::Run(
+                "Finish the frozen replay before starting or resuming a flow.".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    // Called only while holding the start/resume lock. Ordinary callers retain
+    // their existing concurrent entry points when a model check owns no worker.
+    fn check_model_check_overlap(&self, starting_check: bool) -> Result<(), TrollmError> {
+        self.check_frozen_replay_overlap()?;
+        if self.runs.has_overlapping_model_check_worker(starting_check) {
+            return Err(TrollmError::Run(
+                "Finish the active worker before starting or resuming during a model check.".into(),
+            ));
+        }
+        Ok(())
+    }
+
     fn start_configured(
         &self,
         flow_sha256: String,
@@ -993,6 +1066,8 @@ impl TrollmRuntime {
         configuration: configuration::RunConfiguration,
         provider: Option<SharedTokenProvider>,
     ) -> Result<String, TrollmError> {
+        let _start = self.resume_lock.lock().unwrap();
+        self.check_model_check_overlap(false)?;
         let spawned = run::spawn_run(
             self.base.clone(),
             flow_sha256,
@@ -1041,6 +1116,7 @@ impl TrollmRuntime {
         reconstruct: impl FnOnce() -> Result<Arc<run::RunHandle>, TrollmError>,
     ) -> Result<(), TrollmError> {
         let _resume = self.resume_lock.lock().unwrap();
+        self.check_frozen_replay_overlap()?;
         if let Some(handle) = self.runs.get(&run_id) {
             if handle.control.worker_active() {
                 handle.resume();
@@ -1058,6 +1134,8 @@ impl TrollmRuntime {
         if run::terminal_snapshot(&self.base, &run_id).map_err(TrollmError::run)? {
             return Ok(());
         }
+        let model_check = self.is_hardware_model_check_run(run_id.clone())?;
+        self.check_model_check_overlap(model_check)?;
         let handle = reconstruct()?;
         self.observations.lock().unwrap().remove(&run_id);
         self.runs.insert(run_id, handle);

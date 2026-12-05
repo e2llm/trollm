@@ -24,6 +24,21 @@ class ModelFilesTest {
         catch (_: IllegalStateException) { }
     }
 
+    @Test fun selectedDocumentRequiresMatchingGgufAndPreservesPriorFile() = withDirectory { directory ->
+        val good = "GGUFsynthetic-bytes".toByteArray()
+        val digest = sha(good)
+        val final = ModelFiles.importVerified(directory, good.inputStream(), good.size.toLong(), digest)
+        org.junit.Assert.assertArrayEquals(good, final.readBytes())
+        for (bad in listOf("invalid".toByteArray(), good + 1.toByte(), "GGUFchanged-content".toByteArray())) {
+            rejects { ModelFiles.importVerified(directory, bad.inputStream(), good.size.toLong(), digest) }
+            org.junit.Assert.assertArrayEquals(good, final.readBytes())
+        }
+        final.writeText("damaged")
+        ModelFiles.importVerified(directory, good.inputStream(), good.size.toLong(), digest)
+        org.junit.Assert.assertArrayEquals(good, final.readBytes())
+        assertFalse(File(directory, ".trollm-local-model.partial").exists())
+    }
+
     @Test fun orphanCleanupRecognizesOnlyUntrackedOwnedHashPartials() = withDirectory { directory ->
         val partial = File(directory, "${"a".repeat(64)}.download")
         assertTrue(ModelFiles.isUntrackedPartial(7, setOf(8), partial.toURI().toString(), directory))

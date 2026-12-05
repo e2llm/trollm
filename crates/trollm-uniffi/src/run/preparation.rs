@@ -209,8 +209,10 @@ mod enabled {
         deadline: Option<Instant>,
         diagnostics: &mut GenerationDiagnostics,
     ) -> Result<Box<dyn ModelSlot>> {
+        use trollm_models::android_trace::{Operation, Phase};
         let check = || checkpoint(&lazy.ctl, stop, deadline);
         check()?;
+        let mut trace = Operation::new(lazy.trace_consent);
         lazy.ctl.preparation_activity.lock().unwrap().insert(
             lazy.slot.clone(),
             RunActivityApi::VerifyingModel {
@@ -218,6 +220,8 @@ mod enabled {
             },
         );
         let started = Instant::now();
+        trace.begin(Phase::Verify);
+        diagnostics.trace_preparation_id = trace.id().map(str::to_owned);
         let verification = (|| {
             let (path, expected) = match &lazy.weights {
                 Some(weights) => weights.clone(),
@@ -235,6 +239,7 @@ mod enabled {
             };
             verify_weights_with_checkpoint(&path, &expected, &lazy.slot, &check)
         })();
+        trace.end();
         diagnostics.weight_verify_ms = Some(started.elapsed().as_millis() as u64);
         let weights = verification?;
         weights.check_path_after(&lazy.slot, || {
@@ -248,7 +253,10 @@ mod enabled {
             Ok(())
         })?;
         let started = Instant::now();
+        trace.begin(Phase::Load);
+        diagnostics.trace_preparation_id = trace.id().map(str::to_owned);
         let loaded = (lazy.loader)(&weights.path);
+        trace.end();
         diagnostics.load_ms = Some(started.elapsed().as_millis() as u64);
         // Loading cannot be interrupted, but its result must not escape expired
         // or cancelled preparation. Drop joins this call before run inactivity.
@@ -263,7 +271,15 @@ mod enabled {
     }
 
     impl ModelSlot for PreparedModel {
-        fn generate(&mut self, mut req: GenerateRequest) -> Result<GenerateResponse> {
+        fn generate(&mut self, req: GenerateRequest) -> Result<GenerateResponse> {
+            self.generate_with_timing(req, None)
+        }
+
+        fn generate_with_timing(
+            &mut self,
+            mut req: GenerateRequest,
+            timing: Option<&mut trollm_models::ModelCallTiming>,
+        ) -> Result<GenerateResponse> {
             let budget = GenerationBudget::new(req.max_duration);
             let waiting = Instant::now();
             let was_waiting = self.loaded.is_none() && self.failure.is_none();
@@ -324,7 +340,10 @@ mod enabled {
                     diagnostics.preparation_wait_ms = Some(waiting.elapsed().as_millis() as u64);
                 }
                 req.max_duration = budget.remaining();
-                self.loaded.as_mut().unwrap().generate(req)
+                self.loaded
+                    .as_mut()
+                    .unwrap()
+                    .generate_with_timing(req, timing)
             })();
             if was_waiting {
                 diagnostics.preparation_async = Some(true);

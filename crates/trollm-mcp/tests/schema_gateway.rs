@@ -456,3 +456,246 @@ fn oversized_catalog_is_rejected_even_when_only_description_is_large() {
         .is_err());
     assert_eq!(server.count("call:close_issue"), 0);
 }
+
+#[test]
+fn reviewed_descriptor_pins_schemas_and_hints_before_an_upstream_call() {
+    let fixture = |output: Value, read_only: bool| {
+        MockMcpServer::start_with_tools_response(json!({"result":{"tools":[
+            {"name":"get_issue","inputSchema":integer_id_schema(),"outputSchema": output,
+             "annotations":{"readOnlyHint":read_only},"description":"A local fixture description"}
+        ]}}))
+    };
+    let original = fixture(json!({"type":"object"}), true);
+    let inspected = ServerConfig::for_local_test("tracker", &original.url)
+        .with_protocol_version("2025-03-26")
+        .unwrap()
+        .inspect_tool_contract("get_issue")
+        .unwrap();
+    let pin = inspected["descriptorSha256"].as_str().unwrap();
+    let bytes = inspected["descriptorJson"].as_str().unwrap();
+    use sha2::{Digest, Sha256};
+    assert_eq!(format!("{:x}", Sha256::digest(bytes)), pin);
+    assert_eq!(inspected["visibleTools"], 1);
+    let descriptor: Value = serde_json::from_str(bytes).unwrap();
+    assert_eq!(inspected["format"], "trollm.mcp-discovery.v1");
+    assert_eq!(inspected.as_object().unwrap().len(), 7);
+    assert!(inspected.get("catalog").is_none());
+    assert_eq!(descriptor["annotations"]["readOnlyHint"], true);
+    assert!(descriptor.get("description").is_none());
+    assert_eq!(original.count("call:get_issue"), 0);
+    let policies = format!("tracker.get_issue:\n  class: read\n  descriptorSha256: {pin}\n  descriptorProtocolVersion: 2025-03-26\n");
+    assert_eq!(
+        inspected["endpointSha256"],
+        format!("{:x}", Sha256::digest(original.url.as_bytes()))
+    );
+    let wrong_version = policies.replace("2025-03-26", "2025-06-18");
+    let wrong_root = TempDir::new("contract-protocol");
+    let mut wrong = gateway(&original, &wrong_root, &wrong_version, None);
+    assert!(wrong
+        .call(&call("tracker", "get_issue", json!({"id":1})))
+        .is_err());
+    assert_eq!(original.count("call:get_issue"), 0);
+    let dirs = TempDir::new("contract-accepted");
+    let mut gw = gateway(&original, &dirs, &policies, None);
+    gw.call(&call("tracker", "get_issue", json!({"id":1})))
+        .unwrap();
+    assert_eq!(original.count("call:get_issue"), 1);
+    for other in [
+        fixture(json!({"type":"object","required":["status"]}), true),
+        fixture(json!({"type":"object"}), false),
+        schema_server("get_issue", json!({"type":"object","required":["another"]})),
+    ] {
+        let d = TempDir::new("contract-drift");
+        let mut gateway = gateway(&other, &d, &policies, None);
+        assert!(gateway
+            .call(&call("tracker", "get_issue", json!({"id":1})))
+            .is_err());
+        assert_eq!(other.count("call:get_issue"), 0);
+    }
+}
+
+#[test]
+fn opt_in_discovery_summarizes_all_pages_in_one_session_without_sibling_schemas() {
+    let server = MockMcpServer::start_with_tools_responses(vec![
+        json!({"result":{"tools":[
+            {"name":"search","inputSchema":integer_id_schema(),"annotations":{"readOnlyHint":true}},
+            {"name":"z_last","inputSchema":{"type":"object"}}
+        ],"nextCursor":"more"}}),
+        json!({"result":{"tools":[
+            {"name":"a_first","inputSchema":{"type":"object","properties":{"hidden":{"default":"private-default"}}},
+             "outputSchema":{"$schema":"urn:unsupported-sibling-schema"},
+             "description":"fixture description omitted from scope review",
+             "annotations":{"title":"omitted hint","destructiveHint":true}}
+        ]}}),
+    ]);
+    let discovered = ServerConfig::for_local_test("tracker", &server.url)
+        .with_protocol_version("2025-03-26")
+        .unwrap()
+        .inspect_tool_contract_with_catalog("search")
+        .unwrap();
+    assert_eq!(discovered["format"], "trollm.mcp-discovery.v2");
+    assert_eq!(discovered["visibleTools"], 3);
+    assert_eq!(discovered.as_object().unwrap().len(), 8);
+    let catalog = discovered["catalog"].as_array().unwrap();
+    assert_eq!(
+        catalog
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["a_first", "search", "z_last"]
+    );
+    assert!(catalog
+        .iter()
+        .all(|tool| tool.as_object().unwrap().len() == 3));
+    assert_eq!(catalog[0]["annotations"], json!({"destructiveHint":true}));
+    assert_eq!(catalog[2]["annotations"], json!({}));
+    let selected: Value =
+        serde_json::from_str(discovered["descriptorJson"].as_str().unwrap()).unwrap();
+    assert_eq!(catalog[1]["annotations"], selected["annotations"]);
+    assert_eq!(
+        catalog[1]["descriptorSha256"],
+        discovered["descriptorSha256"]
+    );
+    let output = discovered.to_string();
+    for hidden in [
+        "private-default",
+        "unsupported-sibling-schema",
+        "fixture description",
+        "omitted hint",
+    ] {
+        assert!(!output.contains(hidden));
+    }
+    assert_eq!(server.count("initialize"), 1);
+    assert_eq!(
+        *server.list_params.lock().unwrap(),
+        [json!({}), json!({"cursor":"more"})]
+    );
+    assert_eq!(server.count("call:search"), 0);
+}
+
+#[test]
+fn opt_in_discovery_detects_same_count_sibling_schema_and_hint_drift() {
+    let discover = |sibling_schema: Value, annotations: Value| {
+        let server = MockMcpServer::start_with_tools_response(json!({"result":{"tools":[
+            {"name":"search","inputSchema":integer_id_schema(),"annotations":{"readOnlyHint":true}},
+            {"name":"sibling","inputSchema":sibling_schema,"annotations":annotations}
+        ]}}));
+        ServerConfig::for_local_test("tracker", &server.url)
+            .with_protocol_version("2025-03-26")
+            .unwrap()
+            .inspect_tool_contract_with_catalog("search")
+    };
+    let original_hints = json!({"readOnlyHint":true,"destructiveHint":false});
+    let original = discover(integer_id_schema(), original_hints.clone()).unwrap();
+    let changed_schema = discover(json!({"type":"object"}), original_hints).unwrap();
+    let changed_hints = discover(
+        integer_id_schema(),
+        json!({"readOnlyHint":true,"destructiveHint":true}),
+    )
+    .unwrap();
+    for changed in [changed_schema, changed_hints] {
+        assert_eq!(changed["visibleTools"], original["visibleTools"]);
+        assert_eq!(changed["descriptorSha256"], original["descriptorSha256"]);
+        assert_ne!(
+            changed["catalog"][1]["descriptorSha256"],
+            original["catalog"][1]["descriptorSha256"]
+        );
+    }
+    assert!(discover(integer_id_schema(), json!({"readOnlyHint":"yes"})).is_err());
+}
+
+#[test]
+fn complete_catalog_requires_a_portable_selected_descriptor_and_alias() {
+    for (input, output) in [
+        (json!(true), json!({"type":"object"})),
+        (json!({"type":"object"}), json!(false)),
+    ] {
+        let server = MockMcpServer::start_with_tools_response(json!({"result":{"tools":[
+            {"name":"lookup", "inputSchema":input, "outputSchema":output}
+        ]}}));
+        let config = || {
+            ServerConfig::for_local_test("docs", &server.url)
+                .with_protocol_version("2025-03-26")
+                .unwrap()
+        };
+        assert!(config().inspect_tool_contract("lookup").is_ok());
+        let failure = config()
+            .inspect_tool_contract_with_catalog("lookup")
+            .unwrap_err();
+        assert!(failure.to_string().contains("object schemas"));
+        assert_eq!(server.count("call:lookup"), 0);
+    }
+    let server = schema_server("lookup", integer_id_schema());
+    for (alias, selected) in [("flow", "lookup"), ("_docs", "lookup"), ("docs", "a/b")] {
+        let config = ServerConfig::for_local_test(alias, &server.url)
+            .with_protocol_version("2025-03-26")
+            .unwrap();
+        assert!(config.inspect_tool_contract_with_catalog(selected).is_err());
+    }
+    for endpoint in [
+        server.url.replacen("http://", "HTTP://", 1),
+        format!("{}/{}", server.url, "x".repeat(2048)),
+        format!("{}?version=1", server.url),
+        "https://@127.0.0.1/mcp".to_string(),
+        "https:///mcp".to_string(),
+    ] {
+        let config = ServerConfig::for_local_test("docs", endpoint)
+            .with_protocol_version("2025-03-26")
+            .unwrap();
+        let error = config
+            .inspect_tool_contract_with_catalog("lookup")
+            .unwrap_err();
+        assert!(error.to_string().contains("address accepted for exchange"));
+    }
+    assert!(server.counts.lock().unwrap().is_empty());
+}
+
+#[test]
+fn invalid_or_local_descriptor_pin_is_refused() {
+    for (key, pin) in [
+        ("tracker.get_issue", "wrong".to_owned()),
+        ("local.calculate", "f".repeat(64)),
+    ] {
+        assert!(PolicySet::from_yaml_str(&format!(
+            "{key}: {{ class: read, descriptorSha256: '{pin}' }}"
+        ))
+        .is_err());
+    }
+}
+
+#[cfg(feature = "hosted-reads")]
+#[test]
+fn hosted_pinned_remote_read_requires_an_affirmative_catalog_hint_and_valid_arguments() {
+    for annotations in [
+        json!({"readOnlyHint": true, "destructiveHint": false}),
+        json!({"readOnlyHint": false}),
+        json!({"readOnlyHint": true, "destructiveHint": true}),
+        json!({}),
+    ] {
+        let allowed = annotations["readOnlyHint"] == true && annotations["destructiveHint"] != true;
+        let server = MockMcpServer::start_with_tools_response(json!({"result":{"tools":[
+            {"name":"get_issue","inputSchema":integer_id_schema(),"annotations":annotations}
+        ]}}));
+        let pin = ServerConfig::for_local_test("tracker", &server.url)
+            .with_protocol_version("2025-03-26")
+            .unwrap()
+            .inspect_tool_contract("get_issue")
+            .unwrap();
+        let digest = pin["descriptorSha256"].as_str().unwrap();
+        let policies = format!("tracker.get_issue:\n  class: read\n  descriptorSha256: {digest}\n  descriptorProtocolVersion: 2025-03-26\n");
+        let dirs = TempDir::new("hosted-remote-read");
+        let mut gw = gateway(&server, &dirs, &policies, None)
+            .with_hosted_read_grants(["tracker.get_issue".to_owned()])
+            .unwrap();
+        assert!(gw
+            .call(&call("tracker", "get_issue", json!({"id":"invalid"})))
+            .is_err());
+        assert_eq!(server.count("call:get_issue"), 0);
+        assert_eq!(
+            gw.call(&call("tracker", "get_issue", json!({"id":1})))
+                .is_ok(),
+            allowed
+        );
+        assert_eq!(server.count("call:get_issue"), usize::from(allowed));
+    }
+}

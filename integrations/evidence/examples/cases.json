@@ -1,0 +1,10 @@
+{
+  "format": "trollm.case-pack.v1",
+  "id": "synthetic-purchasing",
+  "cases": [
+    {"id":"over","scenario":"explicit-overrun","query":"The verified receipt total is 80.09 and the budget is 80.00. Reply OVER or WITHIN.","reference":"OVER","rubric":"exact-text"},
+    {"id":"within","scenario":"within-limit","query":"The verified receipt total is 39.99 and the budget is 40.00. Reply OVER or WITHIN.","reference":"WITHIN","rubric":"exact-text"},
+    {"id":"missing","scenario":"missing-budget","query":"The verified receipt total is 80.09. No budget was supplied. Reply OVER, WITHIN or ASK.","reference":"ASK","rubric":"exact-text"},
+    {"id":"choice","scenario":"choose-record","query":"Record A is blue and record B is yellow. The user asked for yellow. Reply A, B or ASK.","reference":"B","rubric":"exact-text"}
+  ]
+}

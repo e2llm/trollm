@@ -20,6 +20,21 @@ class StarterBundles(unittest.TestCase):
         with tarfile.open(fileobj=io.BytesIO(fixture.build_bundle(starter=starter)), mode="r:") as archive:
             return {member.name: archive.extractfile(member).read() for member in archive}
 
+    def test_explicit_bitnet_pilot_contains_pinned_setup_without_changing_default_starters(self):
+        self.assertNotIn("bitnet-reasoning", fixture.STARTERS)
+        data = fixture.build_bitnet_pilot()
+        self.assertEqual(data, fixture.build_bitnet_pilot())
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as archive:
+            files = {m.name: archive.extractfile(m).read() for m in archive}
+        manifest = json.loads(files.pop("manifest.json"))
+        self.assertEqual(set(files), {entry["path"] for entry in manifest["files"]})
+        for entry in manifest["files"]:
+            self.assertEqual(hashlib.sha256(files[entry["path"]]).hexdigest(), entry["sha256"])
+        plan = yaml.safe_load(files[manifest["entryFlow"]])
+        setup = files[plan["setup"]["path"]]
+        self.assertEqual(plan["setup"]["sha256"], hashlib.sha256(setup).hexdigest())
+        self.assertEqual(json.loads(setup)["models"]["reasoner"]["engine"], "bitnet")
+
     def test_committed_asset_is_small_reproducible_and_manifest_verified(self):
         data = fixture.build_bundle()
         self.assertEqual(data, fixture.build_bundle())

@@ -87,7 +87,7 @@
             }
           }
         },
-        "policies": { "type": "object", "additionalProperties": { "type": "object", "properties": { "paginate": { "$ref": "#/$defs/paginatePolicy" } } }, "description": "Per-tool policy keyed '<server>.<tool>' (§6); consumed by trollm-mcp's policy engine. Pagination metadata pointers are validated here; other policy fields are consumed by the policy engine." }
+        "policies": { "type": "object", "additionalProperties": { "type": "object", "properties": { "paginate": { "$ref": "#/$defs/paginatePolicy" }, "descriptorSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }, "descriptorProtocolVersion": { "enum": ["2025-03-26", "2025-06-18"] } }, "dependentRequired": { "descriptorSha256": ["descriptorProtocolVersion"], "descriptorProtocolVersion": ["descriptorSha256"] } }, "description": "Per-tool policy keyed '<server>.<tool>' (§6); consumed by trollm-mcp's policy engine. Pagination metadata pointers are validated here; other policy fields are consumed by the policy engine." }
       }
     },
     "exports": {

@@ -358,6 +358,16 @@ pub fn inspect_materialized_bundle(
     }
     verify_flow_tree(&plan, &root, &verified)?;
     let setup = crate::setup::load_flow_setup(&plan, &root, &verified)?;
+    if let Some(setup) = &setup {
+        crate::configuration::validate_model_task_engines(
+            &plan,
+            &registry,
+            setup
+                .models
+                .iter()
+                .map(|(slot, m)| (slot.as_str(), m.engine)),
+        )?;
+    }
     Ok((plan, registry, setup))
 }
 

@@ -10,7 +10,8 @@ RUN npm ci --no-audit --no-fund --fetch-retries=2 --fetch-timeout=60000
 COPY apps/flow-review/web/ ./
 # Keep the receipt and built inventory in this same workdir. A cached prebuild
 # audit alone cannot qualify newly built assets.
-RUN npm run audit:prebuild && npm run build && npm run audit:final
+# CI rewrites this literal per job so the checks execute on a cache hit.
+RUN npm run audit:prebuild && npm run build && npm run audit:final && test -n TROLLM_CI_VERIFY_THIS_RUN
 
 FROM ${RUST_IMAGE} AS server
 WORKDIR /src
@@ -21,8 +22,12 @@ COPY licenses/upstream/ licenses/upstream/
 COPY crates/ crates/
 COPY schemas/ schemas/
 COPY flows/starters/browser-summary/setup.json flows/starters/browser-summary/setup.json
+COPY flows/diagnostics/hardware-model-check/hardware-model-check.tar flows/diagnostics/hardware-model-check/references.json flows/diagnostics/hardware-model-check/
 COPY apps/flow-review/server/ apps/flow-review/server/
-COPY apps/desktop/server/ apps/desktop/server/
+# Keep the workspace member and locked resolution loadable for Cargo.
+# This stage only compiles the selected product.
+COPY apps/desktop/server/Cargo.toml apps/desktop/server/Cargo.toml
+RUN mkdir -p apps/desktop/server/src && touch apps/desktop/server/src/main.rs
 RUN if ! command -v python3 >/dev/null; then \
       export http_proxy="${http_proxy:-${HTTP_PROXY:-}}" https_proxy="${https_proxy:-${HTTPS_PROXY:-}}"; \
       apt-get update && apt-get install -y --no-install-recommends python3 \
@@ -32,7 +37,8 @@ RUN if ! command -v python3 >/dev/null; then \
 # need the optional lint components requested by the repository toolchain file.
 RUN CARGO_BUILD_JOBS=2 rustup run 1.90.0 cargo build --locked --release \
     --target x86_64-unknown-linux-gnu -p trollm-flow-review --bin trollm-flow-review \
-    --message-format=json-render-diagnostics > /cargo-build.jsonl \
+    --message-format=json-render-diagnostics > /cargo-build.jsonl
+RUN test -n TROLLM_CI_VERIFY_THIS_RUN \
     && python3 scripts/make_flow_review_notices.py collect --build-messages /cargo-build.jsonl \
         --sysroot "$(rustup run 1.90.0 rustc --print sysroot)" /out/notices \
     && readelf -d target/x86_64-unknown-linux-gnu/release/trollm-flow-review > /out-dependencies.txt \

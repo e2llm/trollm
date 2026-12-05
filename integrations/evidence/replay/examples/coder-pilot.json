@@ -1,0 +1,129 @@
+{
+  "candidates": {
+    "qwen-v342": {
+      "architecture": "qwen35",
+      "attempted": 2,
+      "engine": "llamaCpp",
+      "exact": 2,
+      "model": "Qwen3.5-0.8B Q4_K_M",
+      "modelSha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+      "outcomes": {
+        "prose": 1,
+        "tool": 1
+      },
+      "revision": "v342 coder GGUF",
+      "runtimeRevision": "llama.cpp-26394b4-host-pilot",
+      "selected": 2,
+      "settings": {
+        "contextTokens": 2048,
+        "probeSha256": "a80c722612df421f907c4443cba0bcdbb515551a5dac956fd494aa8287ee6b36",
+        "seed": 42,
+        "temperature": 0.0,
+        "topP": 1.0,
+        "watchdogSeconds": 95
+      },
+      "settingsSha256": "a6c6e1625ed51be3452396fcaa3a9bdedf62797cc6b1edcdbbcfe0615def308b"
+    },
+    "smollm2-trained": {
+      "architecture": "llama",
+      "attempted": 2,
+      "engine": "llamaCpp",
+      "exact": 1,
+      "model": "SmolLM2-135M-Instruct F16",
+      "modelSha256": "5b31ecaadc5d2b7d38ff1d3a4ab6e1f1d7d50048ce165210119360f00e9576e1",
+      "outcomes": {
+        "invalid-reply": 1,
+        "prose": 1
+      },
+      "revision": "reviewed synthetic LoRA merge into 12fd25f77366fa6b3b4b768ec3050bf629380bac",
+      "runtimeRevision": "llama.cpp-26394b4-host-pilot",
+      "selected": 2,
+      "settings": {
+        "contextTokens": 2048,
+        "probeSha256": "a80c722612df421f907c4443cba0bcdbb515551a5dac956fd494aa8287ee6b36",
+        "seed": 42,
+        "temperature": 0.0,
+        "topP": 1.0,
+        "watchdogSeconds": 95
+      },
+      "settingsSha256": "a6c6e1625ed51be3452396fcaa3a9bdedf62797cc6b1edcdbbcfe0615def308b"
+    }
+  },
+  "casePackSha256": "6ceff667953e2905f6279ea7f3b9072129de4685dff731cb38cc390d3a0ba7d7",
+  "classifierSha256": "34bd8da4a4c67395f9f667b2b865ddd18127834e3c4c25b51a5e06b820d1e176",
+  "driverSha256": "b51b4ac460597d833326a0d82230f239842c1eb254f9ab2b2a7242c7c129c4ed",
+  "format": "trollm.coder-replay-acceptance.v1",
+  "frozenRequestsSha256": "cda200cabb698b3f9a912e83c678448034d4f4f5e8b55147542fdef0e12209df",
+  "probeRuntime": "ordinary llama.cpp host probe from the pinned 26394b4e6749a41c3633db040e0987500a5f7013 build",
+  "source": {
+    "captureSha256": "cfdde3ebef1e03b9845e8f327300dc006a2d15f12b353b06e1ddc4f05f2c7ec4",
+    "flowSha256": "e13d90533edda703b7223671a99a61f5a5e0e42c8d5e8774f4dd29e7eda2c87b",
+    "journalSha256": "09123eaaa57eed10f9acef0be4e26ac6d30dcdec6a94a6e1bbe74d960244328f",
+    "registrySha256": "6ee2588568914216ea7c1fe15072102cc01e36f7956ffe72c39fe8a5c4a30efe"
+  },
+  "sourceKind": "authored synthetic graph executed by a scripted UniFFI source runtime",
+  "sourceOutcomesAreLabels": false,
+  "toolDispatchesDuringReplay": 0,
+  "trials": [
+    {
+      "candidate": "qwen-v342",
+      "caseId": "answer",
+      "exact": true,
+      "finish": "stop",
+      "maxDuration": {
+        "nanos": 0,
+        "secs": 60
+      },
+      "maxTokens": 20,
+      "outcome": "prose",
+      "reason": null,
+      "requestSha256": "6c0bf28681283ec086c7ce03e83ec0f8c963d417762ec71e650bd98ea75d8f90",
+      "wallMs": 6712
+    },
+    {
+      "candidate": "smollm2-trained",
+      "caseId": "answer",
+      "exact": true,
+      "finish": "stop",
+      "maxDuration": {
+        "nanos": 0,
+        "secs": 60
+      },
+      "maxTokens": 20,
+      "outcome": "prose",
+      "reason": null,
+      "requestSha256": "6c0bf28681283ec086c7ce03e83ec0f8c963d417762ec71e650bd98ea75d8f90",
+      "wallMs": 2931
+    },
+    {
+      "candidate": "smollm2-trained",
+      "caseId": "calculation",
+      "exact": false,
+      "finish": "stop",
+      "maxDuration": {
+        "nanos": 0,
+        "secs": 70
+      },
+      "maxTokens": 96,
+      "outcome": "invalid-reply",
+      "reason": "argument-schema",
+      "requestSha256": "b9b1bb7dc9f1d33684db7e587c3db7a4525b0fa504ce3f54964ba178aeb1252f",
+      "wallMs": 16732
+    },
+    {
+      "candidate": "qwen-v342",
+      "caseId": "calculation",
+      "exact": true,
+      "finish": "stop",
+      "maxDuration": {
+        "nanos": 0,
+        "secs": 70
+      },
+      "maxTokens": 96,
+      "outcome": "tool",
+      "reason": null,
+      "requestSha256": "b9b1bb7dc9f1d33684db7e587c3db7a4525b0fa504ce3f54964ba178aeb1252f",
+      "wallMs": 31448
+    }
+  ]
+}

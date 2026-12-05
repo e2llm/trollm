@@ -22,12 +22,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -60,7 +57,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.trollm.app.ModelCheckSelection
+import com.trollm.app.BuildConfig
 import com.trollm.app.BundledStarter
+import com.trollm.app.DeviceDiagnostics
 import com.trollm.app.FlowSetup
 import com.trollm.app.RunCommand
 import com.trollm.app.RunService
@@ -84,6 +84,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import uniffi.trollm_uniffi.DiagnosticArchiveBudget
+import uniffi.trollm_uniffi.DiagnosticLevel
 import uniffi.trollm_uniffi.FlowInfo
 import uniffi.trollm_uniffi.RunPhaseApi
 import uniffi.trollm_uniffi.RunStatusInfo
@@ -102,6 +104,8 @@ internal fun RunScreen(
     sourceInstallation: String? = null,
     sourceAssociation: String? = null,
     onOpenConnection: (String, String) -> Unit = { _, _ -> },
+    onFrozenReplay: ((ModelCheckSelection) -> Unit)? = null,
+    onCapturedReplay: (String, ULong) -> Unit,
 ) {
     val context = LocalContext.current
     val startRecord by runStartViewModel.record.collectAsState()
@@ -115,27 +119,14 @@ internal fun RunScreen(
             notifyRunStarted(started.result.runId)
         }
     }
-    val notificationPreferences = remember(context) { context.getSharedPreferences("run-notifications", Context.MODE_PRIVATE) }
-    var notificationsEnabled by remember { mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled()) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
-    }
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
-    }
-    val prepareNotifications = {
-        notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
-        if (!notificationsEnabled && !notificationPreferences.getBoolean("requested", false)) {
-            notificationPreferences.edit().putBoolean("requested", true).apply()
-            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-    }
+    val (notificationsEnabled, prepareNotifications) = rememberRunNotifications()
 
     if (existingRunId != null) {
         SavedRunScreen(
             runtime, existingRunId, flow, sourceInstallation,
             reportedStart?.takeIf { it.runId == existingRunId }?.warning,
             notificationsEnabled, prepareNotifications, onBack,
+            onCapturedReplay = { onCapturedReplay(existingRunId, it) },
         )
         return
     }
@@ -194,7 +185,10 @@ internal fun RunScreen(
     }
 
     val descriptor = setup
+    val captureCeiling = if (setupChecked) diagnosticCaptureCeiling(descriptor?.diagnosticCapture) else null
     val fields = descriptor?.inputFields.orEmpty()
+    var diagnosticLevel by remember(runScreenKey) { mutableStateOf(DiagnosticLevel.OFF) }
+    var diagnosticBudget by remember(runScreenKey) { mutableStateOf(DiagnosticArchiveBudget.COMPACT) }
     val ownerBusy = when (val otherPhase = startRecord?.takeUnless { it.screenKey == runScreenKey }?.phase) {
         RunStartPhase.Pending -> true
         is RunStartPhase.Started -> !otherPhase.acknowledged
@@ -238,9 +232,29 @@ internal fun RunScreen(
             originalInput = originalInput,
             configuration = submittedConfiguration,
             declaredSource = declaredSource,
+            diagnosticLevel = minOf(diagnosticLevel, captureCeiling ?: DiagnosticLevel.OFF),
+            diagnosticBudget = diagnosticBudget,
         )
         if (runStartViewModel.start(runScreenKey, context.applicationContext, runtime, request)) {
             prepareNotifications()
+        }
+    }
+    val startModelCheck: (ModelCheckSelection) -> Unit = { model ->
+        if (BuildConfig.DIAGNOSTIC && !starting && !ownerBusy && unconfirmed == null) {
+            error = null
+            val request = RunStartRequest(
+                flowSha = flow.sha256,
+                sourceInstallation = null,
+                sourceAssociation = null,
+                submittedInput = "",
+                originalInput = "",
+                configuration = null,
+                declaredSource = false,
+                modelCheck = model,
+            )
+            if (runStartViewModel.start(runScreenKey, context.applicationContext, runtime, request)) {
+                prepareNotifications()
+            }
         }
     }
     val form: @Composable ColumnScope.() -> Unit = {
@@ -280,15 +294,20 @@ internal fun RunScreen(
                 }
             }
             if (!inputEdited && (starter == BundledStarter.TEXT_SUMMARY || starter == BundledStarter.CHECK_TOTAL)) {
-                TextButton(enabled = !starting, onClick = {
+                SecondaryAction("Use editable example", enabled = !starting, onClick = {
                     if (starter == BundledStarter.TEXT_SUMMARY) {
                         userInput = "The library will open an hour later on Friday for staff training. Books can still be returned through the outside slot."
                     } else {
                         structuredValues = mapOf("text" to "Two items cost 39.99 and 40.10.", "budget" to "80")
                     }
                     inputEdited = true
-                }) { Text("Use editable example") }
+                })
             }
+            DiagnosticConsent(
+                diagnosticLevel, diagnosticBudget, !starting,
+                captureCeiling,
+                onChange = { diagnosticLevel = it }, onBudgetChange = { diagnosticBudget = it },
+            )
             if (!notificationsEnabled && starting) NotificationNotice()
             (error ?: (startPhase as? RunStartPhase.NotDispatched)?.error)?.let { OperationError(it) }
         }
@@ -313,7 +332,7 @@ internal fun RunScreen(
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
-            Button(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("Review run history") }
+            PrimaryAction("Review run history", onClick = onBack)
             unconfirmed?.diagnostic?.let { TechnicalDetails(it) }
         }
     } else if (descriptor != null && stockChecked) {
@@ -324,6 +343,8 @@ internal fun RunScreen(
             starter = starter,
             starting = starting,
             onStart = startRun,
+            onModelCheck = startModelCheck,
+            onFrozenReplay = onFrozenReplay,
             onBack = onBack.takeUnless { starting },
             onOpenConnection = { name, endpoint -> if (!starting) onOpenConnection(name, endpoint) },
             inputs = form,
@@ -342,7 +363,7 @@ internal fun RunScreen(
                     if (hasDeclaredModelSlots == false) {
                         StatusPanel("No model files required", tone = StatusTone.SUCCESS)
                     }
-                    Button(modifier = Modifier.fillMaxWidth(), onClick = { startRun(null) }) { Text("Start run") }
+                    PrimaryAction("Start run", onClick = { startRun(null) })
                 }
                 error == null -> StatusPanel("Checking flow setup", tone = StatusTone.INFO)
                 !setupChecked -> error?.let { OperationError(it) }
@@ -356,6 +377,8 @@ private data class RunIdentity(
     val summary: RunSummaryInfo?,
     val title: String?,
     val source: Boolean?,
+    val diagnosticCeiling: DiagnosticLevel?,
+    val modelCheck: Boolean,
 )
 
 private data class PendingRunCommand(val command: RunCommand, val before: ULong)
@@ -379,6 +402,7 @@ private fun SavedRunScreen(
     notificationsEnabled: Boolean,
     prepareNotifications: () -> Unit,
     onBack: () -> Unit,
+    onCapturedReplay: (ULong) -> Unit,
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
@@ -393,7 +417,7 @@ private fun SavedRunScreen(
     var cursor by remember(runId) { mutableStateOf(0uL) }
     var olderEventsOmitted by remember(runId) { mutableStateOf(false) }
     var lastStep by remember(runId) { mutableStateOf<String?>(null) }
-    var showTechnicalEvents by rememberSaveable(runId) { mutableStateOf(false) }
+    var showTroubleshooting by rememberSaveable(runId) { mutableStateOf(false) }
     var showSourceReport by rememberSaveable(runId) { mutableStateOf(false) }
     var confirmCancel by remember(runId) { mutableStateOf(false) }
     var acceptedCommand by rememberSaveable(runId, stateSaver = pendingCommandSaver) {
@@ -401,21 +425,33 @@ private fun SavedRunScreen(
     }
     var submittingCommand by remember(runId) { mutableStateOf<PendingRunCommand?>(null) }
     var pollingGeneration by remember(runId) { mutableStateOf(0) }
+    var resumeDiagnosticLevel by remember(runId) { mutableStateOf(DiagnosticLevel.OFF) }
+    var resumeDiagnosticBudget by remember(runId) { mutableStateOf(DiagnosticArchiveBudget.COMPACT) }
 
     LaunchedEffect(runtime, runId, sourceInstallation, flow?.sha256) {
         identity = withContext(Dispatchers.IO) {
             val summary = catchingOperation { runtime.runSummary(runId) }.getOrNull()
             val isSource = catchingOperation { runtime.isSourceRun(runId) }.getOrNull()
-            val installation = sourceInstallation ?: if (isSource == true) catchingOperation {
+            val modelCheck = if (BuildConfig.DIAGNOSTIC) catchingOperation {
+                runtime.isHardwareModelCheckRun(runId)
+            }.getOrDefault(false) else false
+            val installation = if (isSource == true) sourceInstallation ?: catchingOperation {
                 JSONObject(runtime.sourceRunAssociation(runId)).optJSONObject("installation")
                     ?.optString("installationSha256")?.takeIf(String::isNotBlank)
             }.getOrNull() else null
-            val title = catchingOperation {
+            val setup = catchingOperation {
+                if (modelCheck) return@catchingOperation null
                 val setupJson = if (installation != null) runtime.sourceBundleSetup(installation)
-                    else (summary?.flowSha256 ?: flow?.sha256)?.let(runtime::flowSetup)
-                setupJson?.let { FlowSetup.parse(it).title }
-            }.getOrNull()
-            RunIdentity(summary, title, isSource)
+                    else runtime.flowSetup(checkNotNull(summary?.flowSha256 ?: flow?.sha256))
+                setupJson?.let { FlowSetup.parse(it) }
+            }
+            RunIdentity(
+                summary,
+                if (modelCheck) "On-device model check" else setup.getOrNull()?.title,
+                isSource,
+                if (modelCheck) DiagnosticLevel.RECEIPTS else setup.map { diagnosticCaptureCeiling(it?.diagnosticCapture) }.getOrNull(),
+                modelCheck,
+            )
         }
     }
 
@@ -464,16 +500,20 @@ private fun SavedRunScreen(
         val latest = observation ?: return@requestCommand
         if (acceptedCommand != null || submittingCommand != null) return@requestCommand
         val current = presentRun(latest.phase, latest.workerActive, latest.activity)
+        val installed = identity
         val allowed = when (command) {
             RunCommand.PAUSE -> current.canPause
             RunCommand.CANCEL -> current.canCancel
-            RunCommand.RESUME -> current.canResume
+            RunCommand.RESUME -> current.canResume &&
+                resumeSetupReady(BuildConfig.DIAGNOSTIC, latest.workerActive, installed != null)
         }
         if (!allowed) return@requestCommand
         error = null
         val requested = PendingRunCommand(command, latest.lastSeq)
         submittingCommand = requested
         if (command == RunCommand.RESUME) prepareNotifications()
+        val diagnostic = minOf(resumeDiagnosticLevel, installed?.diagnosticCeiling ?: DiagnosticLevel.OFF)
+        val archiveBudget = resumeDiagnosticBudget
         scope.launch {
             var resumed = false
             val result = catchingOperation {
@@ -482,7 +522,12 @@ private fun SavedRunScreen(
                         RunCommand.PAUSE -> runtime.pause(runId)
                         RunCommand.CANCEL -> runtime.cancel(runId)
                         RunCommand.RESUME -> {
-                            runtime.resume(runId)
+                            if (!latest.workerActive && installed?.source == false &&
+                                diagnostic != DiagnosticLevel.OFF) {
+                                runtime.resumeDiagnosticRunWithArchiveBudget(
+                                    runId, diagnostic, DeviceDiagnostics.identity(context), archiveBudget,
+                                )
+                            } else runtime.resume(runId)
                             resumed = true
                             RunService.start(context.applicationContext, runId)
                         }
@@ -499,6 +544,10 @@ private fun SavedRunScreen(
             if (result.isSuccess || resumed) acceptedCommand = requested
             // An inactive observation loop may have stopped while the record was saved.
             if (resumed) {
+                if (!latest.workerActive) {
+                    resumeDiagnosticLevel = DiagnosticLevel.OFF
+                    resumeDiagnosticBudget = DiagnosticArchiveBudget.COMPACT
+                }
                 observation = null
                 pollingGeneration++
             }
@@ -553,17 +602,16 @@ private fun SavedRunScreen(
             title = title,
             onBack = onBack,
             subtitle = localStart,
-            actions = if (controlsReady && presentation?.canCancel == true) {
-                {
-                    OverflowMenu("Run actions") { dismiss ->
-                        DropdownMenuItem(text = { Text("Cancel run") }, onClick = {
-                            dismiss()
-                            confirmCancel = true
-                        })
-                    }
-                }
-            } else null,
         )
+
+        val runIdentity = identity
+        if (presentation?.canResume == true &&
+            status?.workerActive == false && runIdentity?.source == false) {
+            DiagnosticConsent(
+                resumeDiagnosticLevel, resumeDiagnosticBudget, controlsReady, runIdentity.diagnosticCeiling,
+                onChange = { resumeDiagnosticLevel = it }, onBudgetChange = { resumeDiagnosticBudget = it },
+            )
+        }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when {
@@ -607,44 +655,47 @@ private fun SavedRunScreen(
             }
             if (presentation?.isTerminal == true) {
                 val report = status?.finalReport
-                if (report != null) {
+                if (identity?.modelCheck == false && report != null) {
                     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
                         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SectionHeading("Final report")
+                            SectionHeading("Answer")
                             if (verifiedStarter != null) Text("Written by a model", style = MaterialTheme.typography.bodySmall)
                             SelectionContainer { Text(report, style = MaterialTheme.typography.bodyLarge) }
                         }
                     }
-                    Button(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Final report", report))) } },
-                    ) { Text("Copy final report") }
-                } else {
-                    Text("No final report is available for this run.", style = MaterialTheme.typography.bodyMedium)
+                    PrimaryAction(
+                        "Copy answer",
+                        onClick = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Answer", report))) } },
+                    )
+                } else if (identity?.modelCheck != true && identity != null) {
+                    Text("This run has no answer.", style = MaterialTheme.typography.bodyMedium)
                 }
                 if (presentation.tone == StatusTone.ERROR) {
                     runFailureRecovery(verifiedStarter)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                    if (!showTechnicalEvents) Button(
-                        onClick = { showTechnicalEvents = true },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Review saved details") }
                 }
             } else if (presentation != null) {
-                if (presentation.canResume && controlsReady) {
-                    Button(onClick = { requestCommand(RunCommand.RESUME) }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Resume saved run")
-                    }
+                if (presentation.canResume) {
+                    PrimaryAction("Resume saved run", onClick = { requestCommand(RunCommand.RESUME) },
+                        enabled = controlsReady && resumeSetupReady(BuildConfig.DIAGNOSTIC, status?.workerActive == true, identity != null))
                 }
-                if (presentation.canPause && controlsReady) {
-                    OutlinedButton(onClick = { requestCommand(RunCommand.PAUSE) }) { Text("Pause run") }
+                if (presentation.canPause) {
+                    SecondaryAction("Pause run", onClick = { requestCommand(RunCommand.PAUSE) }, enabled = controlsReady)
+                }
+                if (presentation.canCancel) {
+                    SecondaryAction("Cancel run", onClick = { confirmCancel = true }, enabled = controlsReady, destructive = true)
                 }
                 Text("You can leave this screen and reopen this run from history.", style = MaterialTheme.typography.bodyMedium)
             }
         }
 
+        RunDiagnosticPanel(
+            runtime, runId, status?.workerActive == true, status?.lastSeq,
+            identity?.modelCheck == true, onCapturedReplay,
+        )
+
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            DisclosureRow("Technical details", showTechnicalEvents) { showTechnicalEvents = !showTechnicalEvents }
-            if (showTechnicalEvents) {
+            DisclosureRow("Troubleshooting", showTroubleshooting) { showTroubleshooting = !showTroubleshooting }
+            if (showTroubleshooting) {
                 val identifiers = listOfNotNull(
                     "Run ID · $runId",
                     flowId?.let { "Flow ID · $it" },
@@ -657,21 +708,19 @@ private fun SavedRunScreen(
                     SelectionContainer { Text(details, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
                 }
                 pollingError?.let { OperationError(it) }
-                SectionHeading("Technical events")
-                if (olderEventsOmitted) Text("Older technical events omitted from this view.")
+                SectionHeading("Activity log")
+                if (olderEventsOmitted) Text("This view omits older activity.")
                 if (lines.isEmpty()) {
-                    Text("No technical events are available.", style = MaterialTheme.typography.bodyMedium)
+                    Text("No activity recorded.", style = MaterialTheme.typography.bodyMedium)
                 } else {
-                    TextButton(onClick = {
+                    SecondaryAction("Jump to latest", onClick = {
                         val latest = lines.lastIndex
                         if (latest >= 0) scope.launch { listState.scrollToItem(latest) }
-                    }) {
-                        Text("Jump to latest")
-                    }
-                    TextButton(onClick = {
+                    })
+                    SecondaryAction("Copy activity log", onClick = {
                         val events = lines.joinToString("\n")
-                        scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Technical events", events))) }
-                    }) { Text("Copy technical events") }
+                        scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Activity log", events))) }
+                    })
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp),
@@ -695,6 +744,27 @@ private fun SavedRunScreen(
 }
 
 @Composable
-private fun NotificationNotice() {
+internal fun rememberRunNotifications(): Pair<Boolean, () -> Unit> {
+    val context = LocalContext.current
+    val notificationPreferences = remember(context) { context.getSharedPreferences("run-notifications", Context.MODE_PRIVATE) }
+    var notificationsEnabled by remember { mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+    val prepareNotifications = {
+        notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        if (!notificationsEnabled && !notificationPreferences.getBoolean("requested", false)) {
+            notificationPreferences.edit().putBoolean("requested", true).apply()
+            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    return notificationsEnabled to prepareNotifications
+}
+
+@Composable
+internal fun NotificationNotice() {
     Text("Background progress notifications are disabled. Enable them in Android app settings.", style = MaterialTheme.typography.bodySmall)
 }

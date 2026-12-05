@@ -1,11 +1,28 @@
-# trollm: pronounced “tro-le-lem”
+# trollm
 
-trollm lets you try a practical task with small language models running on your
-phone. Install the Android app and pick a **flow**, a sequence of steps for a
-task. Give **Check a total** two prices and a budget. It uses the calculator
-to add the prices and compare the sum with your budget. The [Linux desktop preview](apps/desktop/README.md)
-runs flows with the same runtime. You can use the included flows, write your
-own or adapt the open-source runtime for another app.
+trollm (pronounced “tro-le-lem”) is a framework for running **small language
+model (SLM) workflows on edge devices**. A **flow** is an authored sequence
+of model and tool steps. Start on an Android 13+ phone with the signed app,
+a bundled flow and the models it offers to download. The phone runs the flow
+locally. To author your own, write the steps in YAML and the prompts in
+Markdown. The Linux CPU preview runs the same Rust executor.
+[Install on Android](docs/INSTALL-ANDROID.md) · [Linux quickstart](apps/desktop/README.md#install-and-start)
+
+## Improve flows with run evidence
+
+The Android app supports an **evidence-based improvement loop**. Capture is
+off by default. Choose what to save for a run, then open it from History to
+inspect a model request and reply, replay the call locally, or review an
+export. On Linux, change a prompt, tool binding or flow step and compare it
+on the same cases with the model weights fixed. Try the chosen flow on the
+phone to measure latency and memory.
+[Capture, replay and compare](docs/DIAGNOSTIC-AND-HOSTED.md)
+
+Use the local comparison tools on one workstation, or connect the loop to
+standard evaluation tools. **MLflow Tracking** records selected measurements.
+**Inspect AI** scores labeled responses, locally or through EvalHub on Open
+Data Hub. Reviewed examples with reuse consent can be exported as JSONL for
+downstream work. [MLflow integration](integrations/evidence/delivery/README.md) · [Inspect AI and EvalHub](integrations/evidence/evalhub/README.md) · [Dataset export](integrations/training/README.md)
 
 ## Run a flow on Android
 
@@ -47,6 +64,9 @@ The Linux x86-64 preview runs flows with local CPU models. Start the container,
 open the app in your browser and choose a flow. You can return to its report
 from **History**. [Install and run the Linux preview](apps/desktop/README.md#install-and-start)
 
+You can also run the CPU desktop and flow reviewer together or separately in a
+Kubernetes or OKD project. [Install the optional Helm chart](deploy/helm/trollm/README.md)
+
 ## Inspect a flow on a desktop
 
 ![The Check a total graph and its selected calculator task in the flow viewer](docs/screenshots/flow-review.png)
@@ -81,13 +101,10 @@ runtime, Android, reliability or security work. Before contributing, read
 
 ## Current evidence and limits
 
-Two selected runs of the Amazon cart flow used local Qwen 0.8B and 2B models
-on a Samsung A04e and an S21. Both completed the supplied mission. Their
-largest recorded model inputs were 1,237 and 1,253 tokens, even though the
-runs lasted about 4 hours 20 minutes and 1 hour 41 minutes respectively.
-You can inspect the inputs, bundle, pinned models, results and sanitized logs
-to see how the work was split into small steps. These observations apply to
-the two recorded runs. [Explore the v342 examples](examples/run-342/README.md)
+The bundled examples show how the framework works. For a run you care about,
+review the answer against an independent expectation, inspect which steps and
+tools executed, and measure how the device handled the workload. The diagnostic
+tools report these separately. [Offline comparison](integrations/evidence/README.md) · [Example run archive](examples/run-342/README.md)
 
 For the checks performed on a particular Android build, see its release notes.
 [GitHub Releases](https://github.com/e2llm/trollm/releases)

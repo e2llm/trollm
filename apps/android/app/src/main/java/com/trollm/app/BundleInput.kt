@@ -3,11 +3,20 @@ package com.trollm.app
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.security.MessageDigest
 
 /** Bound document-provider reads before allocating the UniFFI bundle argument. */
 object BundleInput {
     // Keep in sync with crates/trollm-uniffi/src/tar.rs::MAX_BUNDLE_BYTES.
     const val MAX_BYTES = 64 * 1024 * 1024
+
+    /** Empty records a deliberately unpinned selection. Missing picker state requires a new selection. */
+    internal fun verifySelection(bytes: ByteArray, selectedPin: String?) {
+        requireNotNull(selectedPin) { "Choose the file again to confirm its checksum setting." }
+        if (selectedPin.isEmpty()) return
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        require(digest == selectedPin) { "The file differs from the reviewed candidate SHA-256." }
+    }
 
     internal fun read(input: InputStream, maxBytes: Int = MAX_BYTES): ByteArray {
         require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE)

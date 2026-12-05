@@ -8,10 +8,9 @@ Open the APK on an Android 13/API 33 or newer device. Allow your browser or file
 manager to install it when Android asks. Download the checksum and build
 metadata from the same release. Model weights are downloaded separately.
 
-trollm is an experimental app for authored workflows with small local language
-models. The [two v342 phone runs](../examples/run-342/README.md) show examples
-worth inspecting; they are not a reliability or performance promise for this
-release or other inputs.
+The ordinary app is **trollm**, package `com.trollm.app`. An existing release
+with the maintained certificate can update in place and keep its run history.
+**trollm Diagnostics RC** is a separate private test app with its own storage.
 
 ## Verify the download
 
@@ -75,10 +74,27 @@ Some releases also provide separate copies of these files.
 
 These two starters need no browser or MCP account once their model files are
 available. Local inference speed and available memory depend on the phone and
-selected models. **Technical details** exposes the recorded events and identities.
+selected models. **Troubleshooting** shows recent activity and run identifiers.
 Use **Manage flows** in the library for **Import flow file**, **Connections** and
 **Moray source**. Returning from connection setup keeps the current flow draft;
 opening a saved run observes it. **Resume saved run** is an explicit action.
+
+## Try a saved prompt again in v2
+
+1. Open **Summarize text**, enter a short note and prepare the model shown
+   in the app. Under **Save extra run details**, choose **Measurements and
+   text** for this run. The default, **Off**, keeps the usual answer and run
+   history. Tap **Start run**.
+2. Open the completed run from **Run history**. Tap **Copy answer** if you
+   want the result on your clipboard. To see what the model received, open
+   **Saved run data → View prompts and replies** and choose **Prompt 1**.
+3. Tap **Run this prompt again…**, review the settings, then tap **Run
+   again**. This generates a new reply on the phone. Find past reruns in
+   **Manage flows → Prompt reruns**.
+
+For a file, choose **Export run data…**, select what to include, and tap
+**Preview export**. **Save file** opens the file picker. **Share…** lets you
+choose a recipient. [Run data and device measurements](../apps/android/README.md#run-evidence-on-android)
 
 ## Browser workflows
 
@@ -104,8 +120,9 @@ updated in place by an APK signed with the maintained release certificate.
 Do not remove an existing installation merely to bypass a signature mismatch:
 that can discard its models, credentials and run data.
 
-If a run stops, inspect its status before resuming. A browser change may already
-have happened even if its confirmation failed. Opening the app does not replay
-runs. Report problems with the app version, flow identity and relevant reviewed
+If Android stops the worker, reopen the same run from **Run history**. When
+it shows **Interrupted**, tap **Resume saved run** to restore saved progress.
+A new worker begins with capture Off. Check the destination of any uncertain
+external write before taking further action. Report problems with the app version, flow identity and relevant reviewed
 diagnostics, excluding credentials and account data. See [SECURITY.md](../SECURITY.md)
 for private vulnerability reporting.

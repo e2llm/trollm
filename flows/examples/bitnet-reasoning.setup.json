@@ -1,0 +1,22 @@
+{
+  "connections": {},
+  "description": "Give one concise prose assessment using the official packed BitNet 2B4T model. Requires an Android or Linux build with the experimental bitnet engine.",
+  "format": "trollm.flow-setup.v1",
+  "input": {
+    "label": "Premise to assess",
+    "placeholder": "Describe a short everyday situation and the question to assess."
+  },
+  "models": {
+    "reasoner": {
+      "ctx": 2048,
+      "engine": "bitnet",
+      "label": "BitNet b1.58 2B4T (experimental prose only)",
+      "sha256": "4221b252fdd5fd25e15847adfeb5ee88886506ba50b8a34548374492884c2162",
+      "sizeBytes": 1187801280,
+      "temperature": 0.0,
+      "topP": 0.95,
+      "url": "https://huggingface.co/microsoft/BitNet-b1.58-2B-4T-gguf/resolve/a1f2f1c765812aa8af3f6eda4a313707064bba15/ggml-model-i2_s.gguf"
+    }
+  },
+  "title": "BitNet prose reasoning"
+}

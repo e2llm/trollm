@@ -1,0 +1,429 @@
+{
+  "executionSha256": "3d4a845a0f31753519cf7a8724df0c70e26ac07710a056f2f55bf485e45e57e6",
+  "flowSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "format": "trollm.execution-metrics.v1",
+  "main": {
+    "firstSeq": 1,
+    "lastSeq": 9,
+    "records": 8,
+    "sequenceDiscontinuities": 1,
+    "sha256": "cbde0bd6d7cd77de4580e0a20f847b7101d02e4838455b5af0fca42f48c15881"
+  },
+  "mutations": {
+    "intentRecords": 2,
+    "linkedResultRecords": 1
+  },
+  "outcome": "partial",
+  "proxy": {
+    "firstSeq": 2,
+    "lastSeq": 4,
+    "records": 3,
+    "sequenceDiscontinuities": 1,
+    "sha256": "956ac84e9b934919150be198d23fb541d499fc8f50074f6147e0dec800714484"
+  },
+  "summary": {
+    "attempt": {
+      "activeNs": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "activeObservedNs": {
+        "known": 1,
+        "max": 21,
+        "min": 21,
+        "sum": 21,
+        "unknown": 0,
+        "zero": 0
+      },
+      "attemptInclusiveNs": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "attemptObservedNs": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "eventObserverNs": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "eventRecordBytes": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "eventRecords": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "eventSerializeNs": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "eventWriteFlushNs": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "retryWaitNs": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "snapshotAttempts": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "snapshotBytes": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "snapshotSerializeNs": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "snapshotWriteRenameNs": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "snapshotWrites": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "userHoldNs": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      }
+    },
+    "counts": {
+      "asyncPreparationModelCalls": 1,
+      "attemptMeasurements": 1,
+      "attempts": 1,
+      "directToolSteps": 1,
+      "duplicateAttemptMeasurements": 0,
+      "duplicateDirectToolSteps": 0,
+      "duplicateModelCalls": 0,
+      "duplicateProxyObservations": 0,
+      "duplicateToolCalls": 0,
+      "incompleteAttempts": 0,
+      "incompleteToolCalls": 1,
+      "mainCallsWithoutProxy": 1,
+      "malformedRecords": 0,
+      "matchedMainProxyCalls": 1,
+      "modelCalls": 1,
+      "modelFailures": 1,
+      "partialAttemptMeasurements": 1,
+      "proxyCallsWithoutMain": 0,
+      "proxyObservations": 3,
+      "records": 11,
+      "toolCalls": 1,
+      "toolFailures": 0,
+      "toolIntents": 2,
+      "unknownAttemptIdentity": 0,
+      "unknownDirectIdentity": 0,
+      "unknownModelIdentity": 0,
+      "unknownProxyIdentity": 0,
+      "unknownSizeStages": 1,
+      "unknownToolIdentity": 0,
+      "unknownToolIntentIdentity": 0
+    },
+    "gateway": {
+      "cacheReadMs": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "elapsedMs": {
+        "known": 1,
+        "max": 0,
+        "min": 0,
+        "sum": 0,
+        "unknown": 0,
+        "zero": 1
+      },
+      "resultAdmissionMs": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "resultFinishMs": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "transportMs": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      }
+    },
+    "model": {
+      "firstSampledTokenMs": {
+        "known": 1,
+        "max": 0,
+        "min": 0,
+        "sum": 0,
+        "unknown": 0,
+        "zero": 1
+      },
+      "generationMs": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "loadMs": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "ms": {
+        "known": 1,
+        "max": 0,
+        "min": 0,
+        "sum": 0,
+        "unknown": 0,
+        "zero": 1
+      },
+      "prefillMs": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "preparationWaitMs": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "prepareMs": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "promptAssemblyNs": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "promptRenderNs": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "requestPromptUtf8Bytes": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "tokensIn": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "tokensOut": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "totalMs": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "weightVerifyMs": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      }
+    },
+    "proxySize": {
+      "complete_collection": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 0,
+        "zero": 0
+      },
+      "failed_result": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 0,
+        "zero": 0
+      },
+      "gateway_result": {
+        "known": 1,
+        "max": 10,
+        "min": 10,
+        "sum": 10,
+        "unknown": 0,
+        "zero": 0
+      },
+      "raw_error_payload": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 0,
+        "zero": 0
+      },
+      "raw_page": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 0,
+        "zero": 0
+      },
+      "raw_payload": {
+        "known": 1,
+        "max": 21,
+        "min": 21,
+        "sum": 21,
+        "unknown": 0,
+        "zero": 0
+      },
+      "selected_page": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 0,
+        "zero": 0
+      }
+    },
+    "schemaVersion": 1,
+    "tool": {
+      "gatewayResultCompactJsonUtf8Bytes": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      },
+      "ms": {
+        "known": 1,
+        "max": 0,
+        "min": 0,
+        "sum": 0,
+        "unknown": 0,
+        "zero": 1
+      },
+      "toolResultContextCandidateUtf8Bytes": {
+        "known": 0,
+        "max": null,
+        "min": null,
+        "sum": 0,
+        "unknown": 1,
+        "zero": 0
+      }
+    }
+  }
+}

@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "frozen-calls.v1.schema.json",
+  "title": "Local diagnostic model requests",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "casePackSha256", "sourceSha256", "modelSha256", "engine", "settings", "cases"],
+  "properties": {
+    "format": {"const": "trollm.frozen-calls.v1"},
+    "casePackSha256": {"$ref": "#/$defs/sha"},
+    "sourceSha256": {"$ref": "#/$defs/sha"},
+    "modelSha256": {"$ref": "#/$defs/sha"},
+    "engine": {"enum": ["llamaCpp", "bitnet"]},
+    "settings": {"$ref": "#/$defs/settings"},
+    "cases": {
+      "type": "array", "minItems": 1, "maxItems": 16,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "sourceEventSeq", "sourceLinkSha256", "requestSha256", "request", "contract"],
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "sourceEventSeq": {"type": "integer", "minimum": 1},
+          "sourceLinkSha256": {"$ref": "#/$defs/sha"},
+          "requestSha256": {"$ref": "#/$defs/sha"},
+          "request": {"$ref": "#/$defs/request"},
+          "contract": {"$ref": "#/$defs/contract"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sha": {"type": "string", "pattern": "^[0-9a-f]{64}$", "minLength": 64, "maxLength": 64},
+    "id": {"type": "string", "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$", "not": {"pattern": "[\\r\\n]"}},
+    "settings": {
+      "type": "object", "additionalProperties": false, "required": ["contextTokens", "temperature", "topP", "seed"],
+      "properties": {
+        "contextTokens": {"type": "integer", "minimum": 1, "maximum": 32768},
+        "temperature": {"type": "number", "minimum": 0, "maximum": 2},
+        "topP": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "seed": {"type": "integer", "minimum": 0, "maximum": 4294967294}
+      }
+    },
+    "request": {
+      "type": "object", "additionalProperties": false, "required": ["prompt", "grammarGbnf", "maxTokens", "maxDuration", "stop"],
+      "properties": {
+        "prompt": {"type": "string", "minLength": 1, "maxLength": 65536, "pattern": "\\S"},
+        "grammarGbnf": {"type": ["string", "null"], "minLength": 1, "maxLength": 65536},
+        "maxTokens": {"type": "integer", "minimum": 1, "maximum": 2048},
+        "maxDuration": {
+          "type": "object", "additionalProperties": false, "required": ["secs", "nanos"],
+          "properties": {"secs": {"type": "integer", "minimum": 0, "maximum": 600}, "nanos": {"type": "integer", "minimum": 0, "maximum": 999999999}},
+          "not": {"properties": {"secs": {"const": 0}, "nanos": {"const": 0}}}
+        },
+        "stop": {"type": "array", "maxItems": 16, "items": {"type": "string", "minLength": 1, "maxLength": 1024}}
+      }
+    },
+    "modelFields": {
+      "oneOf": [
+        {"type": "null"},
+        {"type": "array", "minItems": 3, "maxItems": 3, "uniqueItems": true, "items": {"enum": ["operation", "left", "right"]}}
+      ]
+    },
+    "contract": {
+      "oneOf": [
+        {
+          "type": "object", "additionalProperties": false, "required": ["mode", "modelFields"],
+          "properties": {"mode": {"const": "prose"}, "modelFields": {"type": "null"}}
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["mode", "modelFields"],
+          "properties": {"mode": {"const": "calculate"}, "modelFields": {"$ref": "#/$defs/modelFields"}}
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["mode", "modelFields", "routes", "tools", "grammarSha256"],
+          "properties": {
+            "mode": {"enum": ["flow-route", "tool-or-route"]}, "modelFields": {"$ref": "#/$defs/modelFields"},
+            "tools": {"enum": [["flow.choose"], ["flow.choose", "local.calculate"], ["local.calculate", "flow.choose"]]},
+            "routes": {"type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": {"type": "string", "maxLength": 64, "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$", "not": {"pattern": "[\\r\\n]"}}},
+            "grammarSha256": {"$ref": "#/$defs/sha"}
+          },
+          "if": {"properties": {"mode": {"const": "flow-route"}}},
+          "then": {"properties": {"tools": {"const": ["flow.choose"]}, "modelFields": {"type": "null"}}},
+          "else": {"properties": {"tools": {"minItems": 2}}}
+        }
+      ]
+    }
+  }
+}

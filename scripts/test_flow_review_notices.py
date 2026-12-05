@@ -101,6 +101,27 @@ class FlowReviewNoticesTest(NoticeBuildFixture):
         with self.assertRaisesRegex(ValueError, 'missing Rust license text: ring'):
             self.generate()
 
+    def test_compiled_path_sys_crate_identifies_its_actual_source_tree(self):
+        from make_flow_review_notices import SYS_UPSTREAM_SHA256, VENDORED_SYS
+        name = 'llama-cpp-sys-2'
+        with (self.root / 'Cargo.lock').open('a') as lock:
+            lock.write(f'[[package]]\nname = "{name}"\nversion = "0.1.159"\n')
+        vendor = self.root / VENDORED_SYS
+        vendor.mkdir(parents=True)
+        manifest = vendor / 'Cargo.toml'
+        manifest.write_text(f'[package]\nname = "{name}"\nversion = "0.1.159"\nlicense = "MIT"\n')
+        (vendor / 'LICENSE').write_text('Native license fixture')
+        self.records.insert(-1, self.artifact(manifest, f'path+file://{vendor}#0.1.159', name, ['lib'], []))
+        def native_entry():
+            _, inventory = self.generate()
+            return next(p for p in inventory['packages'] if p['name'] == name)
+        original = native_entry()
+        self.assertEqual(original['sourceDirectory'], VENDORED_SYS.as_posix())
+        self.assertEqual(original['upstreamCrateSha256'], SYS_UPSTREAM_SHA256)
+        self.assertNotIn('crateSha256', original)
+        (vendor / 'kernel.c').write_text('/* updated source */')
+        self.assertNotEqual(native_entry()['sourceTreeSha256'], original['sourceTreeSha256'])
+
     def test_non_cargo_stdout_can_precede_artifact_records(self):
         lines = ['procedural macro output', '{custom output', '{"macro": "value"}']
         lines.extend(map(json.dumps, self.records))
@@ -179,6 +200,93 @@ class DesktopNoticesTest(NoticeBuildFixture):
     def generate_desktop(self):
         return self.generate(component='desktop')
 
+    def use_vendored_sys(self):
+        from make_flow_review_notices import VENDORED_SYS
+        import shutil
+
+        for record in self.records:
+            if record.get('target', {}).get('name') == 'llama-cpp-sys-2':
+                old = Path(record['manifest_path']).parent
+                dest = self.root / VENDORED_SYS
+                shutil.copytree(old, dest)
+                record['manifest_path'] = str(dest / 'Cargo.toml')
+                record['package_id'] = f'path+file://{dest}#0.1.159'
+        p = self.root / 'Cargo.lock'
+        before = f'name = "llama-cpp-sys-2"\nversion = "0.1.159"\nsource = "{CRATES_IO}"\nchecksum = "{"b"*64}"\n'
+        self.assertIn(before, p.read_text())
+        p.write_text(
+            p.read_text().replace(before, 'name = "llama-cpp-sys-2"\nversion = "0.1.159"\n')
+        )
+
+    def test_ordinary_desktop_source_identity_is_required_by_the_lockfile(self):
+        import copy
+
+        body, registry = self.generate_desktop()
+        verify(body, registry, component='desktop', root=self.root)
+        native = next(p for p in registry['packages'] if p['name'] == 'llama-cpp-sys-2')
+        native['sourceDirectory'] = 'fake'
+        with self.assertRaisesRegex(ValueError, 'registry native source identity'):
+            verify(body, registry, component='desktop', root=self.root)
+        del native['sourceDirectory']
+        del native['crateSha256']
+        with self.assertRaisesRegex(ValueError, 'registry native source identity'):
+            verify(body, registry, component='desktop', root=self.root)
+
+        self.use_vendored_sys()
+        body, vendored = self.generate_desktop()
+        verify(body, vendored, component='desktop', root=self.root)
+        fields = ('sourceDirectory', 'sourceTreeSha256', 'upstreamCrateSha256')
+        for remove in ((fields[0],), (fields[1],), (fields[2],), fields):
+            invalid = copy.deepcopy(vendored)
+            native = next(p for p in invalid['packages'] if p['name'] == 'llama-cpp-sys-2')
+            for field in remove:
+                del native[field]
+            with self.subTest(remove=remove), self.assertRaisesRegex(
+                ValueError, 'vendored native source identity'
+            ):
+                verify(body, invalid, component='desktop', root=self.root)
+        from make_flow_review_notices import VENDORED_SYS
+
+        (self.root / VENDORED_SYS / 'changed-input.c').write_text('/* changed */')
+        with self.assertRaisesRegex(ValueError, 'vendored native source identity'):
+            verify(body, vendored, component='desktop', root=self.root)
+
+    def test_opt_in_desktop_requires_the_vendored_engine_and_its_license(self):
+        from make_flow_review_notices import BITNET_LICENSE
+
+        self.use_vendored_sys()
+        for record in self.records:
+            if record.get('target', {}).get('name') in (
+                DESKTOP_SERVER,
+                'trollm-models',
+                'trollm-uniffi',
+                'llama-cpp-sys-2',
+            ):
+                record['features'].append('bitnet')
+        records = self.root / 'licenses/upstream/sources.json'
+        data = b'Microsoft runtime license fixture\n'
+        (records.parent / BITNET_LICENSE).write_bytes(data)
+        records.write_text(
+            json.dumps(
+                json.loads(records.read_text())
+                + [
+                    {
+                        'file': BITNET_LICENSE,
+                        'sha256': sha256(data),
+                        'source': 'https://example.org/bitnet/LICENSE',
+                    }
+                ]
+            )
+        )
+        with self.assertRaisesRegex(ValueError, 'requested backend'):
+            self.generate(component='desktop')
+        body, inventory = self.generate(component='desktop', backend='bitnet')
+        self.assertIn(data, body)
+        self.assertEqual(inventory['backend'], 'bitnet')
+        verify(body, inventory, component='desktop', backend='bitnet', root=self.root)
+        with self.assertRaisesRegex(ValueError, 'platform or backend'):
+            verify(body, inventory, component='desktop', root=self.root)
+
     def test_desktop_notices_include_exact_native_and_wrapper_licenses_and_binary_pin(self):
         body, manifest = self.generate_desktop()
         self.assertEqual(manifest['format'], DESKTOP_FORMAT)
@@ -195,7 +303,7 @@ class DesktopNoticesTest(NoticeBuildFixture):
         self.assertNotIn(str(self.base).encode(), body)
         self.assertNotIn(str(self.base), json.dumps(manifest))
         self.assertEqual(self.generate_desktop(), (body, manifest))
-        verify(body, manifest, component='desktop')
+        verify(body, manifest, component='desktop', root=self.root)
         with self.assertRaisesRegex(ValueError, 'unexpected Rust notice identity'):
             verify(body, manifest)
 

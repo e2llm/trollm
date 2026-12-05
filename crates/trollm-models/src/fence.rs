@@ -171,6 +171,34 @@ fn validate_closed_arguments(raw: &str, allowed: &[String]) -> Result<(), String
     Ok(())
 }
 
+/// Hosted single-tool completion accepts exactly one complete fence and a
+/// closed envelope; the executor independently validates grants and arguments.
+#[cfg(feature = "hosted")]
+pub(crate) fn is_single_tool_fence(text: &str) -> bool {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Envelope {
+        #[serde(rename = "server")]
+        _server: String,
+        #[serde(rename = "tool")]
+        _tool: String,
+        args: BTreeMap<String, Value>,
+    }
+
+    let Some(raw) = text
+        .trim()
+        .strip_prefix(FENCE_OPEN)
+        .and_then(|text| text.strip_suffix(FENCE_CLOSE))
+    else {
+        return false;
+    };
+    let Ok(envelope) = serde_json::from_str::<Envelope>(raw) else {
+        return false;
+    };
+    let names: Vec<_> = envelope.args.into_keys().collect();
+    validate_closed_arguments(raw, &names).is_ok()
+}
+
 // Framing only: serde_json still validates the complete payload. A delimiter
 // inside a JSON string is data, including after escaped quotes/backslashes.
 fn find_fence_close(text: &str) -> Option<usize> {

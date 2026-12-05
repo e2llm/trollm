@@ -1,0 +1,20 @@
+# Use distinct hosts covered by the trusted ingress certificate in your
+# cluster. These values work with a the operator-managed ingress policy group.
+desktop:
+  access:
+    mode: route
+    host: desktop.apps.example.org
+    routeNetworkPolicy: openshift-ingress-policy-group
+    oidc:
+      issuer: https://identity.example.org/realms/workflows
+      operatorEmail: operator@example.org
+      existingSecret: desktop-oidc
+viewer:
+  access:
+    mode: route
+    host: viewer.apps.example.org
+    routeNetworkPolicy: openshift-ingress-policy-group
+    oidc:
+      issuer: https://identity.example.org/realms/workflows
+      operatorEmail: operator@example.org
+      existingSecret: viewer-oidc

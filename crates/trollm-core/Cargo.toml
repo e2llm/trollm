@@ -14,3 +14,7 @@ uuid = { version = "1", features = ["v4"] }
 sha2 = "0.10"
 trollm-models = { path = "../trollm-models" }
 trollm-mcp = { path = "../trollm-mcp" }
+
+[[example]]
+name = "coder_replay_reply"
+test = true

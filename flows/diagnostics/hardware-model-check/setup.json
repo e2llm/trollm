@@ -1,0 +1,28 @@
+{
+  "format": "trollm.flow-setup.v1",
+  "title": "On-device model check",
+  "description": "Fixed synthetic cases for a user-selected, verified local model.",
+  "diagnosticCapture": "receipts",
+  "diagnosticEvaluation": {
+    "casePackSha256": "120af14953a0acf2a55909c54dadf3308c9410d2d3ab2c171057875c3207c685",
+    "casesByTask": {
+      "initial": "initial",
+      "delivery-1": "delivery-1",
+      "fit-1": "fit-1",
+      "delivery-2": "delivery-2",
+      "fit-2": "fit-2",
+      "delivery-3": "delivery-3",
+      "fit-3": "fit-3"
+    }
+  },
+  "models": {
+    "reasoner": {
+      "ctx": 4096,
+      "label": "Local model selection required",
+      "sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+      "sizeBytes": 532517120,
+      "url": "urn:sha256:bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517"
+    }
+  },
+  "connections": {}
+}

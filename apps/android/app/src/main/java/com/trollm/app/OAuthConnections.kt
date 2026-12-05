@@ -331,7 +331,7 @@ class OAuthConnections private constructor(private val context: Context, private
     }
 
     companion object {
-        val REDIRECT: Uri = Uri.parse("com.trollm.app://oauth/callback")
+        val REDIRECT: Uri = Uri.parse("${BuildConfig.APPLICATION_ID}://oauth/callback")
         private const val EXTRA_SERVER = "oauth_server"
         private const val EXTRA_GRANT = "oauth_grant"
         private const val EXTRA_CANCEL = "oauth_cancel"

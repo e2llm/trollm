@@ -1,0 +1,31 @@
+# Replace the hosts, ingress class, controller labels and Secret names with
+# names from your cluster. The controller must overwrite X-Forwarded-Proto
+# with the incoming connection's actual protocol.
+security:
+  platform: kubernetes
+desktop:
+  access:
+    mode: ingress
+    host: desktop.example.org
+    ingressClassName: nginx
+    tlsSecret: desktop-tls
+    controllerNamespace: ingress-nginx
+    controllerPodLabels:
+      app.kubernetes.io/component: controller
+    oidc:
+      issuer: https://identity.example.org/realms/workflows
+      operatorEmail: operator@example.org
+      existingSecret: desktop-oidc
+viewer:
+  access:
+    mode: ingress
+    host: viewer.example.org
+    ingressClassName: nginx
+    tlsSecret: viewer-tls
+    controllerNamespace: ingress-nginx
+    controllerPodLabels:
+      app.kubernetes.io/component: controller
+    oidc:
+      issuer: https://identity.example.org/realms/workflows
+      operatorEmail: operator@example.org
+      existingSecret: viewer-oidc

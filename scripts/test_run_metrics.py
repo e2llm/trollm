@@ -23,6 +23,13 @@ def context(epoch="private-epoch", attempt=1, call=None):
 
 
 class RunMetricsTest(unittest.TestCase):
+    def test_first_sample_is_optional_and_retains_missing_coverage(self):
+        legacy = {'type': 'model_call', 'modelCallOrdinal': 1, 'attemptContext': context()}
+        self.assertNotIn('firstSampledTokenMs', summarize([Once([legacy])])['model'])
+        measured = legacy | {'modelCallOrdinal': 2, 'modelIo': {'format': 'trollm.model-io.v1', 'firstSampledTokenMs': 0}}
+        stats = summarize([Once([legacy, measured])])['model']['firstSampledTokenMs']
+        self.assertEqual((stats['known'], stats['unknown'], stats['zero'], stats['sum']), (1, 1, 1, 0))
+
     def test_direct_attempts_count_binding_failures_without_model_calls_or_tokens(self):
         events = [
             {"type": "direct_tool_step", "attemptContext": context(), "task": "private-task"},

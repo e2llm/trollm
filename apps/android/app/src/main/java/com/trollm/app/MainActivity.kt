@@ -18,6 +18,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.trollm.app.ui.ConnectionsScreen
 import com.trollm.app.ui.FlowListScreen
+import com.trollm.app.ui.FrozenReplayScreen
+import com.trollm.app.ui.GenieProfileScreen
 import com.trollm.app.ui.InstallBundleScreen
 import com.trollm.app.ui.MoraySourceScreen
 import com.trollm.app.ui.RunScreen
@@ -31,13 +33,13 @@ private val NavigationSaver = listSaver<AppNavigation, Any?>(
 
 class MainActivity : ComponentActivity() {
     private var notificationRun by mutableStateOf<String?>(null)
+    private var notificationFrozen by mutableStateOf(false)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         SelectedNativeLauncher.accept(this, intent)
-        notificationRun = intent.getStringExtra(RunService.EXTRA_RUN_ID)?.takeIf(RunIdentity::valid)
-        intent.removeExtra(RunService.EXTRA_RUN_ID)
+        readNotification(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,9 +48,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val runtime = RuntimeHolder.get(this)
         val history = RunHistory(this)
-        val runStarts = ViewModelProvider(this)[RunStartViewModel::class.java]
-        notificationRun = intent.getStringExtra(RunService.EXTRA_RUN_ID)?.takeIf(RunIdentity::valid)
-        intent.removeExtra(RunService.EXTRA_RUN_ID)
+        val viewModels = ViewModelProvider(this)
+        val runStarts = viewModels[RunStartViewModel::class.java]
+        val frozenReplay = viewModels[FrozenReplayViewModel::class.java]
+        readNotification(intent)
         val selectedAtCreation = notificationRun ?: history.selected()
         setContent {
             TrollmTheme {
@@ -61,6 +64,9 @@ class MainActivity : ComponentActivity() {
                 }
                 fun navigate(next: AppNavigation) {
                     keyboard?.hide()
+                    if (navigation.page == AppPage.FROZEN_REPLAY && next.page != AppPage.FROZEN_REPLAY) {
+                        frozenReplay.open(null)
+                    }
                     val previousKey = navigation.runScreenKey
                     if (previousKey != null && previousKey != next.runScreenKey) {
                         runStates.removeState(previousKey)
@@ -70,6 +76,16 @@ class MainActivity : ComponentActivity() {
                     else next.runId?.let(history::select)
                 }
                 val back = { navigate(navigation.back()) }
+                fun openFrozen(selection: ModelCheckSelection?) {
+                    if (selection != null || navigation.page != AppPage.FROZEN_REPLAY) {
+                        frozenReplay.open(selection)
+                    }
+                    navigate(navigation.frozenReplay(fromFlow = selection != null))
+                }
+                fun openCapturedReplay(runId: String, eventSeq: ULong) {
+                    frozenReplay.openCaptured(runId, eventSeq)
+                    navigate(navigation.frozenReplay(fromFlow = true))
+                }
                 fun openFlow(flow: FlowInfo, installation: String? = null, association: String? = null) {
                     navigate(AppNavigation.flow(flow, "flow:${UUID.randomUUID()}", installation, association))
                 }
@@ -81,6 +97,12 @@ class MainActivity : ComponentActivity() {
                     notificationRun?.let {
                         navigate(AppNavigation.savedRun(it))
                         notificationRun = null
+                    }
+                }
+                LaunchedEffect(notificationFrozen) {
+                    if (notificationFrozen) {
+                        openFrozen(null)
+                        notificationFrozen = false
                     }
                 }
                 LaunchedEffect(navigation.runId, startRecord) {
@@ -100,6 +122,8 @@ class MainActivity : ComponentActivity() {
                             installed.getString("installationSha256"), saved.toString(),
                         )
                     }, onBack = back)
+                    AppPage.GENIE_PROFILE -> GenieProfileScreen(onBack = back)
+                    AppPage.FROZEN_REPLAY -> FrozenReplayScreen(frozenReplay, onBack = back)
                     AppPage.CONNECTIONS -> ConnectionsScreen(
                         onBack = back,
                         initialServer = navigation.connectionServer,
@@ -128,6 +152,8 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 onBack = back,
+                                onFrozenReplay = ::openFrozen,
+                                onCapturedReplay = ::openCapturedReplay,
                                 onOpenConnection = { server, endpoint ->
                                     navigate(navigation.connections(server, endpoint))
                                 },
@@ -142,9 +168,20 @@ class MainActivity : ComponentActivity() {
                         onInstall = { navigate(AppNavigation(page = AppPage.IMPORT)) },
                         onMoray = { navigate(AppNavigation(page = AppPage.MORAY)) },
                         onConnections = { navigate(navigation.connections()) },
+                        onFrozenReplay = { openFrozen(null) },
+                        onGenieProfile = if (BuildConfig.DIAGNOSTIC) {
+                            { navigate(AppNavigation(page = AppPage.GENIE_PROFILE)) }
+                        } else null,
                     )
                 }
             }
         }
+    }
+
+    private fun readNotification(intent: Intent) {
+        notificationRun = intent.getStringExtra(RunService.EXTRA_RUN_ID)?.takeIf(RunIdentity::valid)
+        notificationFrozen = intent.getBooleanExtra(RunService.EXTRA_FROZEN_REPLAY, false)
+        intent.removeExtra(RunService.EXTRA_RUN_ID)
+        intent.removeExtra(RunService.EXTRA_FROZEN_REPLAY)
     }
 }

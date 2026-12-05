@@ -9,11 +9,16 @@ members = [
     "apps/desktop/server",
 ]
 
+exclude = ["crates/trollm-models/vendor/llama-cpp-sys-2"]
+
+[patch.crates-io]
+llama-cpp-sys-2 = { path = "crates/trollm-models/vendor/llama-cpp-sys-2" }
+
 [workspace.package]
-version = "1.2.0-rc.1"
+version = "2.0.0"
 edition = "2021"
 license = "Apache-2.0"
 
 [workspace.metadata.android]
 # Increase for every newly distributed APK; independent of the product version.
-version-code = 73
+version-code = 84

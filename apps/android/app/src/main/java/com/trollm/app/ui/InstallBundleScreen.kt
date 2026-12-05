@@ -5,18 +5,18 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.trollm.app.BuildConfig
 import com.trollm.app.BundleInput
 import com.trollm.app.StatusTone
 import com.trollm.app.catchingOperation
@@ -48,11 +49,20 @@ fun InstallBundleScreen(
     var installed by remember { mutableStateOf<InstallResult?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var reviewPin by rememberSaveable { mutableStateOf("") }
+    var pendingPin by rememberSaveable { mutableStateOf<String?>(null) }
+    val validPin = reviewPin.isEmpty() || Regex("[a-f0-9]{64}").matches(reviewPin)
 
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
+        val selectedPin = pendingPin
+        pendingPin = null
         if (uri == null) return@rememberLauncherForActivityResult
+        if (selectedPin == null) {
+            failure = "Choose the file again to confirm its checksum setting."
+            return@rememberLauncherForActivityResult
+        }
         busy = true
         installed = null
         failure = null
@@ -61,6 +71,7 @@ fun InstallBundleScreen(
                 catchingOperation {
                     val bytes = context.contentResolver.openInputStream(uri)?.use { BundleInput.read(it) }
                         ?: error("could not read selected file")
+                    BundleInput.verifySelection(bytes, selectedPin)
                     runtime.installFlowBundle(bytes)
                 }
             }
@@ -71,7 +82,7 @@ fun InstallBundleScreen(
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         ScreenHeader(title = "Import flow file", onBack = onDone)
@@ -85,12 +96,21 @@ fun InstallBundleScreen(
                 "Only import flows from authors you trust. Flows can use granted service access to read, send or change data.",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Button(
-                onClick = { picker.launch(arrayOf("*/*")) },
-                enabled = !busy,
-                modifier = Modifier.heightIn(min = 48.dp),
-                shape = MaterialTheme.shapes.medium,
-            ) { Text("Choose file") }
+            if (BuildConfig.DIAGNOSTIC) {
+                OutlinedTextField(
+                    value = reviewPin, onValueChange = { reviewPin = it.trim() }, enabled = !busy && pendingPin == null,
+                    label = { Text("Reviewed candidate file SHA-256 (optional)") }, singleLine = true,
+                    isError = !validPin, modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            PrimaryAction(
+                label = "Choose file",
+                onClick = {
+                    pendingPin = if (BuildConfig.DIAGNOSTIC) reviewPin else ""
+                    picker.launch(arrayOf("*/*"))
+                },
+                enabled = !busy && pendingPin == null && validPin,
+            )
             if (busy) {
                 StatusPanel(
                     "Verifying bundle…",
@@ -114,11 +134,7 @@ fun InstallBundleScreen(
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
             if (onOpen != null) {
-                Button(
-                    onClick = { onOpen(result.installedFlow()) },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    shape = MaterialTheme.shapes.medium,
-                ) { Text("Open this flow") }
+                PrimaryAction("Open this flow", onClick = { onOpen(result.installedFlow()) })
             }
             Text(
                 "File checksums confirm integrity against the manifest. Author identity is unverified.",
@@ -128,10 +144,13 @@ fun InstallBundleScreen(
                 "Signature status: ${result.signatureStatus}\nFlow SHA-256: ${result.flowSha256}\n" +
                     "Installation SHA-256: ${result.installationSha256}",
             )
-            TextButton(
-                onClick = { picker.launch(arrayOf("*/*")) },
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) { Text("Choose another file") }
+            SecondaryAction(
+                label = "Import another flow",
+                onClick = {
+                    installed = null
+                    reviewPin = ""
+                },
+            )
         }
     }
 }

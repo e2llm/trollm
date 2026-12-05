@@ -13,8 +13,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-class ModelPreparationException(message: String) : IllegalStateException(message)
-
 /** The system owns transfers; this process only reconciles and verifies results. */
 class ModelDownloadCoordinator private constructor(context: Context) {
     private val app = context.applicationContext
@@ -109,7 +107,7 @@ class ModelDownloadCoordinator private constructor(context: Context) {
         val current = setup.models.values.map { it.sha256 }.toSet()
         for ((key, value) in preferences.all.filterKeys { it.startsWith("download.") }) {
             val hash = key.removePrefix("download.")
-            if (hash in current) continue
+            if (hash in current || !canVerifyModelFile(hash, BuildConfig.BITNET_I2S)) continue
             val id = value as? Long ?: continue
             val item = transfer(id)
             if (item != null && item.status != DownloadManager.STATUS_FAILED && item.status != DownloadManager.STATUS_SUCCESSFUL) continue
@@ -137,7 +135,10 @@ class ModelDownloadCoordinator private constructor(context: Context) {
         ModelFiles.verify(file, model.sizeBytes, model.sha256) { coroutine.ensureActive() }
     }
 
-    suspend fun inspect(setup: FlowSetup, onVerifying: suspend (String) -> Unit = {}): Map<String, State> = withContext(Dispatchers.IO) {
+    suspend fun inspect(setup: FlowSetup, onVerifying: suspend (String) -> Unit = {}): Map<String, State> =
+        setup.inspectModelStorage(BuildConfig.BITNET_I2S) { inspectAvailable(setup, onVerifying) }
+
+    private suspend fun inspectAvailable(setup: FlowSetup, onVerifying: suspend (String) -> Unit): Map<String, State> = withContext(Dispatchers.IO) {
         lock.withLock {
             removeOrphanedPartials()
             reconcileOtherTransfers(setup)
@@ -255,10 +256,20 @@ class ModelDownloadCoordinator private constructor(context: Context) {
         try {
             lock.withLock {
                 model.validate()
+                ready(!model.requiresLocalFile, "This model requires a local GGUF file.")
+                model.engine.unavailableReason(BuildConfig.BITNET_I2S)?.let { throw ModelPreparationException(it) }
                 removeOrphanedPartials()
                 if (receiptMatches(model) != null) return@withLock
-                val active = preferences.all.filterKeys { it.startsWith("download.") }
-                ready(active.isEmpty(), "Finish or cancel the current model download first.")
+                val blocked = preferences.all.any { (key, value) ->
+                    key.startsWith("download.") && transferBlocksNewDownload(key.removePrefix("download."), BuildConfig.BITNET_I2S) {
+                        // Query only the retained ID. Completed pilot records and files
+                        // remain available for verification after switching builds.
+                        val id = value as? Long ?: return@transferBlocksNewDownload true
+                        val item = transfer(id)
+                        item != null && item.status != DownloadManager.STATUS_SUCCESSFUL && item.status != DownloadManager.STATUS_FAILED
+                    }
+                }
+                ready(!blocked, "Finish or cancel the current model download first.")
                 val directory = root.also { ready(it.exists() || it.mkdirs(), "Model storage is unavailable.") }
                 ready(Environment.getExternalStorageState(directory) == Environment.MEDIA_MOUNTED, "Model storage is unavailable.")
                 val coroutine = currentCoroutineContext()
@@ -296,6 +307,30 @@ class ModelDownloadCoordinator private constructor(context: Context) {
         } catch (failure: Exception) {
             error(model.sha256, "Could not start the model download. Check storage and retry.")
             throw failure
+        }
+    }
+
+    suspend fun importSelected(model: ModelRequirement, uri: Uri) = withContext(Dispatchers.IO) {
+        lock.withLock {
+            ready(BuildConfig.DIAGNOSTIC && uri.scheme == "content", "Choose a GGUF with the diagnostic file picker.")
+            model.validate()
+            ready(model.engine.unavailableReason(BuildConfig.BITNET_I2S) == null, "The required model engine is unavailable.")
+            ready(preferences.all.keys.none { it.startsWith("download.") }, "Finish or cancel the active download first.")
+            val directory = root
+            ready(directory.isDirectory || directory.mkdirs(), "Model storage is unavailable.")
+            // A process death can leave a private partial. No writer holds it while this lock is held.
+            val incomplete = File(directory, ".trollm-local-model.partial")
+            if (incomplete.exists()) ready(incomplete.isFile && incomplete.delete(), "Cannot reclaim the incomplete import.")
+            ready(directory.usableSpace >= MODEL_SPACE_HEADROOM &&
+                model.sizeBytes <= directory.usableSpace - MODEL_SPACE_HEADROOM, "Not enough space for this model import.")
+            val coroutine = currentCoroutineContext()
+            val file = app.contentResolver.openInputStream(uri)?.use { input ->
+                ModelFiles.importVerified(directory, input, model.sizeBytes, model.sha256) { coroutine.ensureActive() }
+            } ?: throw ModelPreparationException("Cannot open the selected GGUF.")
+            receipt(model, file)
+            preferences.edit().remove("error.${model.sha256}").remove("rejected.${model.sha256}.size")
+                .remove("rejected.${model.sha256}.mtime").commit()
+            Unit
         }
     }
 

@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use crate::artifacts;
 use crate::error::{ErrorClass, TaskFailure};
-use crate::events::{now_ms, DanglingIntent, EventLog, EventType};
+use crate::events::{now_ms, EventLog, EventType};
 use crate::plan::*;
 use crate::registry::*;
 use crate::state::*;
@@ -25,7 +25,7 @@ use crate::{fence, template, validate};
 /// Model-choice projection only; never replace the gateway's wire schema.
 /// Simple objects preserve their openness while exposing known required fields.
 /// Dynamic and composed shapes retain the generic grammar.
-fn model_owned_argument_schema(schema: &Value, bound_names: &[&str]) -> Option<Value> {
+pub(crate) fn model_owned_argument_schema(schema: &Value, bound_names: &[&str]) -> Option<Value> {
     if schema.get("type").is_some_and(|value| value != "object")
         || schema
             .get("properties")
@@ -71,7 +71,7 @@ fn model_owned_argument_schema(schema: &Value, bound_names: &[&str]) -> Option<V
 }
 
 /// An explicit task contract closes only model-owned names, never the wire schema.
-fn closed_model_argument_schema(
+pub(crate) fn closed_model_argument_schema(
     schema: &Value,
     bound_names: &[&str],
     fields: &[String],
@@ -342,6 +342,27 @@ enum ToolDispatchOutcome {
     Cancelled,
 }
 
+struct PendingIntent {
+    seq: u64,
+    node: String,
+    task_ref: String,
+    server: String,
+    tool: String,
+}
+
+impl PendingIntent {
+    fn from_event(seq: u64, event: &Value) -> Self {
+        let field = |name: &str| event[name].as_str().unwrap_or_default().to_owned();
+        Self {
+            seq,
+            node: field("node"),
+            task_ref: field("taskRef"),
+            server: field("server"),
+            tool: field("tool"),
+        }
+    }
+}
+
 enum ModelFailureEvidence<'a> {
     Response(&'a trollm_models::GenerateResponse),
     Error {
@@ -373,6 +394,9 @@ fn elapsed_ns(start: Instant) -> u64 {
 }
 
 pub struct Executor<M: ModelSlot, G: ToolGateway> {
+    model_call_receipts: bool,
+    model_call_capture: Option<crate::evidence::ModelCallCapture>,
+    model_call_sink: Option<crate::evidence::CommittedModelCallSink>,
     observation_epoch: String,
     observation_attempt: u64,
     observation_call: u32,
@@ -392,7 +416,9 @@ pub struct Executor<M: ModelSlot, G: ToolGateway> {
     /// True when constructed over an existing run dir (resume/crash recovery).
     restored: bool,
     start_events_emitted: bool,
-    pending_uncertain: Vec<DanglingIntent>,
+    /// Retained writes without a result. Cold recovery also includes
+    /// unclassified journal intents, treating them as possible writes.
+    pending_uncertain: Vec<PendingIntent>,
     unsafe_completed_replay: bool,
     selected_call_pending: bool,
     /// Retries consumed on the current node (per-node budget, resets on entry).
@@ -511,7 +537,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                     Some("tool_call_intent") => {
                         let seq = event["seq"].as_u64().expect("validated event sequence");
                         if !answered.contains(&seq) {
-                            pending.insert(seq, DanglingIntent::from_event(seq, event));
+                            pending.insert(seq, PendingIntent::from_event(seq, event));
                         }
                     }
                     Some("tool_call_result") => {
@@ -559,6 +585,9 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             .clone()
             .unwrap_or_else(|| "run already failed".to_string());
         Ok(Self {
+            model_call_receipts: false,
+            model_call_capture: None,
+            model_call_sink: None,
             observation_epoch: Uuid::new_v4().to_string(),
             observation_attempt: 0,
             observation_call: 0,
@@ -606,6 +635,48 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
     /// Observe events only after their journal record is committed.
     pub fn set_event_sink(&mut self, sink: crate::events::CommittedEventSink) {
         self.log.set_committed_sink(sink);
+    }
+
+    /// Install an explicitly consented content observer for committed model calls.
+    pub fn set_model_call_sink(&mut self, sink: crate::evidence::CommittedModelCallSink) {
+        self.model_call_sink = Some(sink);
+    }
+
+    /// Enable content-free request bounds, response fingerprints and available
+    /// timing in subsequent model-call records. Off on every new executor.
+    pub fn set_model_call_receipts(&mut self, enabled: bool) {
+        self.model_call_receipts = enabled;
+    }
+
+    /// Opt in to receipts and retaining complete model requests and returned text in memory
+    /// until `take_model_call_capture` or drop. The limits apply to this capture
+    /// session, and the byte limit counts UTF-8 text before JSON encoding.
+    pub fn start_model_call_capture(
+        &mut self,
+        max_calls: usize,
+        max_text_bytes: usize,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.model_call_capture.is_none(),
+            "model call capture is already active"
+        );
+        self.model_call_capture = Some(crate::evidence::ModelCallCapture::new(
+            self.run_id(),
+            max_calls,
+            max_text_bytes,
+        )?);
+        Ok(())
+    }
+
+    /// Read the current private capture without ending its coverage.
+    pub fn model_call_capture(&self) -> Option<&crate::evidence::ModelCallCapture> {
+        self.model_call_capture.as_ref()
+    }
+
+    /// Stop capture and transfer the sensitive samples to the host. A newly
+    /// constructed executor, including a cold resume, always starts with it off.
+    pub fn take_model_call_capture(&mut self) -> Option<crate::evidence::ModelCallCapture> {
+        self.model_call_capture.take()
     }
 
     pub fn state(&self) -> &RunState {
@@ -657,6 +728,13 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             // Record a resume only after recovery permits execution.
             self.emit(EventType::Resumed, json!({}))?;
             self.persist_snapshot()?;
+        } else if self.state.status == StateStatus::Running
+            && (self.unsafe_completed_replay || !self.pending_uncertain.is_empty())
+        {
+            // A caller may drive this executor again after an interrupted
+            // dispatch. Apply the same fence as a reopened executor.
+            self.handle_recovery()?;
+            return self.current_status();
         }
         self.dispatch()
     }
@@ -830,6 +908,49 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         self.log.append(ty, fields)
     }
 
+    fn emit_model_call(
+        &mut self,
+        request: &GenerateRequest,
+        response: Option<&str>,
+        diagnostics: Option<&trollm_models::GenerationDiagnostics>,
+        task_ref: Option<&str>,
+        timing: &trollm_models::ModelCallTiming,
+        mut fields: Value,
+    ) -> std::io::Result<()> {
+        let observe = self.model_call_receipts
+            || self.model_call_capture.is_some()
+            || self.model_call_sink.is_some();
+        fields["diagnostics"] = json!(diagnostics);
+        fields["requestPromptUtf8Bytes"] = json!(request.prompt.len());
+        // Successful legacy calls already record these two fingerprints.
+        if response.is_some() || observe {
+            fields["requestPromptSha256"] = json!(hex_sha256(request.prompt.as_bytes()));
+            fields["grammarSha256"] = json!(request
+                .grammar_gbnf
+                .as_deref()
+                .map(|s| hex_sha256(s.as_bytes())));
+        }
+        if observe {
+            fields["taskRef"] = json!(task_ref);
+            crate::evidence::record_io(
+                &mut fields,
+                request,
+                response,
+                timing.first_sampled_token_ms,
+            );
+        }
+        let seq = self.emit(EventType::ModelCall, fields)?;
+        if let Some(capture) = &mut self.model_call_capture {
+            capture.observe(seq, request, response);
+        }
+        if let Some(sink) = &self.model_call_sink {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                sink(seq, request, response);
+            }));
+        }
+        Ok(())
+    }
+
     fn attempt_measurement(&self, returned: Option<bool>, complete: bool) -> Value {
         let Some(before) = self.observation_start else {
             return Value::Null;
@@ -877,8 +998,14 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
     }
 
     fn persist_snapshot(&mut self) -> anyhow::Result<()> {
+        let previous_watermark = self.state.event_watermark;
         self.state.event_watermark = self.log.last_seq();
-        self.write_snapshot()
+        if let Err(error) = self.write_snapshot() {
+            self.state.event_watermark = previous_watermark;
+            return Err(error);
+        }
+        self.unsafe_completed_replay = false;
+        Ok(())
     }
 
     fn write_snapshot(&self) -> anyhow::Result<()> {
@@ -1675,6 +1802,29 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             self.check_deadline(node_id)?;
             self.check_step_budget(node_id, task, fp)?;
 
+            let mut max_tokens = task.max_output_tokens.unwrap_or(2048);
+            let slot_name = task.model_slot().expect("validated model task");
+            if self
+                .models
+                .get_mut(slot_name)
+                .is_some_and(|slot| slot.limit_output_to_remaining_tokens())
+            {
+                let used = self.state.stack.last().unwrap().counters.tokens;
+                let remaining = fp.limits.max_tokens_total.saturating_sub(used);
+                if remaining == 0 {
+                    self.emit(
+                        EventType::BudgetExhausted,
+                        json!({"budget":"maxTokensTotal","value":used,
+                            "limit":fp.limits.max_tokens_total,"node":node_id}),
+                    )
+                    .map_err(|e| TaskFailure::new(ErrorClass::ArtifactIo, e.to_string()))?;
+                    return Err(TaskFailure::new(
+                        ErrorClass::BudgetExhausted,
+                        format!("maxTokensTotal {} exhausted", fp.limits.max_tokens_total),
+                    ));
+                }
+                max_tokens = max_tokens.min(u32::try_from(remaining).unwrap_or(u32::MAX));
+            }
             let req = GenerateRequest {
                 prompt: context.clone(),
                 grammar_gbnf: if task.tools.is_empty() {
@@ -1707,7 +1857,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                         ),
                     )
                 },
-                max_tokens: task.max_output_tokens.unwrap_or(2048),
+                max_tokens,
                 max_duration: Some(
                     task.generation_timeout_s
                         .map(Duration::from_secs)
@@ -1716,21 +1866,26 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                 ),
                 stop: Vec::new(),
             };
+            let mut timing = trollm_models::ModelCallTiming::default();
+            let observe = self.model_call_receipts
+                || self.model_call_capture.is_some()
+                || self.model_call_sink.is_some();
             let t0 = Instant::now();
             let resp = {
-                let slot = self
-                    .models
-                    .get_mut(task.model_slot().expect("validated model task"))
-                    .ok_or_else(|| {
-                        TaskFailure::new(
-                            ErrorClass::ModelError,
-                            format!(
-                                "no model bound to slot '{}'",
-                                task.model_slot().unwrap_or_default()
-                            ),
-                        )
-                    })?;
-                slot.generate(req.clone())
+                let slot = self.models.get_mut(slot_name).ok_or_else(|| {
+                    TaskFailure::new(
+                        ErrorClass::ModelError,
+                        format!(
+                            "no model bound to slot '{}'",
+                            task.model_slot().unwrap_or_default()
+                        ),
+                    )
+                })?;
+                if observe {
+                    slot.generate_with_timing(req.clone(), Some(&mut timing))
+                } else {
+                    slot.generate(req.clone())
+                }
             };
             let mut resp = match resp {
                 Ok(resp) => resp,
@@ -1742,10 +1897,10 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                     if let Some(diagnostics) = diagnostics.as_mut() {
                         diagnostics.total_ms = Some(ms);
                     }
-                    self.emit(EventType::ModelCall, json!({
+                    self.emit_model_call(&req, None, diagnostics.as_ref(), node.task_ref.as_deref(), &timing, json!({
                         "slot":task.model,"node":node_id,"modelCallOrdinal":model_ordinal,
-                        "tokensIn":null,"tokensOut":null,"ms":ms,"diagnostics":diagnostics,
-                        "finishReason":null,"failed":true,"requestPromptUtf8Bytes":req.prompt.len(),
+                        "tokensIn":null,"tokensOut":null,"ms":ms,
+                        "finishReason":null,"failed":true,
                         "promptAssemblyNs":if model_ordinal == 1 { Some(prompt_assembly_ns) } else { None },
                         "promptRenderNs":if model_ordinal == 1 { Some(prompt_render_ns) } else { None },
                     })).map_err(|e| TaskFailure::new(ErrorClass::ArtifactIo, e.to_string()))?;
@@ -1782,25 +1937,31 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             if task.model_slot() == Some(CANONICAL_REASONER_SLOT) {
                 self.state.counters.reasoner_calls += 1;
             }
-            self.emit(
-                EventType::ModelCall,
-                json!({
-                    "slot": task.model, "node": node_id,
-                    "modelCallOrdinal":model_ordinal,"failed":false,
-                    "requestPromptUtf8Bytes":req.prompt.len(),
-                    "promptAssemblyNs":if model_ordinal == 1 { Some(prompt_assembly_ns) } else { None },
-                        "promptRenderNs":if model_ordinal == 1 { Some(prompt_render_ns) } else { None },
-                    "tokensIn": resp.tokens_in, "tokensOut": resp.tokens_out, "ms": ms,
-                    "diagnostics": resp.diagnostics,
-                    "requestPromptSha256": hex_sha256(req.prompt.as_bytes()),
-                    "grammarSha256": req.grammar_gbnf.as_deref().map(|grammar| hex_sha256(grammar.as_bytes())),
-                    "finishReason": match resp.finish {
-                        FinishReason::Stop => "stop",
-                        FinishReason::Length => "length",
-                        FinishReason::GrammarReject => "grammar-reject",
-                        FinishReason::Timeout => "timeout",
-                    },
-                }),
+            let mut call = json!({
+                "slot": task.model, "node": node_id,
+                "modelCallOrdinal":model_ordinal,"failed":false,
+                "promptAssemblyNs":if model_ordinal == 1 { Some(prompt_assembly_ns) } else { None },
+                    "promptRenderNs":if model_ordinal == 1 { Some(prompt_render_ns) } else { None },
+                "tokensIn": resp.tokens_in, "tokensOut": resp.tokens_out, "ms": ms,
+                "finishReason": match resp.finish {
+                    FinishReason::Stop => "stop",
+                    FinishReason::Length => "length",
+                    FinishReason::GrammarReject => "grammar-reject",
+                    FinishReason::Timeout => "timeout",
+                },
+            });
+            if self.model_call_receipts {
+                if let Some(capacity) = resp.capacity {
+                    call["capacity"] = json!(capacity);
+                }
+            }
+            self.emit_model_call(
+                &req,
+                Some(&resp.text),
+                resp.diagnostics.as_ref(),
+                node.task_ref.as_deref(),
+                &timing,
+                call,
             )
             .map_err(|e| TaskFailure::new(ErrorClass::ArtifactIo, format!("event log: {e}")))?;
 
@@ -1834,6 +1995,17 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             match resp.finish {
                 FinishReason::Stop => {}
                 FinishReason::Length => {
+                    if resp
+                        .diagnostics
+                        .as_ref()
+                        .and_then(|diagnostics| diagnostics.hosted.as_ref())
+                        .is_some_and(|hosted| hosted.context_limit_exceeded)
+                    {
+                        return Err(TaskFailure::new(
+                            ErrorClass::ModelError,
+                            "hosted model usage exceeded the authored slot context limit",
+                        ));
+                    }
                     return Err(TaskFailure::new(
                         ErrorClass::ModelError,
                         format!("model capacity exhausted: generation reached its token limit (Length): {}", match resp.capacity {
@@ -2233,22 +2405,31 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             .mutations
             .as_ref()
             .is_some_and(|m| m.idempotency == Idempotency::IntentLog);
-        if (self.gateway.tool_class(&call.server, &call.tool)
+        let is_mutation = self.gateway.tool_class(&call.server, &call.tool)
             == trollm_mcp::policy::ToolClass::Mutation
             || self
                 .plan
                 .mcp
                 .policies
                 .get(&fqn)
-                .and_then(|p| p.get("class"))
-                .and_then(|c| c.as_str())
-                == Some("mutation"))
-            && !journaled
-        {
-            return Err(TaskFailure::new(
-                ErrorClass::McpError,
-                format!("mutation '{fqn}' requires intent-log before dispatch"),
-            ));
+                .and_then(|policy| policy.get("class"))
+                .and_then(Value::as_str)
+                == Some("mutation");
+        if is_mutation {
+            if !journaled {
+                return Err(TaskFailure::new(
+                    ErrorClass::McpError,
+                    format!("mutation '{fqn}' requires intent-log before dispatch"),
+                ));
+            }
+            if let Some(intent) = self.pending_uncertain.first() {
+                let reason = self.uncertain_mutation_reason(intent);
+                self.mutation_outcome = crate::state::MutationOutcome::Unknown;
+                return Err(TaskFailure::new(
+                    ErrorClass::McpError,
+                    format!("refused mutation '{fqn}' after {reason}"),
+                ));
+            }
         }
         self.check_deadline(node_id)?;
         self.gateway
@@ -2366,26 +2547,28 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
 
         // Mutation journaling (§6): intent BEFORE the call for tasks
         // with mutations.idempotency = intent-log.
-        let intent_seq = if task
-            .mutations
-            .as_ref()
-            .map(|m| m.idempotency == Idempotency::IntentLog)
-            .unwrap_or(false)
-        {
+        let intent_seq = if journaled {
             let args_sha256 = hash_json(&call.args)
                 .map_err(|e| TaskFailure::new(ErrorClass::ArtifactIo, e.to_string()))?;
-            Some(
-                self.emit(
-                    EventType::ToolCallIntent,
-                    json!({
-                        "node": node_id, "taskRef": task_ref,
-                        "server": call.server, "tool": call.tool,
-                        "args": call.args, "argsSha256": args_sha256,
-                        "callContext":call_context,
-                    }),
-                )
-                .map_err(|e| TaskFailure::new(ErrorClass::ArtifactIo, e.to_string()))?,
-            )
+            let fields = json!({
+                "node": node_id, "taskRef": task_ref,
+                "server": call.server, "tool": call.tool,
+                "args": call.args, "argsSha256": args_sha256,
+                "callContext":call_context,
+            });
+            let seq = self
+                .emit(EventType::ToolCallIntent, fields)
+                .map_err(|e| TaskFailure::new(ErrorClass::ArtifactIo, e.to_string()))?;
+            if is_mutation {
+                self.pending_uncertain.push(PendingIntent {
+                    seq,
+                    node: node_id.to_owned(),
+                    task_ref: task_ref.clone(),
+                    server: call.server.clone(),
+                    tool: call.tool.clone(),
+                });
+            }
+            Some(seq)
         } else {
             None
         };
@@ -2397,17 +2580,6 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             ));
         }
 
-        let is_mutation = self.gateway.tool_class(&call.server, &call.tool)
-            == trollm_mcp::policy::ToolClass::Mutation
-            || self
-                .plan
-                .mcp
-                .policies
-                .get(&fqn)
-                .and_then(|p| p.get("class"))
-                .and_then(Value::as_str)
-                == Some("mutation");
-        let previous_mutation_outcome = self.mutation_outcome;
         if is_mutation {
             self.mutation_outcome = crate::state::MutationOutcome::Unknown;
         }
@@ -2448,12 +2620,6 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                 return Err(failure);
             }
         };
-        if is_mutation
-            && !selected_prepared
-            && previous_mutation_outcome != crate::state::MutationOutcome::Unknown
-        {
-            self.mutation_outcome = crate::state::MutationOutcome::Returned;
-        }
         let call_ms = t0.elapsed().as_millis() as u64;
 
         let gateway_result_bytes = crate::json_size::compact_json_bytes(&result.content_for_model)
@@ -2487,6 +2653,13 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             }),
         )
         .map_err(|e| TaskFailure::new(ErrorClass::ArtifactIo, e.to_string()))?;
+        if let Some(seq) = intent_seq.filter(|_| is_mutation) {
+            self.pending_uncertain.retain(|intent| intent.seq != seq);
+            self.unsafe_completed_replay = true;
+        }
+        if is_mutation && !selected_prepared {
+            self.mutation_outcome = crate::state::MutationOutcome::Returned;
+        }
 
         for art in &result.artifacts {
             if let Ok(bytes) = std::fs::read(art) {
@@ -2526,7 +2699,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                     .map_err(|e| TaskFailure::new(ErrorClass::ArtifactIo,e.to_string()))?.sha256,
             })).map_err(|e| TaskFailure::new(ErrorClass::ArtifactIo,e.to_string()))?;
             self.selected_call_pending = false;
-            if is_mutation && previous_mutation_outcome != crate::state::MutationOutcome::Unknown {
+            if is_mutation {
                 self.mutation_outcome = crate::state::MutationOutcome::Returned;
             }
         }
@@ -3618,6 +3791,11 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
     /// On resume, an intent without a result triggers the task's onUncertain
     /// policy (§6).
     fn handle_recovery(&mut self) -> anyhow::Result<()> {
+        if self.selected_call_pending {
+            return self.finish_failed(
+                "selected preparation outcome acknowledgement pending; execution replay refused",
+            );
+        }
         // The snapshot watermark identifies committed node/cursor boundaries,
         // even when this node is legitimately revisited. A completed mutation
         // outside that prefix has no resumable generation state: do not replay.
@@ -3629,22 +3807,8 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
     }
 
     fn handle_uncertain(&mut self) -> anyhow::Result<()> {
-        let pending = std::mem::take(&mut self.pending_uncertain);
-        if let Some(intent) = pending.into_iter().next() {
-            let policy = self
-                .registry
-                .task(&intent.task_ref)
-                .and_then(|t| t.mutations.as_ref())
-                .map(|m| m.on_uncertain);
-            let detail = match policy {
-                Some(OnUncertain::RefetchState) =>
-                    "onUncertain=refetch-state: reconciliation is not implemented; write may have applied",
-                Some(OnUncertain::FailRun) | None => "onUncertain=fail-run: write may have applied",
-            };
-            let reason = format!(
-                "uncertain mutation {}.{} ({detail})",
-                intent.server, intent.tool
-            );
+        if let Some(intent) = self.pending_uncertain.first() {
+            let reason = self.uncertain_mutation_reason(intent);
             self.emit(
                 EventType::Error,
                 json!({ "class": ErrorClass::McpError.as_str(), "detail": reason, "node": intent.node }),
@@ -3652,6 +3816,23 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             return self.finish_failed(&reason);
         }
         Ok(())
+    }
+
+    fn uncertain_mutation_reason(&self, intent: &PendingIntent) -> String {
+        let policy = self
+            .registry
+            .task(&intent.task_ref)
+            .and_then(|t| t.mutations.as_ref())
+            .map(|m| m.on_uncertain);
+        let detail = match policy {
+            Some(OnUncertain::RefetchState) =>
+                "onUncertain=refetch-state: reconciliation is not implemented; write may have applied",
+            Some(OnUncertain::FailRun) | None => "onUncertain=fail-run: write may have applied",
+        };
+        format!(
+            "uncertain mutation {}.{} (intent {}): {detail}",
+            intent.server, intent.tool, intent.seq
+        )
     }
 }
 

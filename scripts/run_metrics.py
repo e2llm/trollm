@@ -97,6 +97,7 @@ def summarize(streams):
     direct_steps = set()
     attempt_stats = {key: Stats() for key in ATTEMPT_FIELDS}
     model_stats = {key: Stats() for key in MODEL_FIELDS + MODEL_PHASES}
+    first_sample = Stats()
     tool_stats = {"ms": Stats(), "gatewayResultCompactJsonUtf8Bytes": Stats(), "toolResultContextCandidateUtf8Bytes": Stats()}
     size_stats = {stage: Stats() for stage in SIZE_STAGES}
     gateway_stats = {key: Stats() for key in GATEWAY_PHASES}
@@ -165,6 +166,9 @@ def summarize(streams):
                     model_stats[key].add(event.get(key))
                 for key in MODEL_PHASES:
                     model_stats[key].add(diagnostics.get(key))
+                model_io = event.get("modelIo")
+                first_sample.add(model_io.get("firstSampledTokenMs") if isinstance(model_io, dict)
+                                 and model_io.get("format") == "trollm.model-io.v1" else None)
             elif ty == "tool_call_intent":
                 call = context_key(event.get("callContext"), call=True)
                 if call is None:
@@ -221,6 +225,10 @@ def summarize(streams):
     counts["matchedMainProxyCalls"] = len(main_calls & proxy_calls)
     counts["mainCallsWithoutProxy"] = len(main_calls - proxy_calls)
     counts["proxyCallsWithoutMain"] = len(proxy_calls - main_calls)
+    # A first token is an overlapping milestone measured only by supporting
+    # adapters. Preserve the historical report shape when none was measured.
+    if first_sample.known:
+        model_stats["firstSampledTokenMs"] = first_sample
     return {"schemaVersion": 1, "counts": counts,
             "attempt": {key: stats.value() for key, stats in attempt_stats.items()},
             "model": {key: stats.value() for key, stats in model_stats.items()},

@@ -1,0 +1,496 @@
+{
+  "contentCalls": 0,
+  "device": {
+    "abi": "x86_64",
+    "androidSdk": 33,
+    "apkSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "applicationId": "com.trollm.app.diagnostic",
+    "firmwareBuild": "stub",
+    "manufacturer": "test",
+    "model": "stub",
+    "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "socManufacturer": "",
+    "socModel": ""
+  },
+  "deviceSamples": [],
+  "deviceSampling": {
+    "memory": "Debug.getMemoryInfo totalPss, app process, KiB",
+    "nominalIntervalMs": 1000,
+    "thermal": "PowerManager.currentThermalStatus ordinal"
+  },
+  "flowSha256": "8efb79bfcc092c53deb170b1d5f134ac06769ec26cce344344323f84fd2f5a18",
+  "format": "trollm.android-diagnostic.v1",
+  "installationSha256": "35aef6ba382960ae5a130f9d6445093f397449bdb26f1a569a31e9cc2fd19178",
+  "level": "receipts",
+  "modelCalls": [
+    {
+      "caseId": "initial",
+      "diagnostics": {
+        "generationMs": null,
+        "loadMs": null,
+        "prefillMs": null,
+        "preparationAsync": null,
+        "preparationWaitMs": null,
+        "prepareMs": null,
+        "settings": {
+          "backend": null,
+          "batchTokens": null,
+          "configuredBatchThreads": null,
+          "configuredContextTokens": null,
+          "configuredThreads": null,
+          "engine": null,
+          "microBatchTokens": null
+        },
+        "totalMs": null,
+        "weightVerifyMs": null
+      },
+      "eventSha256": "137348392914abe45e12d00a0eb01dc9d36f36278258c463fea25d7e00145466",
+      "failed": false,
+      "finishReason": "stop",
+      "grammarSha256": null,
+      "modelCallOrdinal": 1,
+      "modelIo": {
+        "firstSampledTokenMs": null,
+        "maxDuration": {
+          "nanos": 0,
+          "secs": 35
+        },
+        "maxTokens": 32,
+        "response": {
+          "sha256": "733cb5e3f3059754bac536ddfe923e9e77f182d825ce226c5622f4989ace35aa",
+          "utf8Bytes": 19
+        },
+        "stopSha256": []
+      },
+      "ms": 0,
+      "nodeSha256": "ac1b5c0961a7269b6a053ee64276ed0e20a7f48aefb9f67519539d23aaf10149",
+      "requestPromptSha256": "97bbd7667a4191e26a4bd0681c65620519b5ecab3309298553e4e839ef55f6a9",
+      "requestPromptUtf8Bytes": 393,
+      "seq": 4,
+      "slotSha256": "7a367de46cb65e4e16a44305c7965173b430b4f16a0171c730c7ec4221608ae3",
+      "taskRefSha256": "ac1b5c0961a7269b6a053ee64276ed0e20a7f48aefb9f67519539d23aaf10149",
+      "tokensIn": 66,
+      "tokensOut": 4,
+      "trialOutcome": "response"
+    },
+    {
+      "caseId": "delivery-1",
+      "diagnostics": {
+        "generationMs": null,
+        "loadMs": null,
+        "prefillMs": null,
+        "preparationAsync": null,
+        "preparationWaitMs": null,
+        "prepareMs": null,
+        "settings": {
+          "backend": null,
+          "batchTokens": null,
+          "configuredBatchThreads": null,
+          "configuredContextTokens": null,
+          "configuredThreads": null,
+          "engine": null,
+          "microBatchTokens": null
+        },
+        "totalMs": null,
+        "weightVerifyMs": null
+      },
+      "eventSha256": "2e5d74a3f0d194ab0e13edcc553b78ba85685eb9a492c0df4b1b993a9cd942ee",
+      "failed": false,
+      "finishReason": "stop",
+      "grammarSha256": null,
+      "modelCallOrdinal": 1,
+      "modelIo": {
+        "firstSampledTokenMs": null,
+        "maxDuration": {
+          "nanos": 0,
+          "secs": 35
+        },
+        "maxTokens": 32,
+        "response": {
+          "sha256": "733cb5e3f3059754bac536ddfe923e9e77f182d825ce226c5622f4989ace35aa",
+          "utf8Bytes": 19
+        },
+        "stopSha256": []
+      },
+      "ms": 0,
+      "nodeSha256": "0b220df1969115139ffebb337981298d243a44f84dad5d20d7e7da5fdb34de43",
+      "requestPromptSha256": "97bbd7667a4191e26a4bd0681c65620519b5ecab3309298553e4e839ef55f6a9",
+      "requestPromptUtf8Bytes": 393,
+      "seq": 9,
+      "slotSha256": "7a367de46cb65e4e16a44305c7965173b430b4f16a0171c730c7ec4221608ae3",
+      "taskRefSha256": "0b220df1969115139ffebb337981298d243a44f84dad5d20d7e7da5fdb34de43",
+      "tokensIn": 66,
+      "tokensOut": 4,
+      "trialOutcome": "response"
+    },
+    {
+      "caseId": "fit-1",
+      "diagnostics": {
+        "generationMs": null,
+        "loadMs": null,
+        "prefillMs": null,
+        "preparationAsync": null,
+        "preparationWaitMs": null,
+        "prepareMs": null,
+        "settings": {
+          "backend": null,
+          "batchTokens": null,
+          "configuredBatchThreads": null,
+          "configuredContextTokens": null,
+          "configuredThreads": null,
+          "engine": null,
+          "microBatchTokens": null
+        },
+        "totalMs": null,
+        "weightVerifyMs": null
+      },
+      "eventSha256": "f627fe7536a880119c38d1d469094d722064a3226d6ae5af7b2f8273fe485eef",
+      "failed": false,
+      "finishReason": "stop",
+      "grammarSha256": null,
+      "modelCallOrdinal": 1,
+      "modelIo": {
+        "firstSampledTokenMs": null,
+        "maxDuration": {
+          "nanos": 0,
+          "secs": 35
+        },
+        "maxTokens": 32,
+        "response": {
+          "sha256": "733cb5e3f3059754bac536ddfe923e9e77f182d825ce226c5622f4989ace35aa",
+          "utf8Bytes": 19
+        },
+        "stopSha256": []
+      },
+      "ms": 0,
+      "nodeSha256": "f1ea62898becf7643ee57972cb6dd7c90df73b56ac88d7b8976d67d043f23988",
+      "requestPromptSha256": "c47710f3c11693dbaad02bd6bd7506780a0c617da33396130b799985b783cf25",
+      "requestPromptUtf8Bytes": 405,
+      "seq": 14,
+      "slotSha256": "7a367de46cb65e4e16a44305c7965173b430b4f16a0171c730c7ec4221608ae3",
+      "taskRefSha256": "f1ea62898becf7643ee57972cb6dd7c90df73b56ac88d7b8976d67d043f23988",
+      "tokensIn": 75,
+      "tokensOut": 4,
+      "trialOutcome": "response"
+    },
+    {
+      "caseId": "delivery-2",
+      "diagnostics": {
+        "generationMs": null,
+        "loadMs": null,
+        "prefillMs": null,
+        "preparationAsync": null,
+        "preparationWaitMs": null,
+        "prepareMs": null,
+        "settings": {
+          "backend": null,
+          "batchTokens": null,
+          "configuredBatchThreads": null,
+          "configuredContextTokens": null,
+          "configuredThreads": null,
+          "engine": null,
+          "microBatchTokens": null
+        },
+        "totalMs": null,
+        "weightVerifyMs": null
+      },
+      "eventSha256": "5d7da1efd0dc50927cb3103eacfa15def688e16b77faae42d8ceb0ac33b047cf",
+      "failed": false,
+      "finishReason": "stop",
+      "grammarSha256": null,
+      "modelCallOrdinal": 1,
+      "modelIo": {
+        "firstSampledTokenMs": null,
+        "maxDuration": {
+          "nanos": 0,
+          "secs": 35
+        },
+        "maxTokens": 32,
+        "response": {
+          "sha256": "733cb5e3f3059754bac536ddfe923e9e77f182d825ce226c5622f4989ace35aa",
+          "utf8Bytes": 19
+        },
+        "stopSha256": []
+      },
+      "ms": 0,
+      "nodeSha256": "99f093fbe4fed16a9e403c361c7c39e954f49ff6332527cc853f202c5d95925f",
+      "requestPromptSha256": "97bbd7667a4191e26a4bd0681c65620519b5ecab3309298553e4e839ef55f6a9",
+      "requestPromptUtf8Bytes": 393,
+      "seq": 19,
+      "slotSha256": "7a367de46cb65e4e16a44305c7965173b430b4f16a0171c730c7ec4221608ae3",
+      "taskRefSha256": "99f093fbe4fed16a9e403c361c7c39e954f49ff6332527cc853f202c5d95925f",
+      "tokensIn": 66,
+      "tokensOut": 4,
+      "trialOutcome": "response"
+    },
+    {
+      "caseId": "fit-2",
+      "diagnostics": {
+        "generationMs": null,
+        "loadMs": null,
+        "prefillMs": null,
+        "preparationAsync": null,
+        "preparationWaitMs": null,
+        "prepareMs": null,
+        "settings": {
+          "backend": null,
+          "batchTokens": null,
+          "configuredBatchThreads": null,
+          "configuredContextTokens": null,
+          "configuredThreads": null,
+          "engine": null,
+          "microBatchTokens": null
+        },
+        "totalMs": null,
+        "weightVerifyMs": null
+      },
+      "eventSha256": "9517e1549f722d85cf1d8020058ebdf2e3c9ac0685769defe2c2a1c47ca5322f",
+      "failed": false,
+      "finishReason": "stop",
+      "grammarSha256": null,
+      "modelCallOrdinal": 1,
+      "modelIo": {
+        "firstSampledTokenMs": null,
+        "maxDuration": {
+          "nanos": 0,
+          "secs": 35
+        },
+        "maxTokens": 32,
+        "response": {
+          "sha256": "733cb5e3f3059754bac536ddfe923e9e77f182d825ce226c5622f4989ace35aa",
+          "utf8Bytes": 19
+        },
+        "stopSha256": []
+      },
+      "ms": 0,
+      "nodeSha256": "4e4247a43186eb990c8bf6d4a2189919b6ec6d472293b9636f269f680a807e03",
+      "requestPromptSha256": "c47710f3c11693dbaad02bd6bd7506780a0c617da33396130b799985b783cf25",
+      "requestPromptUtf8Bytes": 405,
+      "seq": 24,
+      "slotSha256": "7a367de46cb65e4e16a44305c7965173b430b4f16a0171c730c7ec4221608ae3",
+      "taskRefSha256": "4e4247a43186eb990c8bf6d4a2189919b6ec6d472293b9636f269f680a807e03",
+      "tokensIn": 75,
+      "tokensOut": 4,
+      "trialOutcome": "response"
+    },
+    {
+      "caseId": "delivery-3",
+      "diagnostics": {
+        "generationMs": null,
+        "loadMs": null,
+        "prefillMs": null,
+        "preparationAsync": null,
+        "preparationWaitMs": null,
+        "prepareMs": null,
+        "settings": {
+          "backend": null,
+          "batchTokens": null,
+          "configuredBatchThreads": null,
+          "configuredContextTokens": null,
+          "configuredThreads": null,
+          "engine": null,
+          "microBatchTokens": null
+        },
+        "totalMs": null,
+        "weightVerifyMs": null
+      },
+      "eventSha256": "7043d58dca5e439f89480d7e7307e88692d22b11dc4c8549dba12a671055587f",
+      "failed": false,
+      "finishReason": "stop",
+      "grammarSha256": null,
+      "modelCallOrdinal": 1,
+      "modelIo": {
+        "firstSampledTokenMs": null,
+        "maxDuration": {
+          "nanos": 0,
+          "secs": 35
+        },
+        "maxTokens": 32,
+        "response": {
+          "sha256": "733cb5e3f3059754bac536ddfe923e9e77f182d825ce226c5622f4989ace35aa",
+          "utf8Bytes": 19
+        },
+        "stopSha256": []
+      },
+      "ms": 0,
+      "nodeSha256": "856d868f1e63efa8f6ced454229afdbad47df07fa417d28860130ab0edc9533d",
+      "requestPromptSha256": "97bbd7667a4191e26a4bd0681c65620519b5ecab3309298553e4e839ef55f6a9",
+      "requestPromptUtf8Bytes": 393,
+      "seq": 29,
+      "slotSha256": "7a367de46cb65e4e16a44305c7965173b430b4f16a0171c730c7ec4221608ae3",
+      "taskRefSha256": "856d868f1e63efa8f6ced454229afdbad47df07fa417d28860130ab0edc9533d",
+      "tokensIn": 66,
+      "tokensOut": 4,
+      "trialOutcome": "response"
+    },
+    {
+      "caseId": "fit-3",
+      "diagnostics": {
+        "generationMs": null,
+        "loadMs": null,
+        "prefillMs": null,
+        "preparationAsync": null,
+        "preparationWaitMs": null,
+        "prepareMs": null,
+        "settings": {
+          "backend": null,
+          "batchTokens": null,
+          "configuredBatchThreads": null,
+          "configuredContextTokens": null,
+          "configuredThreads": null,
+          "engine": null,
+          "microBatchTokens": null
+        },
+        "totalMs": null,
+        "weightVerifyMs": null
+      },
+      "eventSha256": "fb2c5df6096be1d02b1f2b36976cbc0d553fbfab6b1a6bf32e4f4f9d0298f844",
+      "failed": false,
+      "finishReason": "stop",
+      "grammarSha256": null,
+      "modelCallOrdinal": 1,
+      "modelIo": {
+        "firstSampledTokenMs": null,
+        "maxDuration": {
+          "nanos": 0,
+          "secs": 35
+        },
+        "maxTokens": 32,
+        "response": {
+          "sha256": "733cb5e3f3059754bac536ddfe923e9e77f182d825ce226c5622f4989ace35aa",
+          "utf8Bytes": 19
+        },
+        "stopSha256": []
+      },
+      "ms": 0,
+      "nodeSha256": "7a3509762364f8b772413eccbe351302498667273539426a89d265b51a160ec4",
+      "requestPromptSha256": "c47710f3c11693dbaad02bd6bd7506780a0c617da33396130b799985b783cf25",
+      "requestPromptUtf8Bytes": 405,
+      "seq": 34,
+      "slotSha256": "7a367de46cb65e4e16a44305c7965173b430b4f16a0171c730c7ec4221608ae3",
+      "taskRefSha256": "7a3509762364f8b772413eccbe351302498667273539426a89d265b51a160ec4",
+      "tokensIn": 75,
+      "tokensOut": 4,
+      "trialOutcome": "response"
+    }
+  ],
+  "modelCheck": {
+    "archiveSha256": "fadeb9d7de64f80052a78a78b6f4aeb88b8ddd4c0c05145c023218cdcaef0e0f",
+    "format": "trollm.android-model-check.v1",
+    "limits": {
+      "callTimeoutS": 35,
+      "maxOutputTokens": 32,
+      "runTimeoutS": 300
+    },
+    "loadReceiptSeq": null,
+    "modelSizeBytes": 4,
+    "outcomes": {
+      "different": 0,
+      "error": 0,
+      "exact": 0,
+      "length": 0,
+      "missing": 0,
+      "timeout": 0,
+      "unverified": 7
+    },
+    "referencesSha256": "120af14953a0acf2a55909c54dadf3308c9410d2d3ab2c171057875c3207c685",
+    "retainedByCase": {
+      "delivery": {
+        "callMs": null,
+        "decodeMs": null,
+        "prefillMs": null,
+        "successfulCalls": 0
+      },
+      "fit": {
+        "callMs": null,
+        "decodeMs": null,
+        "prefillMs": null,
+        "successfulCalls": 0
+      }
+    },
+    "trials": [
+      {
+        "case": "delivery",
+        "outcome": "unverified",
+        "phase": "first-worker-call",
+        "receiptSeq": 4,
+        "referenceSha256": "7453b99e349becefbc930270841bd12a3dc6fbd1490b2870ca74df47d354d1af",
+        "referenceUtf8Bytes": 16,
+        "taskRef": "initial"
+      },
+      {
+        "case": "delivery",
+        "outcome": "unverified",
+        "phase": "unknown",
+        "receiptSeq": 9,
+        "referenceSha256": "7453b99e349becefbc930270841bd12a3dc6fbd1490b2870ca74df47d354d1af",
+        "referenceUtf8Bytes": 16,
+        "taskRef": "delivery-1"
+      },
+      {
+        "case": "fit",
+        "outcome": "unverified",
+        "phase": "unknown",
+        "receiptSeq": 14,
+        "referenceSha256": "1bf19a0b4241e3feb2190208b109b95c63d776dcd138ca3d54a62960225c20f3",
+        "referenceUtf8Bytes": 22,
+        "taskRef": "fit-1"
+      },
+      {
+        "case": "delivery",
+        "outcome": "unverified",
+        "phase": "unknown",
+        "receiptSeq": 19,
+        "referenceSha256": "7453b99e349becefbc930270841bd12a3dc6fbd1490b2870ca74df47d354d1af",
+        "referenceUtf8Bytes": 16,
+        "taskRef": "delivery-2"
+      },
+      {
+        "case": "fit",
+        "outcome": "unverified",
+        "phase": "unknown",
+        "receiptSeq": 24,
+        "referenceSha256": "1bf19a0b4241e3feb2190208b109b95c63d776dcd138ca3d54a62960225c20f3",
+        "referenceUtf8Bytes": 22,
+        "taskRef": "fit-2"
+      },
+      {
+        "case": "delivery",
+        "outcome": "unverified",
+        "phase": "unknown",
+        "receiptSeq": 29,
+        "referenceSha256": "7453b99e349becefbc930270841bd12a3dc6fbd1490b2870ca74df47d354d1af",
+        "referenceUtf8Bytes": 16,
+        "taskRef": "delivery-3"
+      },
+      {
+        "case": "fit",
+        "outcome": "unverified",
+        "phase": "unknown",
+        "receiptSeq": 34,
+        "referenceSha256": "1bf19a0b4241e3feb2190208b109b95c63d776dcd138ca3d54a62960225c20f3",
+        "referenceUtf8Bytes": 22,
+        "taskRef": "fit-3"
+      }
+    ]
+  },
+  "models": [
+    {
+      "contextTokens": 3072,
+      "engine": "llamaCpp",
+      "modelSha256": "725c546b990dd1b41f3d5791b37c3c0edcb1f08cf150bdae32a73dfd166e02d7",
+      "slotSha256": "7a367de46cb65e4e16a44305c7965173b430b4f16a0171c730c7ec4221608ae3",
+      "temperature": 0.2,
+      "topP": 0.9
+    }
+  ],
+  "nativeRuntime": "trollm-uniffi",
+  "omittedContentCalls": 0,
+  "omittedDeviceSamples": 0,
+  "omittedReceipts": 0,
+  "resumedWorker": false,
+  "runId": "fe806a75-381a-4215-8c09-809d5d10081b",
+  "workerElapsedMs": 84,
+  "workerId": "1160a072-ef32-4767-8be4-446c160fb333",
+  "workerState": "succeeded"
+}

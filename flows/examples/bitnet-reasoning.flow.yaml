@@ -1,0 +1,36 @@
+# Experimental, source-only BitNet prose example; requires a bitnet-capable APK.
+schemaVersion: ledger.execution-plan.v1
+id: bitnet-reasoning
+version: 1
+
+input:
+  promptTemplate: "Assess the supplied premise: {{ user_input }}"
+
+limits:
+  maxSteps: 2
+  maxReasonerCalls: 1
+  maxTokensTotal: 4096
+  timeoutS: 120
+  artifactMaxMb: 1
+onLimit: abort
+
+setup:
+  path: bitnet-reasoning.setup.json
+  sha256: 492d5b523f932f9b4342bee666489afcab421ef12b38e5f9d0fd5be90fb83806
+
+models:
+  reasoner: { ctx: 2048 }
+
+mcp:
+  servers: []
+  policies: {}
+
+entryStep: assess
+nodes:
+  assess:
+    kind: task
+    taskRef: assess-premise
+    onVerified: done
+  done:
+    kind: end
+    outcome: succeeded

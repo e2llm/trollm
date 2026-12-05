@@ -309,16 +309,25 @@ def check_calculator(client, run_timeout):
     check_history(client, run_id, sha)
 
 
-def check_native_summary(client, model_timeout, run_timeout):
+def check_native_report(client, backend, model_timeout, run_timeout):
+    require(backend in ("llama", "bitnet"), "Real-model checks require a native backend.")
+    if backend == "bitnet":
+        flow_id, title = "bitnet-reasoning", "BitNet prose reasoning"
+        user_input = "The receipt is 80.09 and the budget is 80.00. Is it over budget? Answer yes or no."
+    else:
+        flow_id, title, user_input = "text-summary", "Summarize text", SUMMARY_INPUT
     flows = client.json("/api/flows")["flows"]
-    matches = [flow for flow in flows if flow.get("id") == "text-summary" and flow.get("title") == "Summarize text"]
-    require(len(matches) == 1, "Expected exactly one installed Summarize text starter.")
+    matches = [flow for flow in flows if flow.get("id") == flow_id and flow.get("title") == title]
+    require(len(matches) == 1, f"Expected exactly one installed {title} flow.")
     flow = matches[0]
     sha = flow.get("sha256")
-    require(isinstance(sha, str) and re.fullmatch(r"[a-f0-9]{64}", sha), "The summary starter lacks a valid checksum.")
+    require(isinstance(sha, str) and re.fullmatch(r"[a-f0-9]{64}", sha), "The selected flow lacks a valid checksum.")
     pins = flow["setup"]["models"]
-    require(isinstance(pins, dict) and pins, "The summary starter does not declare pinned model files.")
+    require(isinstance(pins, dict) and pins, "The selected flow does not declare pinned model files.")
 
+    if backend == "bitnet":
+        require(any(pin.get("engine") == "bitnet" for pin in pins.values()),
+                "The selected flow does not declare a BitNet reasoner.")
     path = f"/api/flows/{sha}"
     deadline = time.monotonic() + model_timeout
     requested = set()
@@ -326,7 +335,7 @@ def check_native_summary(client, model_timeout, run_timeout):
         readiness = client.json(path, timeout=min(HTTP_TIMEOUT, max(0.1, deadline - time.monotonic())))
         models = readiness["models"]
         require(len(models) == len(pins) and {model["slot"] for model in models} == pins.keys(),
-                "Readiness did not include all pinned summary models.")
+                "Readiness did not include all pinned models.")
         for model in models:
             slot = model["slot"]
             status = model["status"]
@@ -340,18 +349,18 @@ def check_native_summary(client, model_timeout, run_timeout):
                 )
                 requested.add(slot)
             else:
-                require(status in ("ready", "downloading"), "The pinned summary model download stopped before it was ready.")
+                require(status in ("ready", "downloading"), "The pinned model download stopped before it was ready.")
         if readiness.get("canStart") is True and all(model["status"] == "ready" for model in models):
             break
         time.sleep(min(1, max(0, deadline - time.monotonic())))
     else:
-        raise SmokeError("The summary starter did not become ready within its model time limit.")
+        raise SmokeError("The selected flow did not become ready within its model time limit.")
 
-    run_id = start(client, sha, SUMMARY_INPUT)
+    run_id = start(client, sha, user_input)
     run, events = wait_for_run(client, run_id, sha, run_timeout)
     report = run.get("report")
     require(events["model_call"] >= 1 and isinstance(report, str) and report.strip(),
-            "The native summary did not produce a saved report.")
+            "The native model did not produce a saved report.")
     check_history(client, run_id, sha, report)
 
 
@@ -364,7 +373,7 @@ def smoke(client, args, passphrase):
         error_code(client.json("/api/flows", origin="https://outside.example.invalid", status=403), "ORIGIN_DENIED")
         check_calculator(client, args.run_timeout)
         if args.real_model:
-            check_native_summary(client, args.model_timeout, args.run_timeout)
+            check_native_report(client, args.expect_backend, args.model_timeout, args.run_timeout)
     except BaseException:
         with suppress(SmokeError):
             client.json("/api/session", method="DELETE")
@@ -375,7 +384,7 @@ def smoke(client, args, passphrase):
     client.token = ""
     print(f"Desktop {args.expect_backend} smoke passed. Verified built assets, HTTP guards, import, inspection, idempotent Start, exact calculation and saved history.")
     if args.real_model:
-        print("The llama starter produced a nonempty report and returned it again from the saved run.")
+        print("The selected native flow produced a nonempty report and returned it again from the saved run.")
 
 
 def seconds(value):
@@ -392,13 +401,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", required=True, help="Configured desktop origin")
     parser.add_argument("--passphrase", help="Disposable vault passphrase. Prefer TROLLM_DESKTOP_TEST_PASSPHRASE.")
-    parser.add_argument("--expect-backend", required=True, choices=("llama", "stub"))
-    parser.add_argument("--real-model", action="store_true", help="Explicitly allow download and execution of the llama summary starter")
+    parser.add_argument("--expect-backend", required=True, choices=("llama", "bitnet", "stub"))
+    parser.add_argument("--real-model", action="store_true", help="Allow the pinned model transfer and run the summary starter or installed BitNet pilot")
     parser.add_argument("--model-timeout", type=seconds, default=900, help="Seconds to wait for model readiness (default 900)")
     parser.add_argument("--run-timeout", type=seconds, default=180, help="Seconds to wait for a run (default 180)")
     args = parser.parse_args()
-    if args.real_model and args.expect_backend != "llama":
-        parser.error("--real-model requires --expect-backend llama")
+    if args.real_model and args.expect_backend == "stub":
+        parser.error("--real-model requires --expect-backend llama or bitnet")
     passphrase = args.passphrase or os.environ.get("TROLLM_DESKTOP_TEST_PASSPHRASE")
     if not passphrase:
         parser.error("Set TROLLM_DESKTOP_TEST_PASSPHRASE or provide --passphrase")

@@ -1,0 +1,337 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "trollm terminal execution metrics, version 1",
+  "description": "Numerical observations and byte fingerprints from a terminal run. The reader also validates wire tokens, size, aggregate coverage and consistency. Mutation associations do not verify external effects.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format", "executionSha256", "flowSha256", "outcome", "main", "proxy", "mutations", "summary"
+  ],
+  "properties": {
+    "format": {"const": "trollm.execution-metrics.v1"},
+    "executionSha256": {"$ref": "#/$defs/digest"},
+    "flowSha256": {
+      "anyOf": [
+        {"type": "null"},
+        {"$ref": "#/$defs/digest"}
+      ]
+    },
+    "outcome": {
+      "enum": [
+        "succeeded", "failed", "cancelled", "partial", "other"
+      ]
+    },
+    "main": {"$ref": "#/$defs/main"},
+    "proxy": {
+      "anyOf": [
+        {"type": "null"},
+        {"$ref": "#/$defs/stream"}
+      ]
+    },
+    "mutations": {"$ref": "#/$defs/mutations"},
+    "summary": {"$ref": "#/$defs/summary"}
+  },
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "uint": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "positive": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "stream": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sha256", "records", "firstSeq", "lastSeq", "sequenceDiscontinuities"
+      ],
+      "properties": {
+        "sha256": {"$ref": "#/$defs/digest"},
+        "records": {"$ref": "#/$defs/uint"},
+        "firstSeq": {
+          "anyOf": [
+            {"type": "null"},
+            {"$ref": "#/$defs/positive"}
+          ]
+        },
+        "lastSeq": {
+          "anyOf": [
+            {"type": "null"},
+            {"$ref": "#/$defs/positive"}
+          ]
+        },
+        "sequenceDiscontinuities": {"$ref": "#/$defs/uint"}
+      },
+      "if": {
+        "properties": {
+          "records": {"const": 0}
+        }
+      },
+      "then": {
+        "properties": {
+          "firstSeq": {"type": "null"},
+          "lastSeq": {"type": "null"},
+          "sequenceDiscontinuities": {"const": 0}
+        }
+      },
+      "else": {
+        "properties": {
+          "firstSeq": {"$ref": "#/$defs/positive"},
+          "lastSeq": {"$ref": "#/$defs/positive"}
+        }
+      }
+    },
+    "main": {
+      "allOf": [
+        {"$ref": "#/$defs/stream"},
+        {
+          "properties": {
+            "records": {"minimum": 2}
+          }
+        }
+      ]
+    },
+    "mutations": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "intentRecords", "linkedResultRecords"
+      ],
+      "properties": {
+        "intentRecords": {"$ref": "#/$defs/uint"},
+        "linkedResultRecords": {"$ref": "#/$defs/uint"}
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion", "counts", "attempt", "model", "tool", "proxySize", "gateway"
+      ],
+      "properties": {
+        "schemaVersion": {"const": 1},
+        "counts": {"$ref": "#/$defs/counts"},
+        "attempt": {"$ref": "#/$defs/attempt"},
+        "model": {"$ref": "#/$defs/model"},
+        "tool": {"$ref": "#/$defs/tool"},
+        "proxySize": {"$ref": "#/$defs/proxySize"},
+        "gateway": {"$ref": "#/$defs/gateway"}
+      }
+    },
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "records", "malformedRecords", "attempts", "attemptMeasurements", "incompleteAttempts",
+        "duplicateAttemptMeasurements", "partialAttemptMeasurements", "modelCalls", "modelFailures",
+        "duplicateModelCalls", "asyncPreparationModelCalls", "toolCalls", "toolFailures", "toolIntents",
+        "incompleteToolCalls", "duplicateToolCalls", "proxyObservations", "unknownAttemptIdentity",
+        "unknownModelIdentity", "unknownToolIdentity", "unknownProxyIdentity", "unknownToolIntentIdentity",
+        "matchedMainProxyCalls", "mainCallsWithoutProxy", "proxyCallsWithoutMain", "duplicateProxyObservations",
+        "unknownSizeStages"
+      ],
+      "properties": {
+        "records": {"$ref": "#/$defs/uint"},
+        "malformedRecords": {"const": 0},
+        "attempts": {"$ref": "#/$defs/uint"},
+        "attemptMeasurements": {"$ref": "#/$defs/uint"},
+        "incompleteAttempts": {"$ref": "#/$defs/uint"},
+        "duplicateAttemptMeasurements": {"$ref": "#/$defs/uint"},
+        "partialAttemptMeasurements": {"$ref": "#/$defs/uint"},
+        "modelCalls": {"$ref": "#/$defs/uint"},
+        "modelFailures": {"$ref": "#/$defs/uint"},
+        "duplicateModelCalls": {"$ref": "#/$defs/uint"},
+        "asyncPreparationModelCalls": {"$ref": "#/$defs/uint"},
+        "toolCalls": {"$ref": "#/$defs/uint"},
+        "toolFailures": {"$ref": "#/$defs/uint"},
+        "toolIntents": {"$ref": "#/$defs/uint"},
+        "incompleteToolCalls": {"$ref": "#/$defs/uint"},
+        "duplicateToolCalls": {"$ref": "#/$defs/uint"},
+        "proxyObservations": {"$ref": "#/$defs/uint"},
+        "unknownAttemptIdentity": {"$ref": "#/$defs/uint"},
+        "unknownModelIdentity": {"$ref": "#/$defs/uint"},
+        "unknownToolIdentity": {"$ref": "#/$defs/uint"},
+        "unknownProxyIdentity": {"$ref": "#/$defs/uint"},
+        "unknownToolIntentIdentity": {"$ref": "#/$defs/uint"},
+        "matchedMainProxyCalls": {"$ref": "#/$defs/uint"},
+        "mainCallsWithoutProxy": {"$ref": "#/$defs/uint"},
+        "proxyCallsWithoutMain": {"$ref": "#/$defs/uint"},
+        "duplicateProxyObservations": {"const": 0},
+        "unknownSizeStages": {"$ref": "#/$defs/uint"},
+        "directToolSteps": {"$ref": "#/$defs/positive"},
+        "duplicateDirectToolSteps": {"$ref": "#/$defs/uint"},
+        "unknownDirectIdentity": {"$ref": "#/$defs/uint"}
+      },
+      "dependentRequired": {
+        "directToolSteps": [
+          "duplicateDirectToolSteps",
+          "unknownDirectIdentity"
+        ],
+        "duplicateDirectToolSteps": [
+          "directToolSteps",
+          "unknownDirectIdentity"
+        ],
+        "unknownDirectIdentity": [
+          "directToolSteps",
+          "duplicateDirectToolSteps"
+        ]
+      }
+    },
+    "attempt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "attemptObservedNs", "attemptInclusiveNs", "userHoldNs", "retryWaitNs", "activeObservedNs", "activeNs",
+        "eventRecords", "eventRecordBytes", "eventSerializeNs", "eventWriteFlushNs", "eventObserverNs",
+        "snapshotAttempts", "snapshotWrites", "snapshotBytes", "snapshotSerializeNs", "snapshotWriteRenameNs"
+      ],
+      "properties": {
+        "attemptObservedNs": {"$ref": "#/$defs/stats"},
+        "attemptInclusiveNs": {"$ref": "#/$defs/stats"},
+        "userHoldNs": {"$ref": "#/$defs/stats"},
+        "retryWaitNs": {"$ref": "#/$defs/stats"},
+        "activeObservedNs": {"$ref": "#/$defs/stats"},
+        "activeNs": {"$ref": "#/$defs/stats"},
+        "eventRecords": {"$ref": "#/$defs/stats"},
+        "eventRecordBytes": {"$ref": "#/$defs/stats"},
+        "eventSerializeNs": {"$ref": "#/$defs/stats"},
+        "eventWriteFlushNs": {"$ref": "#/$defs/stats"},
+        "eventObserverNs": {"$ref": "#/$defs/stats"},
+        "snapshotAttempts": {"$ref": "#/$defs/stats"},
+        "snapshotWrites": {"$ref": "#/$defs/stats"},
+        "snapshotBytes": {"$ref": "#/$defs/stats"},
+        "snapshotSerializeNs": {"$ref": "#/$defs/stats"},
+        "snapshotWriteRenameNs": {"$ref": "#/$defs/stats"}
+      }
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ms", "tokensIn", "tokensOut", "requestPromptUtf8Bytes", "promptAssemblyNs", "promptRenderNs", "totalMs",
+        "weightVerifyMs", "loadMs", "preparationWaitMs", "prepareMs", "prefillMs", "generationMs"
+      ],
+      "properties": {
+        "ms": {"$ref": "#/$defs/stats"},
+        "tokensIn": {"$ref": "#/$defs/stats"},
+        "tokensOut": {"$ref": "#/$defs/stats"},
+        "requestPromptUtf8Bytes": {"$ref": "#/$defs/stats"},
+        "promptAssemblyNs": {"$ref": "#/$defs/stats"},
+        "promptRenderNs": {"$ref": "#/$defs/stats"},
+        "totalMs": {"$ref": "#/$defs/stats"},
+        "weightVerifyMs": {"$ref": "#/$defs/stats"},
+        "loadMs": {"$ref": "#/$defs/stats"},
+        "preparationWaitMs": {"$ref": "#/$defs/stats"},
+        "prepareMs": {"$ref": "#/$defs/stats"},
+        "prefillMs": {"$ref": "#/$defs/stats"},
+        "generationMs": {"$ref": "#/$defs/stats"},
+        "firstSampledTokenMs": {
+          "allOf": [
+            {"$ref": "#/$defs/stats"},
+            {
+              "properties": {
+                "known": {"$ref": "#/$defs/positive"}
+              }
+            }
+          ]
+        }
+      }
+    },
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ms", "gatewayResultCompactJsonUtf8Bytes", "toolResultContextCandidateUtf8Bytes"
+      ],
+      "properties": {
+        "ms": {"$ref": "#/$defs/stats"},
+        "gatewayResultCompactJsonUtf8Bytes": {"$ref": "#/$defs/stats"},
+        "toolResultContextCandidateUtf8Bytes": {"$ref": "#/$defs/stats"}
+      }
+    },
+    "proxySize": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "raw_payload", "raw_page", "raw_error_payload", "complete_collection", "selected_page", "gateway_result",
+        "failed_result"
+      ],
+      "properties": {
+        "raw_payload": {"$ref": "#/$defs/stats"},
+        "raw_page": {"$ref": "#/$defs/stats"},
+        "raw_error_payload": {"$ref": "#/$defs/stats"},
+        "complete_collection": {"$ref": "#/$defs/stats"},
+        "selected_page": {"$ref": "#/$defs/stats"},
+        "gateway_result": {"$ref": "#/$defs/stats"},
+        "failed_result": {"$ref": "#/$defs/stats"}
+      }
+    },
+    "gateway": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "elapsedMs", "transportMs", "cacheReadMs", "resultAdmissionMs", "resultFinishMs"
+      ],
+      "properties": {
+        "elapsedMs": {"$ref": "#/$defs/stats"},
+        "transportMs": {"$ref": "#/$defs/stats"},
+        "cacheReadMs": {"$ref": "#/$defs/stats"},
+        "resultAdmissionMs": {"$ref": "#/$defs/stats"},
+        "resultFinishMs": {"$ref": "#/$defs/stats"}
+      }
+    },
+    "stats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "known", "unknown", "zero", "sum", "min", "max"
+      ],
+      "properties": {
+        "known": {"$ref": "#/$defs/uint"},
+        "unknown": {"$ref": "#/$defs/uint"},
+        "zero": {"$ref": "#/$defs/uint"},
+        "sum": {"$ref": "#/$defs/uint"},
+        "min": {
+          "anyOf": [
+            {"type": "null"},
+            {"$ref": "#/$defs/uint"}
+          ]
+        },
+        "max": {
+          "anyOf": [
+            {"type": "null"},
+            {"$ref": "#/$defs/uint"}
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "known": {"const": 0}
+        }
+      },
+      "then": {
+        "properties": {
+          "zero": {"const": 0},
+          "sum": {"const": 0},
+          "min": {"type": "null"},
+          "max": {"type": "null"}
+        }
+      },
+      "else": {
+        "properties": {
+          "min": {"$ref": "#/$defs/uint"},
+          "max": {"$ref": "#/$defs/uint"}
+        }
+      }
+    }
+  }
+}

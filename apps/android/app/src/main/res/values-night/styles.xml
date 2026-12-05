@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.Trollm" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#16181F</item>
+        <item name="android:windowBackground">#111815</item>
+        <item name="android:windowSplashScreenBackground">#111815</item>
+        <item name="android:colorAccent">#8BD9CC</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
     </style>

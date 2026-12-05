@@ -6,10 +6,10 @@ MCP, browser behavior, result accuracy or physical-phone acceptance.
 
 import argparse
 import hashlib
-import io
 import json
 from pathlib import Path
-import tarfile
+
+from bundle_paths import pack_bundle
 
 REPO = Path(__file__).resolve().parents[2]
 FLOW_ID = "native-paired-setup-probe"
@@ -95,19 +95,7 @@ def fixture_files():
 
 def build_bundle():
     files = fixture_files()
-    manifest = {
-        "format": "trollm.flow-bundle.v1", "entryFlow": f"{FLOW_ID}.flow.yaml",
-        "taskRegistry": f"{FLOW_ID}.tasks.yaml",
-        "files": [{"path": path, "sha256": hashlib.sha256(data).hexdigest()}
-                  for path, data in sorted(files.items())],
-    }
-    output = io.BytesIO()
-    with tarfile.open(fileobj=output, mode="w", format=tarfile.USTAR_FORMAT) as archive:
-        for path, data in sorted({"manifest.json": json_bytes(manifest), **files}.items()):
-            member = tarfile.TarInfo(path)
-            member.size, member.mode = len(data), 0o644
-            archive.addfile(member, io.BytesIO(data))
-    return output.getvalue()
+    return pack_bundle(files, f"{FLOW_ID}.flow.yaml", f"{FLOW_ID}.tasks.yaml")
 
 
 def main(argv=None):

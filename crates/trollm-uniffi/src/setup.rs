@@ -12,8 +12,19 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use trollm_core::plan::hex_sha256;
 use trollm_core::ExecutionPlan;
+use trollm_models::ModelEngine;
 
 pub const SETUP_FORMAT: &str = "trollm.flow-setup.v1";
+
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, uniffi::Enum,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum DiagnosticLevel {
+    Off,
+    Receipts,
+    Content,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -23,10 +34,22 @@ pub struct FlowSetup {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diagnostic_capture: Option<DiagnosticLevel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diagnostic_evaluation: Option<DiagnosticEvaluation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<SetupInput>,
     pub models: BTreeMap<String, ModelSetup>,
     #[serde(default)]
     pub connections: BTreeMap<String, ConnectionSetup>,
+}
+
+/// Reviewed case joins. The case pack and its reference answers stay with the reviewer.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DiagnosticEvaluation {
+    pub case_pack_sha256: String,
+    pub cases_by_task: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -344,6 +367,8 @@ impl SetupInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModelSetup {
     pub label: String,
+    #[serde(default, skip_serializing_if = "ModelEngine::is_llama_cpp")]
+    pub engine: ModelEngine,
     pub url: String,
     pub sha256: String,
     pub size_bytes: u64,
@@ -352,6 +377,12 @@ pub struct ModelSetup {
     pub temperature: f64,
     #[serde(default = "default_top_p")]
     pub top_p: f64,
+}
+
+impl ModelSetup {
+    pub fn requires_local_file(&self) -> bool {
+        self.url.strip_prefix("urn:sha256:") == Some(self.sha256.as_str())
+    }
 }
 
 fn default_temperature() -> f64 {
@@ -375,6 +406,7 @@ pub struct ConnectionSetup {
 pub enum ConnectionAuth {
     Bearer,
     Oauth,
+    Anonymous,
 }
 
 fn safe_key(value: &str) -> bool {
@@ -456,7 +488,16 @@ impl FlowSetup {
             if !safe_key(slot) || model.label.trim().is_empty() {
                 bail!("setup model keys must be safe names and labels nonempty");
             }
-            https_url(&model.url)?;
+            model
+                .engine
+                .validate_asset(&model.sha256, model.ctx, Some(model.size_bytes))?;
+            if model.url.starts_with("urn:") {
+                if !model.requires_local_file() {
+                    bail!("offline model URN must carry the exact model SHA-256");
+                }
+            } else {
+                https_url(&model.url)?;
+            }
             if model.sha256.len() != 64
                 || !model
                     .sha256
@@ -480,6 +521,36 @@ impl FlowSetup {
         if let Some(input) = &self.input {
             input.validate(&servers)?;
         }
+        if let Some(evaluation) = &self.diagnostic_evaluation {
+            let digest = &evaluation.case_pack_sha256;
+            let identifiers = evaluation.cases_by_task.values().collect::<BTreeSet<_>>();
+            let task_refs = plan
+                .nodes
+                .values()
+                .filter_map(|node| node.task_ref.as_ref())
+                .collect::<BTreeSet<_>>();
+            if digest.len() != 64
+                || !digest
+                    .bytes()
+                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+                || !plan.subflows.is_empty()
+                || !servers.is_empty()
+                || self.models.len() != 1
+                || !(1..=32).contains(&identifiers.len())
+                || identifiers.len() != evaluation.cases_by_task.len()
+                || task_refs != evaluation.cases_by_task.keys().collect()
+                || identifiers.into_iter().any(|id| {
+                    id.is_empty()
+                        || id.len() > 128
+                        || !id.as_bytes()[0].is_ascii_alphanumeric()
+                        || !id
+                            .bytes()
+                            .all(|c| c.is_ascii_alphanumeric() || b"_.:-".contains(&c))
+                })
+            {
+                bail!("invalid diagnostic evaluation case mapping");
+            }
+        }
         for (name, connection) in &self.connections {
             if name == "flow" {
                 bail!("setup connection flow is reserved for runtime control tools");
@@ -488,6 +559,13 @@ impl FlowSetup {
                 bail!("setup connections must match declared server names and default URLs");
             }
             https_url(&connection.url)?;
+            if matches!(connection.auth, ConnectionAuth::Anonymous) {
+                if connection.issuer_url.is_some() {
+                    bail!("anonymous setup connection '{name}' cannot declare issuerUrl");
+                }
+                crate::authentication::endpoint(&connection.url)
+                    .with_context(|| format!("invalid anonymous setup connection '{name}'"))?;
+            }
             if let Some(issuer) = &connection.issuer_url {
                 https_url(issuer)?;
             }
@@ -563,6 +641,60 @@ nodes: { done: { kind: end, outcome: succeeded } }
             "label":"Coder","url":"https://example.org/model.gguf","sha256":"a".repeat(64),
             "sizeBytes":123,"ctx":2048}},"connections":{"browser":{
                 "url":"https://example.org/mcp","auth":"oauth","issuerUrl":"https://example.org"}}})
+    }
+
+    #[test]
+    fn anonymous_setup_accepts_null_or_absent_issuer_but_rejects_a_declared_issuer() {
+        let mut source = value();
+        source["connections"]["browser"]["auth"] = json!("anonymous");
+        let setup: FlowSetup = serde_json::from_value(source.clone()).unwrap();
+        assert!(setup
+            .validate(&plan())
+            .unwrap_err()
+            .to_string()
+            .contains("cannot declare issuerUrl"));
+
+        source["connections"]["browser"]["issuerUrl"] = Value::Null;
+        let setup: FlowSetup = serde_json::from_value(source.clone()).unwrap();
+        setup.validate(&plan()).unwrap();
+        let serialized = serde_json::to_value(setup).unwrap();
+        assert!(serialized["connections"]["browser"]
+            .get("issuerUrl")
+            .is_none());
+        assert_eq!(serialized["connections"]["browser"]["auth"], "anonymous");
+        serde_json::from_value::<FlowSetup>(serialized)
+            .unwrap()
+            .validate(&plan())
+            .unwrap();
+
+        for mode in ["bearer", "oauth"] {
+            source["connections"]["browser"]["auth"] = json!(mode);
+            source["connections"]["browser"]["issuerUrl"] = json!("https://example.org");
+            serde_json::from_value::<FlowSetup>(source.clone())
+                .unwrap()
+                .validate(&plan())
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn bitnet_engine_is_explicit_and_serializes_without_changing_defaults() {
+        let mut source = value();
+        source["models"]["coder"]["engine"] = json!("bitnet");
+        source["models"]["coder"]["sha256"] = json!(trollm_models::BITNET_SHA256);
+        source["models"]["coder"]["sizeBytes"] = json!(trollm_models::BITNET_BYTES);
+        let setup: FlowSetup = serde_json::from_value(source).unwrap();
+        assert_eq!(setup.models["coder"].engine, ModelEngine::BitNet);
+        setup.validate(&plan()).unwrap();
+        assert_eq!(
+            serde_json::to_value(&setup).unwrap()["models"]["coder"]["engine"],
+            json!("bitnet")
+        );
+        let legacy: FlowSetup = serde_json::from_value(value()).unwrap();
+        assert_eq!(legacy.models["coder"].engine, ModelEngine::LlamaCpp);
+        assert!(serde_json::to_value(legacy).unwrap()["models"]["coder"]
+            .get("engine")
+            .is_none());
     }
 
     fn structured_input() -> Value {
@@ -923,6 +1055,26 @@ tasks:
         unsafe_slot["models"].as_object_mut().unwrap().clear();
         unsafe_slot["models"]["../coder"] = model;
         assert!(serde_json::from_value::<FlowSetup>(unsafe_slot)
+            .unwrap()
+            .validate(&plan())
+            .is_err());
+    }
+
+    #[test]
+    fn offline_model_requires_the_exact_digest_and_connections_require_https() {
+        let mut source = value();
+        source["models"]["coder"]["url"] = json!(format!("urn:sha256:{}", "a".repeat(64)));
+        let setup: FlowSetup = serde_json::from_value(source.clone()).unwrap();
+        setup.validate(&plan()).unwrap();
+        assert!(setup.models["coder"].requires_local_file());
+        source["models"]["coder"]["url"] = json!(format!("urn:sha256:{}", "b".repeat(64)));
+        assert!(serde_json::from_value::<FlowSetup>(source.clone())
+            .unwrap()
+            .validate(&plan())
+            .is_err());
+        source["models"]["coder"]["url"] = json!(format!("urn:sha256:{}", "a".repeat(64)));
+        source["connections"]["browser"]["url"] = source["models"]["coder"]["url"].clone();
+        assert!(serde_json::from_value::<FlowSetup>(source)
             .unwrap()
             .validate(&plan())
             .is_err());

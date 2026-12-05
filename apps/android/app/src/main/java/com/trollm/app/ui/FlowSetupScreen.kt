@@ -5,7 +5,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
@@ -18,13 +21,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -35,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +53,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.trollm.app.BuildConfig
+import com.trollm.app.ModelCheckSelection
+import com.trollm.app.ModelEngine
 import com.trollm.app.ModelRequirement
 import com.trollm.app.StatusTone
 import com.trollm.app.modelByteSize
@@ -71,13 +77,16 @@ import com.trollm.app.ModelDownloadPolicy
 import com.trollm.app.remainingModelDownloads
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import uniffi.trollm_uniffi.FlowInfo
 
-/** Inspect saved configuration and transfer files only after an explicit download choice. */
+/** Observe saved setup and model files. Mutations require an explicit user action. */
 @Composable
 internal fun FlowSetupScreen(
     pinned: FlowSetup,
@@ -86,6 +95,8 @@ internal fun FlowSetupScreen(
     starter: BundledStarter?,
     starting: Boolean,
     onStart: (configurationJson: String) -> Unit,
+    onModelCheck: (ModelCheckSelection) -> Unit,
+    onFrozenReplay: ((ModelCheckSelection) -> Unit)?,
     onBack: (() -> Unit)?,
     onOpenConnection: (String, String) -> Unit,
     inputs: @Composable ColumnScope.() -> Unit,
@@ -99,7 +110,6 @@ internal fun FlowSetupScreen(
     val overrideStore = remember(context.applicationContext) { flowSetupOverrideStore(context) }
     var settingsError by remember(flowSha) { mutableStateOf<String?>(null) }
     var settingsRevision by remember(flowSha) { mutableStateOf(0) }
-    var inspecting by remember(flowSha) { mutableStateOf(false) }
     var setup by remember(flowSha) { mutableStateOf<FlowSetup?>(null) }
     var states by remember(flowSha) { mutableStateOf<Map<String, ModelDownloadCoordinator.State>>(emptyMap()) }
     var inspectionError by remember(flowSha) { mutableStateOf<String?>(null) }
@@ -110,9 +120,79 @@ internal fun FlowSetupScreen(
     var batchSlot by remember(flowSha) { mutableStateOf<String?>(null) }
     var allowMetered by rememberSaveable(flowSha) { mutableStateOf(false) }
     var advanced by rememberSaveable(flowSha) { mutableStateOf(false) }
+    var technicalDetails by rememberSaveable(flowSha) { mutableStateOf(false) }
     var busy by remember(flowSha) { mutableStateOf(false) }
     var cancelTarget by remember(flowSha) { mutableStateOf<Pair<String, ModelRequirement>?>(null) }
-    var refresh by remember(flowSha) { mutableStateOf(0) }
+    var checkTarget by remember(flowSha) { mutableStateOf<Pair<String, ModelCheckSelection>?>(null) }
+    val refresh = remember(flowSha) { Channel<Unit>(Channel.CONFLATED) }
+    val modelAccess = remember(flowSha) { Mutex() }
+    val latestStart by rememberUpdatedState(onStart)
+    var selectedSlot by rememberSaveable(flowSha) { mutableStateOf<String?>(null) }
+    var selectedDigest by rememberSaveable(flowSha) { mutableStateOf<String?>(null) }
+
+    // The caller holds modelAccess while reconciling transfers and publishing
+    // the result. A routine check only changes the UI when it has new evidence.
+    suspend fun inspectModels(descriptor: FlowSetup): Boolean {
+        if (descriptor.models.isEmpty()) return true
+        return try {
+            states = coordinator.inspect(descriptor) { slot ->
+                withContext(Dispatchers.Main) { checking = slot }
+            }
+            inspectionError = null
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: ModelPreparationException) {
+            inspectionError = failure.message ?: "Could not inspect model storage."
+            false
+        } catch (_: Exception) {
+            inspectionError = "Could not inspect model storage."
+            false
+        } finally {
+            checking = null
+        }
+    }
+
+    fun modelAction(action: suspend () -> Unit) {
+        if (busy || starting) return
+        busy = true
+        scope.launch {
+            try {
+                modelAccess.withLock { action() }
+            } finally {
+                busy = false
+                refresh.trySend(Unit)
+            }
+        }
+    }
+
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val slot = selectedSlot
+        val expected = selectedDigest
+        selectedSlot = null
+        selectedDigest = null
+        val model = slot?.let { setup?.models?.get(it) }
+        if (uri != null && model != null && model.sha256 == expected) {
+            modelAction {
+                checking = slot
+                try {
+                    coordinator.importSelected(model, uri)
+                    error = null
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    error = "Could not import the file. Check the flow’s model size and SHA-256 and available storage."
+                } finally {
+                    checking = null
+                }
+            }
+        }
+    }
+    val selectLocalModel: (String, ModelRequirement) -> Unit = { slot, model ->
+        selectedSlot = slot
+        selectedDigest = model.sha256
+        importPicker.launch(arrayOf("*/*"))
+    }
     val inputScroll = rememberScrollState()
 
     val closeAdvanced = { advanced = false }
@@ -130,14 +210,15 @@ internal fun FlowSetupScreen(
     }
 
     val connections = setup?.connections.orEmpty()
+    val signInConnections = remember(connections) { setup?.signInConnections.orEmpty() }
     var savedConnections by remember(connections) { mutableStateOf<Map<String, SavedSignIn>>(emptyMap()) }
     var signInCheck by remember(flowSha) { mutableStateOf(0) }
-    LaunchedEffect(connections, lifecycle, signInCheck) {
-        if (connections.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(signInConnections, lifecycle, signInCheck) {
+        if (signInConnections.isEmpty()) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             savedConnections = emptyMap()
             savedConnections = withContext(Dispatchers.IO) {
-                connections.mapValues { (name, connection) ->
+                signInConnections.mapValues { (name, connection) ->
                     catchingOperation {
                         val secrets = SecretsStore(context.applicationContext)
                         val saved = when (secrets.selectedAuthMode(name)) {
@@ -152,13 +233,14 @@ internal fun FlowSetupScreen(
         }
     }
 
-    val connectionBlocker = connections.entries.firstOrNull { savedConnections[it.key] != SavedSignIn.SAVED }
+    val connectionBlocker = signInConnections.entries.firstOrNull { savedConnections[it.key] != SavedSignIn.SAVED }
         ?.takeIf { starter == BundledStarter.BROWSER_SUMMARY }
+    val connectionBlocked by rememberUpdatedState(connectionBlocker != null)
 
     DisposableEffect(context, flowSha) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
-                if (intent?.action == DownloadManager.ACTION_DOWNLOAD_COMPLETE) refresh += 1
+                if (intent?.action == DownloadManager.ACTION_DOWNLOAD_COMPLETE) refresh.trySend(Unit)
             }
         }
         // DownloadManager may send from a privileged UID other than system UID.
@@ -167,44 +249,36 @@ internal fun FlowSetupScreen(
         onDispose { context.unregisterReceiver(receiver) }
     }
 
-    LaunchedEffect(setup, lifecycle, refresh) {
+    val effective = setup
+    val engineBlocker = effective?.unavailableModelEngineReason(BuildConfig.BITNET_I2S)
+    LaunchedEffect(setup, lifecycle, refresh, engineBlocker) {
         val descriptor = setup ?: return@LaunchedEffect
-        if (descriptor.models.isEmpty()) {
+        if (descriptor.models.isEmpty() || engineBlocker != null) {
+            pendingSlots = emptyList()
+            batchSlot = null
+            preparing = false
             states = emptyMap()
-            checking = null
-            inspecting = false
             inspectionError = null
             return@LaunchedEffect
         }
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             // UI-scoped observation only; Android owns transfers while stopped.
             while (isActive) {
-                try {
-                    inspecting = true
-                    states = coordinator.inspect(descriptor) { slot ->
-                        withContext(Dispatchers.Main) { checking = slot }
-                    }
-                    checking = null
-                    inspectionError = null
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: ModelPreparationException) {
-                    checking = null
-                    inspectionError = failure.message
-                } catch (_: Exception) {
-                    checking = null
-                    inspectionError = "Could not inspect model storage."
-                } finally { inspecting = false }
-                delay(1500)
+                modelAccess.withLock {
+                    if (!busy && setup == descriptor) inspectModels(descriptor)
+                }
+                // A completion broadcast wakes the observer without interrupting
+                // verification already in progress.
+                withTimeoutOrNull(1500) { refresh.receive() }
             }
         }
     }
 
-    LaunchedEffect(preparing, pendingSlots, states, setup, busy, lifecycleState, inspectionError, connectionBlocker) {
+    LaunchedEffect(preparing, pendingSlots, states, setup, busy, starting, lifecycleState, inspectionError, connectionBlocker, engineBlocker) {
         val descriptor = setup ?: return@LaunchedEffect
-        if (!preparing || busy || settingsError != null || inspectionError != null ||
+        if (!preparing || starting || busy || settingsError != null || inspectionError != null ||
             !lifecycleState.isAtLeast(Lifecycle.State.STARTED) || states.keys != descriptor.models.keys) return@LaunchedEffect
-        if (connectionBlocker != null) {
+        if (connectionBlocker != null || engineBlocker != null) {
             preparing = false
             return@LaunchedEffect
         }
@@ -214,26 +288,28 @@ internal fun FlowSetupScreen(
             preparing = false
             return@LaunchedEffect
         }
-        val next = pendingSlots.firstOrNull { states[it]?.path == null }
+        val next = pendingSlots.firstOrNull { states[it]?.path == null && descriptor.models[it]?.requiresLocalFile == false }
         if (next == null) {
             preparing = false
             return@LaunchedEffect
         }
-        val model = descriptor.models.getValue(next)
-        // Claim before suspension. Observation can restart this effect after
-        // Android enqueues the transfer, but must never admit the slot twice.
-        busy = true
-        batchSlot = next
-        pendingSlots = pendingSlots.dropWhile { it != next }.drop(1)
         val policy = ModelDownloadPolicy(allowMetered)
-        val selectedModel = model.copy(label = descriptor.modelDisplayLabel(next, pinned))
         // Screen ownership survives effect restarts; leaving the screen may
         // cancel admission, while Android retains any already-enqueued request.
-        scope.launch {
+        modelAction {
             try {
+                // The observer may have completed another read while this
+                // action was waiting to acquire modelAccess.
+                if (setup != descriptor || connectionBlocked || inspectionError != null ||
+                    !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
+                    states.values.any { it.downloading } || states[next]?.path != null ||
+                    batchSlot?.let { states[it]?.path == null } == true) return@modelAction
+                batchSlot = next
+                pendingSlots = pendingSlots.dropWhile { it != next }.drop(1)
+                val selectedModel = descriptor.models.getValue(next)
+                    .copy(label = descriptor.modelDisplayLabel(next, pinned))
                 coordinator.download(selectedModel, policy)
-                states = states + (next to ModelDownloadCoordinator.State(downloading = true, total = model.sizeBytes, transferPhase = ModelTransferPhase.QUEUED))
-                refresh += 1
+                inspectModels(descriptor)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: ModelPreparationException) {
@@ -242,20 +318,19 @@ internal fun FlowSetupScreen(
             } catch (_: Exception) {
                 error = "Could not start the model download."
                 preparing = false
-            } finally { busy = false }
+            }
         }
     }
 
-    val effective = setup
     val inspected = effective != null && states.keys == effective.models.keys && inspectionError == null
     val remaining = effective?.let { descriptor ->
         remainingModelDownloads(descriptor.models, states.filterValues { it.path != null }.keys)
     }.orEmpty()
     val allSlotsReady = inspected && states.values.all { it.path != null }
     val activeTransfer = states.entries.firstOrNull { it.value.downloading }
-    val downloadsIdle = inspected && !starting && !busy && !preparing && !inspecting && checking == null && activeTransfer == null
+    val downloadsIdle = engineBlocker == null && inspected && !starting && !busy && !preparing && checking == null && activeTransfer == null
     val stockBrowser = starter == BundledStarter.BROWSER_SUMMARY
-    val hasOverrides = effective != null && (connections.isNotEmpty() || effective.models.isNotEmpty() || settingsError != null)
+    val hasOverrides = effective != null && (signInConnections.isNotEmpty() || effective.models.isNotEmpty() || settingsError != null)
     val openAdvanced = { advanced = true }
     val queueDownloads: (List<String>) -> Unit = { slots ->
         pendingSlots = slots
@@ -264,13 +339,49 @@ internal fun FlowSetupScreen(
         error = null
     }
 
+    fun updateSettings(descriptor: FlowSetup, updated: FlowSetup, failureMessage: String, write: suspend () -> Unit) {
+        modelAction {
+            if (setup != descriptor) return@modelAction
+            // Reconcile a transfer that might have appeared since the settings
+            // were displayed. Still allow recovery from an inspection failure.
+            inspectModels(descriptor)
+            if (states.values.any { it.downloading }) return@modelAction
+            try {
+                withContext(Dispatchers.IO) { write() }
+                preparing = false
+                states = emptyMap()
+                setup = updated
+                settingsRevision += 1
+                settingsError = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                settingsError = failureMessage
+            }
+        }
+    }
+
+    checkTarget?.let { (slot, selection) ->
+        ModelCheckConfirmation(
+            selection,
+            enabled = !starting && !busy && checking == null && settingsError == null &&
+                setup?.models?.get(slot) == selection.model && states[slot]?.path == selection.verifiedPath,
+            onDismiss = { checkTarget = null },
+            onStart = {
+                checkTarget = null
+                onModelCheck(selection)
+            },
+        )
+    }
+
     Column(
         Modifier.fillMaxSize().verticalScroll(if (advanced) rememberScrollState() else inputScroll).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(if (advanced) 16.dp else 24.dp),
     ) {
         if (advanced && effective != null) {
             ScreenHeader("Setup details", onBack = closeAdvanced.takeUnless { starting }, subtitle = pinned.title)
-            SelectionContainer {
+            DisclosureRow("Flow identity", technicalDetails) { technicalDetails = !technicalDetails }
+            if (technicalDetails) SelectionContainer {
                 Text(
                     "Flow ID · ${flow.id}\nVersion · ${flow.version}\nFlow SHA-256 · ${flow.sha256}",
                     fontFamily = FontFamily.Monospace,
@@ -279,71 +390,78 @@ internal fun FlowSetupScreen(
             }
             effective.models.forEach { (slot, model) ->
                 val state = states[slot]
-                SectionHeading(effective.modelDisplayLabel(slot, pinned))
-                Text(modelByteSize(model.sizeBytes), style = MaterialTheme.typography.bodyMedium)
-                when {
-                    checking == slot -> Text("Verifying file")
-                    state?.path != null -> Text("Verified and saved")
-                    state?.downloading == true -> {
-                        ModelTransfer(state)
-                        CancelDownloadButton(enabled = !busy && checking == null) { cancelTarget = slot to model }
-                    }
-                    !inspected -> Text("Checking saved files")
-                    else -> {
-                        state?.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                        OutlinedButton(
-                            onClick = { queueDownloads(listOf(slot)) },
-                            enabled = downloadsIdle && settingsError == null && connectionBlocker == null,
-                        ) { Text(if (state?.message != null) "Retry download" else "Download model") }
+                ContentCard {
+                    SectionHeading(effective.modelDisplayLabel(slot, pinned))
+                    if (model.engine == ModelEngine.BITNET) Text(model.engine.displayName)
+                    Text(modelByteSize(model.sizeBytes), style = MaterialTheme.typography.bodyMedium)
+                    when {
+                        engineBlocker != null -> Text(engineBlocker)
+                        checking == slot -> Text("Verifying file")
+                        state?.path != null -> {
+                            Text("Verified and saved")
+                            val enabled = !starting && !busy && settingsError == null && inspectionError == null
+                            val selection = ModelCheckSelection(effective.modelDisplayLabel(slot, pinned), model, state.path)
+                            if (BuildConfig.DIAGNOSTIC) SecondaryAction(
+                                label = "Check this model",
+                                enabled = enabled,
+                                onClick = { checkTarget = slot to selection },
+                            )
+                            if (onFrozenReplay != null) SecondaryAction(
+                                label = "Run prompts from a file…",
+                                enabled = enabled,
+                                onClick = { onFrozenReplay(selection) },
+                            )
+                        }
+                        state?.downloading == true -> {
+                            ModelTransfer(state)
+                            SecondaryAction(
+                                "Cancel download", { cancelTarget = slot to model },
+                                enabled = !busy && checking == null, destructive = true,
+                            )
+                        }
+                        !inspected -> Text("Checking saved files")
+                        else -> {
+                            state?.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                            if (model.requiresLocalFile) Text("Requires a local GGUF file")
+                            else SecondaryAction(
+                                label = if (state?.message != null) "Retry download" else "Download model",
+                                onClick = { queueDownloads(listOf(slot)) },
+                                enabled = downloadsIdle && settingsError == null && connectionBlocker == null,
+                            )
+                            if (BuildConfig.DIAGNOSTIC) {
+                                SecondaryAction(
+                                    label = "Use local GGUF",
+                                    enabled = downloadsIdle && settingsError == null,
+                                    onClick = { selectLocalModel(slot, model) },
+                                )
+                            }
+                        }
                     }
                 }
             }
-            connections.forEach { (name, connection) ->
+            connections.filterValues { it.isAnonymous }.forEach { (name, connection) ->
+                AnonymousConnection(name, connection.url)
+            }
+            signInConnections.forEach { (name, connection) ->
                 if (savedConnections[name] == SavedSignIn.UNREADABLE) {
                     Text("$name · Could not read saved sign-in", style = MaterialTheme.typography.bodyMedium)
                 } else {
-                    TextButton(enabled = !starting, onClick = { onOpenConnection(name, connection.url) }) {
-                        Text("Set up $name connection")
-                    }
+                    SecondaryAction("Set up $name connection", { onOpenConnection(name, connection.url) }, enabled = !starting)
                 }
             }
             if (hasOverrides) FlowSetupAdvancedSettings(
                 defaults = pinned,
                 effective = effective,
                 resetKey = settingsRevision,
-                enabled = !starting && !busy && !inspecting && checking == null && !preparing &&
+                enabled = !starting && !busy && checking == null && !preparing &&
                     activeTransfer == null && (inspected || inspectionError != null),
                 onSave = { updated ->
-                    busy = true
-                    scope.launch {
-                        try {
-                            withContext(Dispatchers.IO) { overrideStore.save(flowSha, pinned, updated) }
-                            preparing = false
-                            states = emptyMap()
-                            setup = updated
-                            settingsRevision += 1
-                            settingsError = null
-                            refresh += 1
-                        } catch (cancelled: CancellationException) { throw cancelled }
-                        catch (_: Exception) { settingsError = "Could not save advanced settings." }
-                        finally { busy = false }
+                    updateSettings(effective, updated, "Could not save advanced settings.") {
+                        overrideStore.save(flowSha, pinned, updated)
                     }
                 },
                 onRestore = {
-                    busy = true
-                    scope.launch {
-                        try {
-                            withContext(Dispatchers.IO) { overrideStore.restore(flowSha) }
-                            preparing = false
-                            states = emptyMap()
-                            setup = pinned
-                            settingsRevision += 1
-                            settingsError = null
-                            refresh += 1
-                        } catch (cancelled: CancellationException) { throw cancelled }
-                        catch (_: Exception) { settingsError = "Could not restore defaults." }
-                        finally { busy = false }
-                    }
+                    updateSettings(effective, pinned, "Could not restore defaults.") { overrideStore.restore(flowSha) }
                 },
             )
         } else {
@@ -360,22 +478,25 @@ internal fun FlowSetupScreen(
                 connections.forEach { (name, connection) ->
                     val serviceName = if (stockBrowser) "E2LLM" else name
                     val saved = savedConnections[name]
-                    if (connectionBlocker?.key != name) {
+                    if (connection.isAnonymous) {
+                        AnonymousConnection(serviceName, connection.url)
+                    } else if (connectionBlocker?.key != name) {
                         Text(when (saved) {
                             SavedSignIn.SAVED -> "$serviceName · Sign-in saved"
                             SavedSignIn.MISSING -> "$serviceName · ${signInMethod(connection.auth)} setup available"
                             SavedSignIn.UNREADABLE -> "$serviceName · Could not read saved sign-in"
                             null -> "$serviceName · Checking saved sign-in"
                         }, style = MaterialTheme.typography.bodyMedium)
-                        if (saved == SavedSignIn.MISSING) TextButton(enabled = !starting, onClick = { onOpenConnection(name, connection.url) }) {
-                            Text("Set up $name connection")
-                        }
+                        if (saved == SavedSignIn.MISSING) SecondaryAction(
+                            "Set up $name connection", { onOpenConnection(name, connection.url) }, enabled = !starting,
+                        )
                     }
                 }
                 when {
+                    engineBlocker != null -> StatusPanel("Model engine unavailable", engineBlocker, StatusTone.WARNING)
                     settingsError != null -> {
                         StatusPanel("Check advanced settings", settingsError, StatusTone.ERROR)
-                        Button(onClick = openAdvanced, enabled = !starting, modifier = Modifier.fillMaxWidth()) { Text("Review setup details") }
+                        PrimaryAction("Review setup details", openAdvanced, enabled = !starting)
                     }
                     checking != null -> StatusPanel(
                         "Verifying model file", "Checking the file before use.", StatusTone.INFO,
@@ -385,9 +506,10 @@ internal fun FlowSetupScreen(
                         val (slot, state) = activeTransfer
                         val model = effective?.models?.get(slot)
                         ModelTransfer(state)
-                        if (model != null) CancelDownloadButton(enabled = !busy && checking == null) {
-                            cancelTarget = slot to model
-                        }
+                        if (model != null) SecondaryAction(
+                            "Cancel download", { cancelTarget = slot to model },
+                            enabled = !busy && checking == null, destructive = true,
+                        )
                     }
                     connectionBlocker != null -> {
                         val (name, connection) = connectionBlocker
@@ -398,20 +520,20 @@ internal fun FlowSetupScreen(
                             SavedSignIn.UNREADABLE -> {
                                 StatusPanel("Could not read saved sign-in for $serviceName",
                                     tone = StatusTone.ERROR, modifier = liveStatus)
-                                Button(
+                                PrimaryAction(
+                                    label = "Check saved sign-in again",
                                     onClick = { signInCheck++ },
                                     enabled = !starting,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) { Text("Check saved sign-in again") }
+                                )
                             }
                             SavedSignIn.MISSING -> {
                                 StatusPanel("Sign in to $serviceName", signInMethod(connection.auth),
                                     StatusTone.WARNING, liveStatus)
-                                Button(
+                                PrimaryAction(
+                                    label = "Set up $serviceName connection",
                                     onClick = { onOpenConnection(name, connection.url) },
                                     enabled = !starting,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) { Text("Set up $serviceName connection") }
+                                )
                             }
                             SavedSignIn.SAVED -> Unit
                         }
@@ -422,6 +544,19 @@ internal fun FlowSetupScreen(
                     )
                     !inspected || remaining.isEmpty() && !allSlotsReady -> StatusPanel("Checking saved files", tone = StatusTone.INFO,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    remaining.values.any { it.requiresLocalFile } -> {
+                        val (slot, model) = remaining.entries.first { it.value.requiresLocalFile }
+                        StatusPanel(
+                            "Local GGUF required",
+                            "${model.label} · ${modelByteSize(model.sizeBytes)}. Match the pinned SHA-256.",
+                            StatusTone.WARNING,
+                            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                        if (BuildConfig.DIAGNOSTIC) {
+                            PrimaryAction("Use local GGUF", { selectLocalModel(slot, model) },
+                                enabled = downloadsIdle && settingsError == null)
+                        } else Text("Choose the pinned local file using the diagnostic app.")
+                    }
                     remaining.isNotEmpty() -> {
                         val total = modelByteSize(modelDownloadTotal(remaining.values.map { it.sizeBytes }))
                         val freeSpace = modelByteSize(modelNextFileFreeSpace(remaining.values.first().sizeBytes))
@@ -433,31 +568,20 @@ internal fun FlowSetupScreen(
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         )
                         failedTransfer?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
-                                value = allowMetered, enabled = downloadsIdle, role = Role.Checkbox,
-                                onValueChange = { allowMetered = it },
-                            ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Checkbox(checked = allowMetered, onCheckedChange = null, enabled = downloadsIdle)
-                            Text("Allow metered data", style = MaterialTheme.typography.bodyMedium)
-                        }
-                        Text(ModelDownloadPolicy(allowMetered).description, style = MaterialTheme.typography.bodySmall)
+                        MeteredDataSetting(allowMetered, downloadsIdle, onChange = { allowMetered = it })
                         if (remaining.size > 1) Text(
                             "Keep this screen open to queue the next model. A queued transfer can continue after you leave.",
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        Button(
+                        PrimaryAction(
+                            label = when {
+                                remaining.size > 1 -> "Download remaining models · $total"
+                                failedTransfer != null -> "Retry download · $total"
+                                else -> "Download model · $total"
+                            },
                             onClick = { queueDownloads(remaining.keys.toList()) },
                             enabled = downloadsIdle,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text(when {
-                            remaining.size > 1 -> "Download remaining models · $total"
-                            failedTransfer != null -> "Retry download · $total"
-                            else -> "Download model · $total"
-                        }) }
+                        )
                     }
                     effective != null -> {
                         StatusPanel(
@@ -465,15 +589,23 @@ internal fun FlowSetupScreen(
                             tone = StatusTone.SUCCESS,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         )
-                        Button(
-                            onClick = { onStart(effective.configuration(states.mapValues { requireNotNull(it.value.path) })) },
+                        PrimaryAction(
+                            label = if (starting) "Starting…" else "Start run",
+                            onClick = {
+                                modelAction {
+                                    if (setup == effective && inspectModels(effective) && !connectionBlocked &&
+                                        states.keys == effective.models.keys && states.values.all { it.path != null } &&
+                                        lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                                        latestStart(effective.configuration(states.mapValues { requireNotNull(it.value.path) }))
+                                    }
+                                }
+                            },
                             enabled = downloadsIdle,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text(if (starting) "Starting…" else "Start run") }
+                        )
                     }
                 }
                 if (effective != null && settingsError == null) {
-                    TextButton(onClick = openAdvanced, enabled = !starting) { Text("Setup details") }
+                    SecondaryAction("Setup details", openAdvanced, enabled = !starting)
                 }
             }
         }
@@ -484,7 +616,7 @@ internal fun FlowSetupScreen(
     cancelTarget?.let { (slot, model) ->
         val descriptor = setup
         val current = states[slot]
-        val canCancel = !busy && !inspecting && checking == null && descriptor?.models?.get(slot) == model && current?.downloading == true && current.path == null
+        val canCancel = !busy && checking == null && descriptor?.models?.get(slot) == model && current?.downloading == true && current.path == null
         AlertDialog(
             onDismissRequest = { cancelTarget = null },
             title = { Text("Cancel this download?") },
@@ -495,22 +627,19 @@ internal fun FlowSetupScreen(
                     // Claim before suspension, then refresh Android state: a dialog can
                     // remain open while a transfer finishes or its model changes.
                     if (canCancel && descriptor != null) {
-                        busy = true
                         cancelTarget = null
-                        scope.launch {
+                        modelAction {
                             try {
-                                val latest = coordinator.inspect(descriptor) { checkingSlot -> withContext(Dispatchers.Main) { checking = checkingSlot } }
-                                states = latest
-                                checking = null
-                                if (setup == descriptor && setup?.models?.get(slot) == model && latest[slot]?.downloading == true && latest[slot]?.path == null) {
+                                if (setup == descriptor) {
                                     preparing = false
                                     pendingSlots = emptyList()
-                                    coordinator.cancel(model)
-                                    refresh += 1
+                                    if (inspectModels(descriptor) && states[slot]?.let { it.downloading && it.path == null } == true) {
+                                        coordinator.cancel(model)
+                                        inspectModels(descriptor)
+                                    }
                                 }
                             } catch (cancelled: CancellationException) { throw cancelled }
                             catch (_: Exception) { error = "Could not cancel the download." }
-                            finally { checking = null; busy = false }
                         }
                     }
                 }) { Text("Cancel download") }
@@ -547,14 +676,40 @@ private fun ModelTransfer(state: ModelDownloadCoordinator.State) {
 }
 
 @Composable
-private fun CancelDownloadButton(enabled: Boolean, onClick: () -> Unit) {
-    TextButton(
-        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-        enabled = enabled,
-        onClick = onClick,
-    ) { Text("Cancel download") }
+private fun MeteredDataSetting(allowed: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .toggleable(value = allowed, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Allow metered data", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    ModelDownloadPolicy(allowed).description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = allowed, onCheckedChange = null, enabled = enabled)
+        }
+    }
 }
 
+
+@Composable
+private fun AnonymousConnection(name: String, url: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text("$name · No sign-in required", style = MaterialTheme.typography.bodyMedium)
+        Text(url, style = MaterialTheme.typography.bodySmall)
+    }
+}
 
 private fun signInMethod(auth: String): String =
     if (auth == "oauth") "OAuth sign-in" else "Manual Bearer token"

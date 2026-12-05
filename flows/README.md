@@ -38,6 +38,7 @@ updated together.
 
 | Material | Status | Files |
 | --- | --- | --- |
+| BitNet reasoning | Tool-free prose example with the pinned Microsoft I2_S model and an opt-in native build | [plan](examples/bitnet-reasoning.flow.yaml), [pilot guide](../docs/BITNET-PILOT.md) |
 | Minimal summary | Directly authored, tool-free reference exercised with a scripted model | [plan](examples/minimal-summary.flow.yaml), [task registry](tasks/minimal-summary.tasks.yaml), [prompt](tasks/prompts/minimal-summary.md) |
 | Direct calculation | Fully bound addition/comparison with real local tools, no model slots or prompts; requires the direct-execution source capability | [plan](examples/direct-calculation.flow.yaml), [registry](tasks/direct-calculation.tasks.yaml), [contract](../docs/DIRECT-TOOL-EXECUTION.md), [tests](../crates/trollm-core/tests/direct_tool_execution.rs) |
 | Readable record lookup | Coder selects through original text, native lookup preserves the complete record, reasoner reviews it; synthetic teaching records and scripted tests | [plan](examples/record-lookup.flow.yaml), [registry](tasks/record-lookup.tasks.yaml), [walkthrough](../docs/FLOW-PRACTICES.md#worked-example-readable-reference-to-original-record), [test](../crates/trollm-core/tests/record_lookup.rs) |

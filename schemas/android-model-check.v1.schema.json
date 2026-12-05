@@ -1,0 +1,300 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Receipt-only Android model-check projection",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "archiveSha256",
+    "referencesSha256",
+    "modelSizeBytes",
+    "loadReceiptSeq",
+    "limits",
+    "outcomes",
+    "trials",
+    "retainedByCase"
+  ],
+  "properties": {
+    "format": {
+      "const": "trollm.android-model-check.v1"
+    },
+    "archiveSha256": {
+      "$ref": "#/$defs/digest"
+    },
+    "referencesSha256": {
+      "$ref": "#/$defs/digest"
+    },
+    "modelSizeBytes": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "App-reported model file stat. The offline verifier projects null if no independent pinned size is available."
+    },
+    "loadReceiptSeq": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "maxOutputTokens",
+        "callTimeoutS",
+        "runTimeoutS"
+      ],
+      "properties": {
+        "maxOutputTokens": {
+          "const": 32
+        },
+        "callTimeoutS": {
+          "const": 35
+        },
+        "runTimeoutS": {
+          "const": 300
+        }
+      }
+    },
+    "outcomes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "exact",
+        "different",
+        "length",
+        "timeout",
+        "error",
+        "missing",
+        "unverified"
+      ],
+      "properties": {
+        "exact": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        },
+        "different": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        },
+        "length": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        },
+        "error": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        },
+        "missing": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        },
+        "unverified": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        }
+      }
+    },
+    "trials": {
+      "type": "array",
+      "minItems": 7,
+      "maxItems": 7,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "taskRef",
+          "case",
+          "referenceSha256",
+          "referenceUtf8Bytes",
+          "receiptSeq",
+          "phase",
+          "outcome"
+        ],
+        "properties": {
+          "taskRef": {
+            "enum": [
+              "initial",
+              "delivery-1",
+              "fit-1",
+              "delivery-2",
+              "fit-2",
+              "delivery-3",
+              "fit-3"
+            ]
+          },
+          "case": {
+            "enum": [
+              "delivery",
+              "fit"
+            ]
+          },
+          "referenceSha256": {
+            "$ref": "#/$defs/digest"
+          },
+          "referenceUtf8Bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1048576
+          },
+          "receiptSeq": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740992
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "phase": {
+            "enum": [
+              "unknown",
+              "first-worker-call",
+              "retained-model"
+            ]
+          },
+          "outcome": {
+            "enum": [
+              "exact",
+              "different",
+              "length",
+              "timeout",
+              "error",
+              "missing",
+              "unverified"
+            ]
+          }
+        }
+      }
+    },
+    "retainedByCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "delivery",
+        "fit"
+      ],
+      "properties": {
+        "delivery": {
+          "$ref": "#/$defs/caseStats"
+        },
+        "fit": {
+          "$ref": "#/$defs/caseStats"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "caseStats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "successfulCalls",
+        "callMs",
+        "prefillMs",
+        "decodeMs"
+      ],
+      "properties": {
+        "successfulCalls": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "callMs": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/spread"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "prefillMs": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/spread"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "decodeMs": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/spread"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "spread": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "n",
+        "min",
+        "median",
+        "max"
+      ],
+      "properties": {
+        "n": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        },
+        "min": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740992
+        },
+        "median": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 9007199254740992
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740992
+        }
+      }
+    }
+  },
+  "$comment": "Use model_check.checked to validate workload identity, receipt association, and derived measurements beyond the structural schema."
+}

@@ -15,6 +15,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import uniffi.trollm_uniffi.DiagnosticArchiveBudget
+import uniffi.trollm_uniffi.DiagnosticLevel
 import uniffi.trollm_uniffi.TrollmRuntime
 
 internal data class RunStartRequest(
@@ -25,6 +27,9 @@ internal data class RunStartRequest(
     val originalInput: String,
     val configuration: String?,
     val declaredSource: Boolean,
+    val diagnosticLevel: DiagnosticLevel = DiagnosticLevel.OFF,
+    val diagnosticBudget: DiagnosticArchiveBudget = DiagnosticArchiveBudget.COMPACT,
+    val modelCheck: ModelCheckSelection? = null,
 )
 
 internal data class RunStartResult(val runId: String, val warning: UiError?)
@@ -173,7 +178,19 @@ private suspend fun startAndRecord(
     }
     val executionInput = if (request.declaredSource) request.originalInput else request.submittedInput
     val configuration = request.configuration
-    val id = if (installation == null) {
+    val checkModel = request.modelCheck
+    val id = if (checkModel != null) {
+        val (device, modelConfiguration) = checkRunStartPreflight {
+            check(BuildConfig.DIAGNOSTIC)
+            DeviceDiagnostics.identity(context) to checkModel.configuration()
+        }
+        runtime.startHardwareModelCheck(modelConfiguration, checkModel.model.sizeBytes.toULong(), device)
+    } else if (request.diagnosticLevel != DiagnosticLevel.OFF) {
+        val device = checkRunStartPreflight { DeviceDiagnostics.identity(context) }
+        runtime.startDiagnosticRunWithArchiveBudget(request.flowSha, executionInput, configuration,
+            request.diagnosticLevel, device, installation, association.takeIf { installation != null },
+            request.diagnosticBudget)
+    } else if (installation == null) {
         if (configuration == null) runtime.startRun(request.flowSha, request.submittedInput)
         else runtime.startRunConfigured(request.flowSha, request.submittedInput, configuration)
     } else {

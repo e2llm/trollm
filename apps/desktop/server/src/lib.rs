@@ -2,6 +2,7 @@
 
 mod connections;
 mod error;
+pub mod evidence_receiver;
 mod flows;
 pub mod http;
 mod models;

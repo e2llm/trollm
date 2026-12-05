@@ -5,6 +5,8 @@ use crate::{
 use anyhow::{bail, Context, Result};
 use serde::Serialize;
 use serde_json::{json, Value};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -186,6 +188,16 @@ fn preflight(
 }
 
 pub fn inspect(request: SourceRequest, temp_root: &Path, display_name: &str) -> Result<Inspection> {
+    inspect_validated(request, temp_root, display_name, |_, _| {})
+}
+
+/// Project typed plans only after the existing package and authoring checks.
+pub(crate) fn inspect_validated(
+    request: SourceRequest,
+    temp_root: &Path,
+    display_name: &str,
+    mut on_validated: impl FnMut(&ExecutionPlan, &TaskRegistry),
+) -> Result<Inspection> {
     let files = import::normalize(request.files)?;
     for selection in [&request.entry_flow, &request.task_registry]
         .into_iter()
@@ -395,9 +407,11 @@ pub fn inspect(request: SourceRequest, temp_root: &Path, display_name: &str) -> 
     }
     // A private directory is owned by this call; Drop cleans every success/error.
     fs::create_dir_all(temp_root)?;
-    let stage = tempfile::Builder::new()
-        .prefix("inspection-")
-        .tempdir_in(temp_root)?;
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("inspection-");
+    #[cfg(unix)]
+    builder.permissions(fs::Permissions::from_mode(0o700));
+    let stage = builder.tempdir_in(temp_root)?;
     let safe = preflight(&files, &parsed, result.task_registry.as_deref());
     if let Err(error) = &safe {
         result.diagnostics.push(Diagnostic::error(
@@ -453,6 +467,7 @@ pub fn inspect(request: SourceRequest, temp_root: &Path, display_name: &str) -> 
                 trollm_core::validate::validate_plan(&plan)?;
                 trollm_core::validate::validate_with_registry(&plan, &registry)?;
                 result.setup = setup.map(serde_json::to_value).transpose()?;
+                on_validated(&plan, &registry);
                 Ok(())
             })();
             match validation {
@@ -510,4 +525,47 @@ pub fn inspect(request: SourceRequest, temp_root: &Path, display_name: &str) -> 
         }
     }
     Ok(result)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::import::SourceFile;
+
+    #[test]
+    fn bundle_contents_are_private_while_staged() {
+        let archive = include_bytes!("../../../android/app/src/main/assets/flows/check-total.tar");
+        let files = import::archive(archive)
+            .unwrap()
+            .into_iter()
+            .map(|(path, content)| SourceFile { path, content })
+            .collect();
+        let root = tempfile::tempdir().unwrap();
+        let mut checked = false;
+        let result = inspect_validated(
+            SourceRequest {
+                files,
+                ..Default::default()
+            },
+            root.path(),
+            "",
+            |plan, _| {
+                let path = plan.source_path.as_ref().unwrap();
+                assert!(path.is_file());
+                let stage = path.parent().unwrap();
+                assert_eq!(
+                    stage.parent(),
+                    Some(root.path().canonicalize().unwrap().as_path())
+                );
+                assert_eq!(
+                    fs::metadata(stage).unwrap().permissions().mode() & 0o777,
+                    0o700
+                );
+                checked = true;
+            },
+        )
+        .unwrap();
+        assert!(result.valid && checked);
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+    }
 }

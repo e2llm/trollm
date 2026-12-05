@@ -1,10 +1,13 @@
 package com.trollm.app.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -27,6 +30,7 @@ import uniffi.trollm_uniffi.TrollmRuntime
 @Composable
 fun MoraySourceScreen(runtime: TrollmRuntime, onOpen: (JSONObject) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
+    val installationId = remember(context) { MorayMachineInstallation.deviceId(context) }
     val prefs = remember { context.getSharedPreferences("moray-source-profile", 0) }
     var api by remember { mutableStateOf(prefs.getString("api", "") ?: "") }
     var issuer by remember { mutableStateOf(prefs.getString("issuer", "") ?: "") }
@@ -52,36 +56,54 @@ fun MoraySourceScreen(runtime: TrollmRuntime, onOpen: (JSONObject) -> Unit, onBa
             finally { busy = false }
         }
     }
-    Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
-        Text("Moray source")
-        Text("Source access uses a provisioned machine identity, separate from model and browser credentials.")
-        Text("Installation ID: ${MorayMachineInstallation.deviceId(context)}")
-        OutlinedTextField(api, { api = it }, label = { Text("Publication API HTTPS URL") }, enabled = !busy)
-        OutlinedTextField(issuer, { issuer = it }, label = { Text("OAuth issuer HTTPS URL") }, enabled = !busy)
-        OutlinedTextField(client, { client = it }, label = { Text("Machine client ID") }, enabled = !busy)
-        OutlinedTextField(publication, { publication = it }, label = { Text("Publication ID") }, enabled = !busy)
-        Button(enabled = !busy, onClick = {
-            busy = true
-            scope.launch {
-                try {
-                    val installed = withContext(Dispatchers.IO) { MorayMachineInstallation.importPrivate(context) }
-                    api = installed.api; issuer = installed.issuer; client = installed.clientId
-                    check(prefs.edit().putString("api", api).putString("issuer", issuer).putString("client", client).commit())
-                    message = "Machine identity provisioned. No publication or run was started."
-                } catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { message = "Private machine provisioning failed. Check the operator installation input." }
-                finally { busy = false }
-            }
-        }) { Text("Import private machine provisioning") }
-        Button(enabled = !busy, onClick = { perform {
-            withContext(Dispatchers.IO) { MorayMachineInstallation.remove(context, it) }
-            message = "Local machine credential removed. Issued tokens retain the server's expiry and revocation policy."
-        } }) { Text("Remove local machine credential") }
-        Button(enabled = !busy, onClick = { perform { profile ->
-            val installed = runInterruptible(Dispatchers.IO) { MoraySource.install(context, profile, publication, runtime) }
-            onOpen(installed)
-        } }) { Text("Install selected publication") }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        ScreenHeader("Moray source", onBack = onBack.takeUnless { busy })
+        ContentCard {
+            SectionHeading("Machine connection")
+            Text("Source access uses a provisioned machine identity.", style = MaterialTheme.typography.bodyMedium)
+            Text("Installation ID: $installationId", style = MaterialTheme.typography.bodySmall)
+            OutlinedTextField(api, { api = it }, label = { Text("Publication API HTTPS URL") },
+                modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy)
+            OutlinedTextField(issuer, { issuer = it }, label = { Text("OAuth issuer HTTPS URL") },
+                modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy)
+            OutlinedTextField(client, { client = it }, label = { Text("Machine client ID") },
+                modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy)
+            SecondaryAction("Import private machine provisioning", enabled = !busy, onClick = {
+                busy = true
+                scope.launch {
+                    try {
+                        val installed = withContext(Dispatchers.IO) { MorayMachineInstallation.importPrivate(context) }
+                        api = installed.api
+                        issuer = installed.issuer
+                        client = installed.clientId
+                        check(prefs.edit().putString("api", api).putString("issuer", issuer).putString("client", client).commit())
+                        message = "Machine identity provisioned."
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { message = "Private machine provisioning failed. Check the operator installation input." }
+                    finally { busy = false }
+                }
+            })
+            SecondaryAction("Remove local machine credential", enabled = !busy, destructive = true, onClick = {
+                perform { profile ->
+                    withContext(Dispatchers.IO) { MorayMachineInstallation.remove(context, profile) }
+                    message = "Local machine credential removed. Issued tokens retain the server's expiry and revocation policy."
+                }
+            })
+        }
+        ContentCard {
+            SectionHeading("Publication")
+            OutlinedTextField(publication, { publication = it }, label = { Text("Publication ID") },
+                modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy)
+            PrimaryAction("Install selected publication", enabled = !busy, onClick = {
+                perform { profile ->
+                    val installed = runInterruptible(Dispatchers.IO) { MoraySource.install(context, profile, publication, runtime) }
+                    onOpen(installed)
+                }
+            })
+        }
         message?.let { Text(it) }
-        Button(onClick = onBack, enabled = !busy) { Text("Back") }
     }
 }

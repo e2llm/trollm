@@ -11,7 +11,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -226,11 +225,11 @@ fun ConnectionsScreen(
             SectionHeading("Browser sign-in")
             Text("Sign in through your browser to authorize this connection.", style = MaterialTheme.typography.bodyMedium)
             StatusPanel(oauthStatus, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            Button(onClick = {
-                val client = oauth ?: return@Button
+            PrimaryAction("Sign in with browser", onClick = signIn@{
+                val client = oauth ?: return@signIn
                 if (!ConnectionInput.validServer(server)) {
                     message = "Enter a connection name without whitespace."
-                    return@Button
+                    return@signIn
                 }
                 val name = server
                 val url = endpoint
@@ -250,9 +249,9 @@ fun ConnectionsScreen(
                         refreshStatus++
                     }
                 }
-            }, shape = MaterialTheme.shapes.medium, enabled = !busy && oauth != null && endpointError == null && ConnectionInput.validServer(server)) { Text("Sign in with browser") }
-            TextButton(onClick = {
-                val client = oauth ?: return@TextButton
+            }, enabled = !busy && oauth != null && endpointError == null && ConnectionInput.validServer(server))
+            SecondaryAction("Sign out of OAuth", onClick = signOut@{
+                val client = oauth ?: return@signOut
                 val name = server
                 busy = true
                 scope.launch {
@@ -268,7 +267,7 @@ fun ConnectionsScreen(
                         refreshStatus++
                     }
                 }
-            }, enabled = !busy && oauth != null && ConnectionInput.validServer(server)) { Text("Sign out of OAuth") }
+            }, enabled = !busy && oauth != null && ConnectionInput.validServer(server))
         }
         ContentCard {
             SectionHeading("Manual token")
@@ -292,8 +291,9 @@ fun ConnectionsScreen(
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Button(onClick = { update(false) }, shape = MaterialTheme.shapes.medium, enabled = !busy && store != null && endpointError == null) { Text("Save token") }
-            TextButton(onClick = { removeTokenFor = server }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), enabled = !busy && store != null && ConnectionInput.validServer(server)) { Text("Remove token") }
+            PrimaryAction("Save token", onClick = { update(false) }, enabled = !busy && store != null && endpointError == null)
+            SecondaryAction("Remove token", onClick = { removeTokenFor = server }, destructive = true,
+                enabled = !busy && store != null && ConnectionInput.validServer(server))
         }
         message?.let {
             StatusPanel(it, tone = StatusTone.NEUTRAL, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })

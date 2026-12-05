@@ -1,0 +1,223 @@
+package com.trollm.app
+
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
+import org.json.JSONObject
+import uniffi.trollm_uniffi.TrollmException
+
+internal const val FROZEN_PACK_LIMIT = 1024 * 1024
+internal const val FROZEN_REPORT_LIMIT = 4 * 1024 * 1024
+
+internal fun readFrozenPack(input: InputStream): String {
+    val bytes = input.readNBytes(FROZEN_PACK_LIMIT + 1)
+    require(bytes.isNotEmpty() && bytes.size <= FROZEN_PACK_LIMIT)
+    return Charsets.UTF_8.newDecoder()
+        .onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT)
+        .decode(ByteBuffer.wrap(bytes))
+        .toString()
+}
+
+internal data class FrozenReplayPreview(
+    val packSha256: String,
+    val modelSha256: String,
+    val engine: String,
+    val caseCount: Int,
+    val contextTokens: Int,
+    val temperature: Double,
+    val topP: Double,
+    val seed: String,
+) {
+    fun matches(modelSha256: String, engine: String): Boolean =
+        this.modelSha256 == modelSha256 && this.engine == engine
+
+    companion object {
+        fun parse(json: String): FrozenReplayPreview {
+            val doc = JSONObject(json)
+            val settings = doc.getJSONObject("settings")
+            return FrozenReplayPreview(
+                doc.getString("packSha256"),
+                doc.getString("modelSha256"),
+                doc.getString("engine"),
+                doc.getInt("caseCount"),
+                settings.getInt("contextTokens"),
+                settings.getDouble("temperature"),
+                settings.getDouble("topP"),
+                settings.get("seed").toString(),
+            ).also {
+                val digest = Regex("[0-9a-f]{64}")
+                require(digest.matches(it.packSha256) && digest.matches(it.modelSha256))
+                require(it.caseCount > 0 && it.contextTokens > 0)
+                require(it.temperature.isFinite() && it.topP.isFinite() && it.seed.toULongOrNull() != null)
+            }
+        }
+    }
+}
+
+internal enum class FrozenReplayState(val wire: String, val label: String) {
+    RUNNING("running", "Running"),
+    SUCCEEDED("succeeded", "Completed"),
+    FAILED("failed", "Failed"),
+    CANCELLED("cancelled", "Cancelled"),
+    INTERRUPTED("interrupted", "Interrupted"),
+}
+
+internal data class FrozenReplayStatus(
+    val state: FrozenReplayState,
+    val workerActive: Boolean,
+    val planned: Int,
+    val completed: Int,
+    val contentCaptured: Boolean,
+    val capturedSource: Boolean,
+) {
+    val canCancel: Boolean get() = workerActive && state == FrozenReplayState.RUNNING
+    val canInspect: Boolean get() = !workerActive && state != FrozenReplayState.RUNNING
+
+    companion object {
+        fun parse(expectedRunId: String, json: String): FrozenReplayStatus {
+            val doc = JSONObject(json)
+            require(doc.getString("runId") == expectedRunId)
+            return FrozenReplayStatus(
+                FrozenReplayState.entries.single { it.wire == doc.getString("state") },
+                doc.getBoolean("workerActive"),
+                doc.getInt("planned"),
+                doc.getInt("completed"),
+                doc.getBoolean("contentCaptured"),
+                doc.optBoolean("capturedSource"),
+            ).also { require(it.planned > 0 && it.completed in 0..it.planned) }
+        }
+    }
+}
+
+internal data class SavedModelCall(
+    val eventSeq: ULong,
+    val request: JSONObject,
+    val response: String?,
+    val canRequestReplay: Boolean,
+)
+
+internal fun savedModelCalls(report: JSONObject): List<SavedModelCall> {
+    val exactContent = report.optJSONObject("contentProvenance")?.optBoolean("exactReplay") == true
+    val calls = report.optJSONObject("content")?.optJSONArray("calls") ?: return emptyList()
+    val failedSequences = buildSet {
+        val receipts = report.optJSONArray("modelCalls") ?: return@buildSet
+        for (index in 0 until receipts.length()) {
+            val receipt = receipts.optJSONObject(index) ?: continue
+            if (receipt.opt("failed") == true && receipt.opt("finishReason") === JSONObject.NULL) {
+                receipt.opt("seq")?.toString()?.toULongOrNull()?.let { add(it) }
+            }
+        }
+    }
+    return (0 until calls.length()).mapNotNull { index ->
+        val call = calls.optJSONObject(index) ?: return@mapNotNull null
+        val seq = call.opt("eventSeq")?.toString()?.toULongOrNull()?.takeIf { it > 0uL }
+            ?: return@mapNotNull null
+        val request = call.optJSONObject("request") ?: return@mapNotNull null
+        val retainedReply = call.opt("responseText")
+        val failedWithoutReply = retainedReply === JSONObject.NULL && seq in failedSequences
+        val canRequestReplay = exactContent && request.has("grammarGbnf") &&
+            (retainedReply is String || failedWithoutReply)
+        SavedModelCall(seq, request, retainedReply as? String, canRequestReplay)
+    }
+}
+
+internal data class CapturedReplayModel(val configurationJson: String, val expectedSizeBytes: ULong)
+
+/** Consent and the preview belong only to the current pack. */
+internal data class FrozenReplayDraft(
+    val json: String,
+    val preview: FrozenReplayPreview,
+    val includeContent: Boolean = false,
+    val capturedModel: CapturedReplayModel? = null,
+)
+
+/** A single-use handoff. Only the service that receives this ID can take the draft. */
+internal class FrozenReplayHandoff<T> {
+    private var pending: Pair<String, T>? = null
+
+    @Synchronized
+    fun enqueue(id: String, value: T): Boolean {
+        if (pending != null) return false
+        pending = id to value
+        return true
+    }
+
+    @Synchronized
+    fun take(id: String): T? {
+        val entry = pending?.takeIf { it.first == id } ?: return null
+        pending = null
+        return entry.second
+    }
+}
+
+/** Android can deliver a foreground-service start after the process-private ticket is gone. */
+internal fun <T : Any> deliverFrozenReplayStart(
+    hasForegroundWork: Boolean,
+    requestId: String?,
+    promote: () -> Unit,
+    take: (String) -> T?,
+    launch: (String, T) -> Unit,
+    stopAttempt: () -> Unit,
+) {
+    if (!hasForegroundWork) promote()
+    val request = requestId?.let(take)
+    if (request != null) launch(checkNotNull(requestId), request)
+    else if (!hasForegroundWork) stopAttempt()
+}
+
+internal class FrozenReplayExport private constructor(
+    val runId: String,
+    val includeContent: Boolean,
+    val bytes: ByteArray,
+    val preview: String,
+    val previewClipped: Boolean,
+    val hardwareSampleCount: Int,
+    val capturedSource: Boolean,
+) {
+    companion object {
+        fun parse(runId: String, includeContent: Boolean, json: String): FrozenReplayExport {
+            val bytes = json.toByteArray(Charsets.UTF_8)
+            check(bytes.size in 1..FROZEN_REPORT_LIMIT)
+            val doc = JSONObject(json)
+            check(doc.getString("format") == "trollm.frozen-call-results.v1")
+            check(doc.getString("runId") == runId && doc.getBoolean("includeContent") == includeContent)
+            val cases = doc.getJSONArray("cases")
+            if (!includeContent) {
+                check((0 until cases.length()).none { cases.getJSONObject(it).has("responseText") })
+            }
+            val pretty = doc.toString(2)
+            val preview = pretty.take(12 * 1024)
+            return FrozenReplayExport(
+                runId, includeContent, bytes, preview, preview.length < pretty.length,
+                doc.getJSONArray("deviceSamples").length(),
+                doc.optJSONObject("capturedSource") != null,
+            )
+        }
+    }
+}
+
+internal enum class FrozenReplayStartRejection(val nextStep: String) {
+    SERVICE_DELIVERY("Keep the app open and try again."),
+    PREPARATION("Reopen the app and try again."),
+    ACTIVE_WORKER("Finish or cancel the current run first."),
+    SAVED_SESSIONS_FULL("Delete a rerun before starting another."),
+    MODEL_UNAVAILABLE("Check that the required model is installed and supported."),
+    LOCAL_STORAGE("Check app storage and the verified model before trying again."),
+    REPLAY_PREFLIGHT("Check the saved prompt and its model before trying again."),
+}
+
+internal fun frozenReplayNativeRejection(error: Throwable): FrozenReplayLaunchState {
+    // These exact native admission messages are closed choices. Never display the error text.
+    val reason = when (error) {
+        is TrollmException.Run -> when (error.v1) {
+            "finish the active worker before starting frozen replay" -> FrozenReplayStartRejection.ACTIVE_WORKER
+            "delete a saved frozen replay before starting another" -> FrozenReplayStartRejection.SAVED_SESSIONS_FULL
+            else -> FrozenReplayStartRejection.REPLAY_PREFLIGHT
+        }
+        is TrollmException.Io -> FrozenReplayStartRejection.LOCAL_STORAGE
+        is TrollmException.ModelUnavailable -> FrozenReplayStartRejection.MODEL_UNAVAILABLE
+        else -> return FrozenReplayLaunchState.Unconfirmed
+    }
+    return FrozenReplayLaunchState.Rejected(reason)
+}

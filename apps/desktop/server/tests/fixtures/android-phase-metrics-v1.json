@@ -1,0 +1,63 @@
+{
+  "format": "trollm.android-phase-metrics.v1",
+  "traceSha256": "880e2500876bc9ecefa623e7f274d7583be895a2d8d5777f3dc45ef87e0c5a82",
+  "checkpointSha256": "22bfb54469b4f61898918542d61225c2bcb10cc7f7806e2d195e4a988c1c7629",
+  "analysisSha256": "75f87b77afe8dac929939cd9af9564bbeb8ed0f6ed21c47013ca35f120e3eec1",
+  "selection": {
+    "receiptSeq": null,
+    "phase": null,
+    "cpuScheduling": true,
+    "railEnergy": true
+  },
+  "coverage": {
+    "matched": 1,
+    "absent": 2,
+    "ambiguous": 0,
+    "unfinished": 0
+  },
+  "phases": [
+    {
+      "seq": 4,
+      "phase": "decode",
+      "durationNs": 60000000,
+      "cpuScheduling": {
+        "markerThread": {
+          "status": "observed",
+          "observedRunningNs": 34000000,
+          "overlapSliceCount": 2
+        },
+        "knownProcessThreads": {
+          "status": "observed",
+          "observedRunningNs": 80000000,
+          "overlapSliceCount": 3
+        }
+      },
+      "railEnergy": {
+        "status": "observed",
+        "rails": [
+          {
+            "trackId": 0,
+            "status": "observed",
+            "sampleCount": 4,
+            "coveredNs": 50000000,
+            "energyDeltaUj": 28
+          },
+          {
+            "trackId": 1,
+            "status": "observed",
+            "sampleCount": 4,
+            "coveredNs": 50000000,
+            "energyDeltaUj": 56
+          },
+          {
+            "trackId": 2,
+            "status": "single_sample_time",
+            "sampleCount": 1,
+            "coveredNs": null,
+            "energyDeltaUj": null
+          }
+        ]
+      }
+    }
+  ]
+}

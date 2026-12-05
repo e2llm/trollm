@@ -13,14 +13,18 @@ import org.json.JSONObject
  * Tokens and their canonical endpoint bindings are stored together per MCP server
  * name. Values never touch logs or the event log.
  */
-class SecretsStore(context: Context, private val source: Boolean = false) {
+class SecretsStore(context: Context, private val source: Boolean = false, diagnostic: Boolean = false) {
     private val masterKey = MasterKey.Builder(context)
         .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
         .build()
 
     private val prefs = EncryptedSharedPreferences.create(
         context,
-        if (source) "trollm_moray_tokens" else "trollm_mcp_tokens",
+        when {
+            source -> "trollm_moray_tokens"
+            diagnostic -> "trollm_diagnostic_receiver_tokens"
+            else -> "trollm_mcp_tokens"
+        },
         masterKey,
         EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,

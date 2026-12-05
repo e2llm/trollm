@@ -5,19 +5,26 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,17 +38,57 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.trollm.app.StatusTone
 
 /** Visual building blocks only: no navigation, storage or runtime ownership. */
+@Composable
+internal fun PrimaryAction(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    enabled: Boolean = true,
+) {
+    Button(
+        onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 48.dp),
+        shape = MaterialTheme.shapes.medium,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+    ) { Text(label, textAlign = TextAlign.Center) }
+}
+
+@Composable
+internal fun SecondaryAction(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    enabled: Boolean = true,
+    destructive: Boolean = false,
+) {
+    OutlinedButton(
+        onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 48.dp),
+        shape = MaterialTheme.shapes.medium,
+        colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+        ),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+    ) { Text(label, textAlign = TextAlign.Center) }
+}
+
+@Composable
+internal fun DisclosureChevron(expanded: Boolean) {
+    UiGlyph(if (expanded) UiIcon.Collapse else UiIcon.Expand)
+}
+
 @Composable
 fun ScreenHeader(
     title: String,
@@ -49,40 +96,51 @@ fun ScreenHeader(
     subtitle: String? = null,
     actions: (@Composable () -> Unit)? = null,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            onBack?.let { UiIconButton("Navigate up", UiIcon.Up, it) }
-            Text(
-                title,
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.weight(1f).semantics { heading() },
-            )
-            actions?.invoke()
-        }
-        subtitle?.takeIf(String::isNotBlank)?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stackActions = actions != null && maxWidth < (272 * maxOf(1f, LocalDensity.current.fontScale)).dp
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                onBack?.let { UiIconButton("Navigate up", UiIcon.Up, it) }
+                Text(
+                    title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
+                if (!stackActions) actions?.invoke()
+            }
+            if (stackActions) Box(Modifier.align(Alignment.End)) { actions?.invoke() }
+            subtitle?.takeIf(String::isNotBlank)?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
 
 @Composable
-fun OverflowMenu(
-    description: String,
+internal fun ActionMenu(
+    label: String,
     content: @Composable ColumnScope.(dismiss: () -> Unit) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val dismiss = { expanded = false }
     Box {
-        UiIconButton(
-            description,
-            UiIcon.More,
+        OutlinedButton(
             onClick = { expanded = true },
-            modifier = Modifier.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
-        )
+            modifier = Modifier.heightIn(min = 48.dp).semantics {
+                contentDescription = label
+                stateDescription = if (expanded) "Expanded" else "Collapsed"
+            },
+            shape = MaterialTheme.shapes.medium,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            Text(label, modifier = Modifier.clearAndSetSemantics {})
+            Spacer(Modifier.width(4.dp))
+            DisclosureChevron(expanded)
+        }
         DropdownMenu(expanded = expanded, onDismissRequest = dismiss) { content(dismiss) }
     }
 }
@@ -98,7 +156,7 @@ fun DisclosureRow(label: String, expanded: Boolean, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        UiGlyph(if (expanded) UiIcon.Collapse else UiIcon.Expand)
+        DisclosureChevron(expanded)
     }
 }
 
@@ -107,7 +165,7 @@ internal fun DetailsButton(description: String, onClick: () -> Unit) {
     UiIconButton(description, UiIcon.Details, onClick)
 }
 
-private enum class UiIcon { Up, More, Expand, Collapse, Details }
+private enum class UiIcon { Up, Expand, Collapse, Details }
 
 @Composable
 private fun UiIconButton(
@@ -140,7 +198,6 @@ private fun UiGlyph(icon: UiIcon) {
                 line(tip, 12f, 12f, 5f)
                 line(tip, 12f, 12f, 19f)
             }
-            UiIcon.More -> for (y in listOf(5f, 12f, 19f)) drawCircle(color, stroke * 0.9f, point(12f, y))
             UiIcon.Expand, UiIcon.Collapse -> {
                 val edge = if (icon == UiIcon.Expand) 9f else 15f
                 val middle = if (icon == UiIcon.Expand) 15f else 9f

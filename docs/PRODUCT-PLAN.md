@@ -1,9 +1,10 @@
 # Product direction and current work
 
-trollm lets people run authored workflows with small
-local models on Android. A flow defines the steps and tools. The user chooses a
-flow, supplies its input, and follows the run to its report. Browser flows can
-use E2LLM with a browser on another computer. [Learn trollm](LEARN-TROLLM.md)
+trollm makes small language model workflows accessible on edge devices.
+Choose a flow in the Android app to run it locally. Authors can inspect an
+opted-in run, compare a change on Linux with fixed weights, and try the
+revision on the phone. MLflow Tracking and Inspect AI are available for
+shared experiments and evaluation. [Learn trollm](LEARN-TROLLM.md) · [Improve a flow with evidence](DIAGNOSTIC-AND-HOSTED.md)
 
 ## Available now
 
@@ -11,11 +12,8 @@ use E2LLM with a browser on another computer. [Learn trollm](LEARN-TROLLM.md)
   13 or later. It brings inputs, model downloads and connection setup into the
   flow screen. Saved runs can be reopened, and completed runs lead with a
   selectable report and a copy button. [Download and verify the APK](INSTALL-ANDROID.md)
-- **Bundled flows** include **Summarize text**, **Check a total** and **Browse and
-  summarize**. The first two run locally once their models are installed. In
-  **Check a total**, a model selects the amounts, the calculator adds them, and
-  an authored direct tool task compares the saved sum with the budget.
-  [Direct tool execution](DIRECT-TOOL-EXECUTION.md)
+- **Bundled flows** give users a short first run and authors a working example
+  to adapt. [Anatomy of a flow](ANATOMY-OF-A-FLOW.md)
 - **The runtime** follows authored steps, checks tool calls and outputs, and
   saves original evidence for later steps. A coder chooses explicitly granted
   tools where the flow calls for model judgment. A reasoner gives advice in

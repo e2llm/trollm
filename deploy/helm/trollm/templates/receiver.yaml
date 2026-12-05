@@ -1,0 +1,165 @@
+{{- if .Values.receiver.enabled }}
+{{- $receiver := .Values.receiver }}
+{{- $delivery := $receiver.delivery }}
+{{- if $delivery.targets }}
+{{- if or (not $delivery.image.digest) (not $delivery.settingsSecret) (eq $delivery.settingsSecret $receiver.tokenSecret) }}
+{{- fail "receiver delivery requires image.digest and a distinct settingsSecret" }}
+{{- end }}
+{{- if and (or (has "evalhub" $delivery.targets) (has "evalhub-recorded" $delivery.targets)) (not $delivery.handoffsConfigMap) }}
+{{- fail "EvalHub delivery requires an operator-reviewed handoffsConfigMap" }}
+{{- end }}
+{{- end }}
+{{- if or (not $receiver.image.digest) (not $receiver.tokenSecret) }}
+{{- fail "receiver requires image.digest and tokenSecret" }}
+{{- end }}
+{{- $name := printf "%s-receiver" .Release.Name }}
+{{- $labels := include "trollm.labels" (dict "root" . "component" "receiver") }}
+{{- $claim := $receiver.persistence.existingClaim | default (printf "%s-data" $name) }}
+{{- $desktopClaim := .Values.desktop.persistence.existingClaim | default (printf "%s-desktop-data" .Release.Name) }}
+{{- if and .Values.desktop.enabled (eq $claim $desktopClaim) }}
+{{- fail "receiver requires a claim dedicated to evidence receipts" }}
+{{- end }}
+{{- $access := $receiver.access }}
+{{- $exposed := ne $access.mode "tunnel" }}
+{{- $edge := dict "root" . "name" "receiver" "port" 8442 "access" $access }}
+{{- if not $receiver.persistence.existingClaim }}
+{{ include "trollm.claim" (dict "root" . "component" "receiver" "persistence" $receiver.persistence) }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- $labels | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- $labels | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- $labels | nindent 8 }}
+      {{- if $exposed }}
+      annotations:
+        checksum/trollm-edge: {{ include "trollm.edge.config" $edge | sha256sum }}
+      {{- end }}
+    spec:
+      {{- include "trollm.pullSecrets" . | nindent 6 }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/os: linux
+        kubernetes.io/arch: amd64
+      securityContext:
+        {{- include "trollm.podSecurityContext" . | nindent 8 }}
+        {{- include "trollm.storageSecurityContext" (dict "root" . "persistence" $receiver.persistence) | nindent 8 }}
+      containers:
+        - name: receiver
+          image: {{ include "trollm.image" $receiver.image }}
+          args: ["--evidence-receiver"]
+          env:
+            - name: TROLLM_EVIDENCE_BIND
+              value: "127.0.0.1:8080"
+            - name: TROLLM_EVIDENCE_ROOT
+              value: /persistent/private
+            - name: TROLLM_EVIDENCE_TOKEN_FILE
+              value: /etc/trollm-evidence/token
+            {{- if $delivery.targets }}
+            - name: TROLLM_EVIDENCE_DESTINATIONS
+              value: {{ join "," $delivery.targets | quote }}
+            {{- end }}
+          securityContext:
+            {{- include "trollm.containerSecurityContext" . | nindent 12 }}
+          readinessProbe:
+            exec:
+              command: ["/app/trollm-desktop", "--evidence-receiver", "--healthcheck"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources:
+            {{- toYaml $receiver.resources | nindent 12 }}
+          volumeMounts:
+            - name: evidence
+              mountPath: /persistent
+            - name: receiver-token
+              mountPath: /etc/trollm-evidence
+              readOnly: true
+        {{- if $delivery.targets }}
+        - name: delivery
+          image: {{ include "trollm.image" $delivery.image }}
+          args: ["--root", "/persistent/private"]
+          envFrom:
+            - secretRef:
+                name: {{ $delivery.settingsSecret | quote }}
+          env:
+            - name: TROLLM_DELIVERY_TARGETS
+              value: {{ join "," $delivery.targets | quote }}
+            {{- if has "evalhub" $delivery.targets }}
+            - name: TROLLM_EVALHUB_HANDOFFS
+              value: /etc/trollm-handoffs/handoffs.json
+            {{- end }}
+            {{- if has "evalhub-recorded" $delivery.targets }}
+            - name: TROLLM_EVALHUB_RECORDED_HANDOFFS
+              value: /etc/trollm-handoffs/recorded-handoffs.json
+            {{- end }}
+            {{- if $delivery.caConfigMap }}
+            - name: TROLLM_EVALHUB_CA_FILE
+              value: /etc/trollm-delivery-ca/ca.pem
+            - name: MLFLOW_TRACKING_SERVER_CERT_PATH
+              value: /etc/trollm-delivery-ca/ca.pem
+            {{- end }}
+          securityContext:
+            {{- include "trollm.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml $delivery.resources | nindent 12 }}
+          volumeMounts:
+            - name: evidence
+              mountPath: /persistent
+            - name: delivery-tmp
+              mountPath: /tmp
+            {{- if $delivery.handoffsConfigMap }}
+            - name: delivery-handoffs
+              mountPath: /etc/trollm-handoffs
+              readOnly: true
+            {{- end }}
+            {{- if $delivery.caConfigMap }}
+            - name: delivery-ca
+              mountPath: /etc/trollm-delivery-ca
+              readOnly: true
+            {{- end }}
+        {{- end }}
+        {{- if $exposed }}
+        {{- include "trollm.edge.container" $edge | nindent 8 }}
+        {{- end }}
+      volumes:
+        - name: evidence
+          persistentVolumeClaim:
+            claimName: {{ $claim | quote }}
+        - name: receiver-token
+          secret:
+            secretName: {{ $receiver.tokenSecret | quote }}
+            items:
+              - key: {{ $receiver.tokenKey | quote }}
+                path: token
+        {{- if $delivery.targets }}
+        - name: delivery-tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        {{- if $delivery.handoffsConfigMap }}
+        - name: delivery-handoffs
+          configMap:
+            name: {{ $delivery.handoffsConfigMap | quote }}
+        {{- end }}
+        {{- if $delivery.caConfigMap }}
+        - name: delivery-ca
+          configMap:
+            name: {{ $delivery.caConfigMap | quote }}
+        {{- end }}
+        {{- end }}
+        {{- if $exposed }}
+        {{- include "trollm.edge.volumes" $edge | nindent 8 }}
+        {{- end }}
+{{- end }}

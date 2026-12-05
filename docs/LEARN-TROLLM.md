@@ -11,10 +11,11 @@ The flow carries the procedure; the models handle the judgments and tool choices
 that remain. Local inference can avoid a cloud model call, but a remote tool or
 browser still needs its service and network connection.
 
-The [installation guide](INSTALL-ANDROID.md) shows how to download and verify
-the experimental Android app. This walkthrough follows the flow source.
-The [project overview](../README.md#current-evidence-and-limits) describes the
-available release and run evidence.
+You can try the bundled flow on a phone and follow its source in this
+walkthrough. When a step gives a surprising answer, its saved input and tool
+result give the author a place to start. The run evidence guide shows how
+to try a change on the same cases and measure it on the device.
+[Install on Android](INSTALL-ANDROID.md) · [Improve a flow with run evidence](DIAGNOSTIC-AND-HOSTED.md#from-a-run-to-a-flow-revision)
 
 ## The request, procedure and run are different things
 
@@ -109,10 +110,10 @@ such exits; prose alone does not create them.
 | Optional setup descriptor | Android input fields, pinned model files/settings and connection defaults; credentials are separate |
 | Bundle manifest | The exact files and hashes admitted together for installation |
 
-The Check a total [setup](../flows/starters/check-total/setup.json) collects text
-and a decimal-string budget. It declares the model assets and no remote MCP
-connection. `local.calculate` runs locally, although the coder still invokes it.
-This does not introduce model-free tool nodes or a flow expression language.
+The example collects text and a decimal-string budget and declares the model
+assets it needs. The coder calls the local calculator to add the amounts.
+The runtime calls it directly to compare the saved sum with the budget.
+[Example setup](../flows/starters/check-total/setup.json)
 
 Edit the registry-linked prompt to change a task's instructions. The plan's
 `input.promptTemplate` is reserved and inactive in the current implementation.

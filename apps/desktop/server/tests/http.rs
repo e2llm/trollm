@@ -84,13 +84,13 @@ fn bundle(selected: bool, pausing: bool) -> (String, Vec<u8>) {
 fn calculation_bundle(
     selected: bool,
     pausing: bool,
-    bearer_endpoint: Option<&str>,
+    connection: Option<(&str, &str)>,
 ) -> (String, Vec<u8>) {
     let mut setup = json!({"format":"trollm.flow-setup.v1","title":"Direct calculation fixture","models":{},"input":{"fields":[{"key":"left","label":"Left","required":true},{"key":"right","label":"Right","required":true},{"key":"budget","label":"Budget","required":true}]}});
     let mut plan =
         include_str!("../../../../flows/examples/direct-calculation.flow.yaml").to_owned();
-    if let Some(endpoint) = bearer_endpoint {
-        setup["connections"] = json!({"fixture":{"url":endpoint,"auth":"bearer"}});
+    if let Some((endpoint, auth)) = connection {
+        setup["connections"] = json!({"fixture":{"url":endpoint,"auth":auth}});
         plan = plan.replace(
             "servers: []",
             &format!("servers: [{{name: fixture, url: '{endpoint}'}}]"),
@@ -165,6 +165,18 @@ async fn wait_for_run(app: &Router, token: &str, id: &Value) -> Value {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     panic!("fixture did not stop within four seconds")
+}
+
+async fn wait_for_pause(app: &Router, token: &str, uri: &str) {
+    for _ in 0..200 {
+        let (status, view) = send(app, request("GET", uri, Some(token), None)).await;
+        assert_eq!(status, StatusCode::OK, "{view}");
+        if view["run"]["phase"] == "paused" {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("fixture did not pause");
 }
 
 #[tokio::test]
@@ -618,7 +630,7 @@ async fn cold_resume_uses_the_original_manual_generation_and_refuses_a_replaceme
     let app = open(&live);
     let token = login(&app).await;
     save_fixture_bearer(&app, &token).await;
-    let (sha, archive) = calculation_bundle(false, true, Some(FIXTURE_ENDPOINT));
+    let (sha, archive) = calculation_bundle(false, true, Some((FIXTURE_ENDPOINT, "bearer")));
     let (status, imported) = send(&app, import_request(&token, archive)).await;
     assert_eq!(status, StatusCode::OK, "{imported}");
     let start = json!({
@@ -635,17 +647,7 @@ async fn cold_resume_uses_the_original_manual_generation_and_refuses_a_replaceme
     let id = started["id"].as_str().unwrap();
     let uri = format!("/api/runs/{id}");
     let action = format!("{uri}/action");
-    let mut paused = false;
-    for _ in 0..200 {
-        let (status, view) = send(&app, request("GET", &uri, Some(&token), None)).await;
-        assert_eq!(status, StatusCode::OK, "{view}");
-        if view["run"]["phase"] == "paused" {
-            paused = true;
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(paused, "fixture did not pause");
+    wait_for_pause(&app, &token, &uri).await;
 
     // Copy the durable, parked run into two independent host roots. Each
     // reopened host has a fresh worker registry but the same persisted pins.
@@ -728,4 +730,230 @@ async fn cold_resume_uses_the_original_manual_generation_and_refuses_a_replaceme
     let (status, value) = send(&app, request("POST", &action, Some(&token), Some(resume))).await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(value["error"]["code"], "RUN_IDENTITY_UNAVAILABLE");
+}
+
+#[tokio::test]
+async fn configured_public_endpoint_starts_and_resumes_without_the_saved_bearer() {
+    const PUBLIC_ENDPOINT: &str = "https://public.example.invalid/mcp";
+    let dir = tempfile::tempdir().unwrap();
+    let live = dir.path().join("live");
+    let app = open(&live);
+    let token = login(&app).await;
+    save_fixture_bearer(&app, &token).await;
+    let (sha, archive) = calculation_bundle(false, true, Some((PUBLIC_ENDPOINT, "anonymous")));
+    let (status, imported) = send(&app, import_request(&token, archive)).await;
+    assert_eq!(status, StatusCode::OK, "{imported}");
+    let (status, details) = send(
+        &app,
+        request("GET", &format!("/api/flows/{sha}"), Some(&token), None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{details}");
+    assert_eq!(details["canStart"], true);
+    assert_eq!(
+        details["connections"],
+        json!([{
+            "name":"fixture", "url":PUBLIC_ENDPOINT, "mode":"anonymous", "connected":true,
+            "pending":false, "status":"No sign-in required",
+        }])
+    );
+    let (status, started) = send(
+        &app,
+        request(
+            "POST",
+            "/api/runs",
+            Some(&token),
+            Some(json!({
+                "requestId": START_ID, "flowSha256": sha,
+                "input": r#"{"left":"39.99","right":"40.10","budget":"80"}"#,
+            })),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    let id = started["id"].as_str().unwrap();
+    let uri = format!("/api/runs/{id}");
+    let action = format!("{uri}/action");
+    wait_for_pause(&app, &token, &uri).await;
+
+    let reopened = dir.path().join("reopened");
+    copy_tree(&live, &reopened);
+    let (status, _) = send(
+        &app,
+        request(
+            "POST",
+            &action,
+            Some(&token),
+            Some(json!({"action":"cancel"})),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    wait_for_run(&app, &token, &started["id"]).await;
+    let identity_path = reopened.join("run-identities").join(id);
+    let configuration_path = reopened
+        .join("trollm/runs")
+        .join(id)
+        .join(trollm_uniffi::configuration::CONFIGURATION_FILE);
+    let identity: Value = serde_json::from_slice(&fs::read(&identity_path).unwrap()).unwrap();
+    let configuration: Value =
+        serde_json::from_slice(&fs::read(&configuration_path).unwrap()).unwrap();
+    assert_eq!(
+        identity["connections"],
+        json!({"fixture":{
+            "url":PUBLIC_ENDPOINT, "authentication":{"mode":"anonymous"},
+        }})
+    );
+    assert_eq!(
+        configuration["connections"]["fixture"]["url"],
+        PUBLIC_ENDPOINT
+    );
+
+    let app = open(&reopened);
+    let token = login(&app).await;
+    let (status, saved) = send(&app, request("GET", "/api/connections", Some(&token), None)).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["connections"][0]["mode"], "bearer");
+    assert_eq!(saved["connections"][0]["url"], FIXTURE_ENDPOINT);
+
+    let resume = json!({"action":"resume"});
+    let installed_registry = reopened
+        .join("trollm/bundles")
+        .join(&sha)
+        .join("direct-calculation.tasks.yaml");
+    let verified_registry = fs::read(&installed_registry).unwrap();
+    fs::write(&installed_registry, b"corrupt bundle member").unwrap();
+    let (status, history) = send(&app, request("GET", "/api/runs", Some(&token), None)).await;
+    assert_eq!(status, StatusCode::OK, "{history}");
+    assert_eq!(history["runs"][0]["id"], id);
+    assert_eq!(history["runs"][0]["canResume"], true);
+    let (status, value) = send(
+        &app,
+        request("POST", &action, Some(&token), Some(resume.clone())),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(value["error"]["code"], "RUN_IDENTITY_UNAVAILABLE");
+    fs::write(&installed_registry, verified_registry).unwrap();
+
+    for (pins, endpoints) in [
+        (json!({}), json!({})),
+        (
+            json!({"fixture":{"url":FIXTURE_ENDPOINT,"authentication":{"mode":"anonymous"}}}),
+            json!({"fixture":{"url":FIXTURE_ENDPOINT}}),
+        ),
+        (
+            json!({"fixture":{"url":PUBLIC_ENDPOINT,"authentication":{"mode":"bearer","id":START_ID}}}),
+            configuration["connections"].clone(),
+        ),
+    ] {
+        let mut bad_identity = identity.clone();
+        let mut bad_configuration = configuration.clone();
+        bad_identity["connections"] = pins;
+        bad_configuration["connections"] = endpoints;
+        fs::write(&identity_path, bad_identity.to_string()).unwrap();
+        fs::write(&configuration_path, bad_configuration.to_string()).unwrap();
+        let (status, value) = send(
+            &app,
+            request("POST", &action, Some(&token), Some(resume.clone())),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(value["error"]["code"], "RUN_IDENTITY_UNAVAILABLE");
+    }
+
+    fs::write(&identity_path, identity.to_string()).unwrap();
+    fs::write(&configuration_path, configuration.to_string()).unwrap();
+    let (status, value) = send(&app, request("POST", &action, Some(&token), Some(resume))).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!(
+        wait_for_run(&app, &token, &started["id"]).await["run"]["phase"],
+        "succeeded"
+    );
+}
+
+#[cfg(feature = "bitnet")]
+#[tokio::test]
+#[ignore = "requires TROLLM_TEST_BITNET_MODEL and TROLLM_TEST_BITNET_BUNDLE"]
+async fn desktop_import_verifies_the_pinned_bitnet_file_and_generates_prose() {
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::time::Instant;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("desktop");
+    let app = open(&path);
+    let token = login(&app).await;
+    let (_, bootstrap) = send(&app, request("GET", "/api/bootstrap", None, None)).await;
+    assert_eq!(bootstrap["backend"], "bitnet");
+    let bytes = fs::read(std::env::var_os("TROLLM_TEST_BITNET_BUNDLE").unwrap()).unwrap();
+    let (status, imported) = send(&app, import_request(&token, bytes)).await;
+    assert_eq!(status, StatusCode::OK, "{imported}");
+    let sha = imported["flow"]["sha256"].as_str().unwrap();
+    let url = format!("/api/flows/{sha}");
+    let (_, detail) = send(&app, request("GET", &url, Some(&token), None)).await;
+    let model = &detail["models"][0];
+    assert_eq!(model["status"], "missing");
+    assert_eq!(model["slot"], "reasoner");
+    let hash = model["sha256"].as_str().unwrap();
+    let size = model["sizeBytes"].as_u64().unwrap();
+    // Use a private, independent cache. The real transfer verifier rehashes this
+    // pre-provisioned file before either readiness or a configured run can succeed.
+    let mut weights =
+        fs::File::open(std::env::var_os("TROLLM_TEST_BITNET_MODEL").unwrap()).unwrap();
+    let file = path.join("models").join(format!("{hash}-{size}.gguf"));
+    let mut cached = fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(file)
+        .unwrap();
+    assert_eq!(std::io::copy(&mut weights, &mut cached).unwrap(), size);
+    drop(cached);
+    let limit = Instant::now() + Duration::from_secs(180);
+    loop {
+        let (_, detail) = send(&app, request("GET", &url, Some(&token), None)).await;
+        if detail["canStart"] == true {
+            break;
+        }
+        assert!(
+            detail["models"][0]["error"].is_null() && Instant::now() < limit,
+            "{detail}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    let (status, start) = send(&app, request("POST", "/api/runs", Some(&token),
+        Some(json!({"requestId":START_ID,"flowSha256":sha,"input":"The receipt is 80.09 and the budget is 80.00. Is it over budget? Answer yes or no."})))).await;
+    assert_eq!(status, StatusCode::OK, "{start}");
+    let id = start["id"].as_str().unwrap();
+    let detail = format!("/api/runs/{id}?after=0");
+    let limit = Instant::now() + Duration::from_secs(180);
+    loop {
+        let (_, view) = send(&app, request("GET", &detail, Some(&token), None)).await;
+        if view["run"]["workerActive"] == false {
+            assert_eq!(view["run"]["phase"], "succeeded", "{view}");
+            assert!(view["run"]["report"]
+                .as_str()
+                .is_some_and(|s| !s.trim().is_empty()));
+            break;
+        }
+        assert!(Instant::now() < limit, "{view}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let run = path.join("trollm/runs").join(id);
+    let config: Value =
+        serde_json::from_slice(&fs::read(run.join("configuration.json")).unwrap()).unwrap();
+    assert_eq!(config["models"]["reasoner"]["engine"], "bitnet");
+    assert_eq!(config["models"]["reasoner"]["sha256"], hash);
+    let call = fs::read_to_string(run.join("events.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|s| serde_json::from_str::<Value>(s).unwrap())
+        .find(|v| v["type"] == "model_call")
+        .unwrap();
+    assert_eq!(call["diagnostics"]["settings"]["engine"], "bitnet-i2s");
+    assert!(
+        call.get("modelIo").is_none(),
+        "desktop must keep optional receipts off"
+    );
 }

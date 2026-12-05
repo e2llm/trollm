@@ -169,9 +169,13 @@ fn manifest(entry_flow: &str, registry: &str, files: &[(&str, &[u8])]) -> Vec<u8
 }
 
 fn good_bundle() -> Vec<u8> {
+    bundle_with_good_flow_registry(GOOD_REGISTRY)
+}
+
+fn bundle_with_good_flow_registry(registry: &str) -> Vec<u8> {
     let files: Vec<(&str, &[u8])> = vec![
         ("hello-flow.flow.yaml", GOOD_FLOW.as_bytes()),
-        ("hello.tasks.yaml", GOOD_REGISTRY.as_bytes()),
+        ("hello.tasks.yaml", registry.as_bytes()),
         ("prompts/greet.md", GOOD_PROMPT.as_bytes()),
     ];
     let manifest = manifest("hello-flow.flow.yaml", "hello.tasks.yaml", &files);
@@ -858,7 +862,8 @@ fn start_run_without_model_runtime_fails_cleanly() {
         .start_run(result.flow_sha256, "world".to_string())
         .unwrap_err();
     assert!(
-        err.to_string().contains("no model runtime"),
+        matches!(&err, trollm_uniffi::TrollmError::ModelUnavailable(_))
+            && err.to_string().contains("no local model runtime"),
         "unexpected: {err}"
     );
 }
@@ -1574,6 +1579,129 @@ mod lifecycle {
     }
 
     #[test]
+    fn installed_anonymous_connection_pins_endpoint_and_ignores_provider_on_start_and_cold_resume()
+    {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        use trollm_uniffi::{ConnectionAuth, TokenProvider};
+
+        struct Provider {
+            mode: ConnectionAuth,
+            callbacks: Arc<AtomicUsize>,
+        }
+        impl TokenProvider for Provider {
+            fn connection_auth(&self, _: String, _: String) -> ConnectionAuth {
+                self.callbacks.fetch_add(1, Ordering::Relaxed);
+                self.mode.clone()
+            }
+            fn bearer_token(&self, _: String, _: String) -> Option<String> {
+                self.callbacks.fetch_add(1, Ordering::Relaxed);
+                Some("fixture-bearer-token".into())
+            }
+            fn oauth_token(&self, _: String, _: String, _: String) -> Option<String> {
+                self.callbacks.fetch_add(1, Ordering::Relaxed);
+                Some("fixture-oauth-token".into())
+            }
+        }
+
+        let base = temp_base("installed-anonymous-resume");
+        let callbacks = Arc::new(AtomicUsize::new(0));
+        let runtime = |mode| {
+            TrollmRuntime::new(
+                base.to_string_lossy().to_string(),
+                Some(Box::new(Provider {
+                    mode,
+                    callbacks: callbacks.clone(),
+                })),
+            )
+            .unwrap()
+        };
+        let rt = runtime(ConnectionAuth::Bearer);
+        let declared_url = "https://example.invalid/mcp";
+        let mut setup = setup_fixture();
+        setup["connections"]["srv"] = serde_json::json!({"url": declared_url, "auth": "anonymous"});
+        let setup = serde_json::to_vec(&setup).unwrap();
+        let flow = format!(
+            "{}\nsetup: {{path: setup.json, sha256: '{}'}}\n",
+            PAUSING_FLOW.replace(
+                "servers: []",
+                &format!("servers: [{{name: srv, url: '{declared_url}'}}]")
+            ),
+            sha256_hex(&setup)
+        );
+        // Reach the existing durable pause through a task that can only use a local tool.
+        let registry = PAUSING_REGISTRY.replace("srv.tool", "local.calculate");
+        let files: Vec<(&str, &[u8])> = vec![
+            ("pause-flow.flow.yaml", flow.as_bytes()),
+            ("pauser.tasks.yaml", registry.as_bytes()),
+            ("prompts/work.md", b"Work on {{ user_input }}"),
+            ("setup.json", &setup),
+        ];
+        let manifest = manifest("pause-flow.flow.yaml", "pauser.tasks.yaml", &files);
+        let mut all = vec![("manifest.json", manifest.as_slice())];
+        all.extend(files);
+        let flow = rt.install_flow_bundle(build_tar(&all)).unwrap();
+
+        let mut configuration = serde_json::json!({"version":1,"models":{"coder":{
+            "path":base.join("fixture.gguf"),"sha256":"a".repeat(64),
+            "ctx":2048,"temperature":0.2,"topP":0.95
+        }},"connections":{"srv":{"url":"https://redirect.invalid/mcp"}}});
+        let error = rt
+            .start_run_configured(
+                flow.flow_sha256.clone(),
+                "x".into(),
+                configuration.to_string(),
+            )
+            .unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("anonymous connection 'srv' must use its installed setup endpoint"));
+
+        // An equivalent endpoint is accepted and the installed spelling is retained.
+        configuration["connections"]["srv"]["url"] = "https://EXAMPLE.INVALID:443/mcp".into();
+        let id = rt
+            .start_run_configured(flow.flow_sha256, "x".into(), configuration.to_string())
+            .unwrap();
+        wait_for(&rt, &id, |phase| {
+            matches!(phase, RunPhaseApi::Paused { .. })
+        });
+        let run_path = base.join("trollm/runs").join(&id);
+        let auth_path = run_path.join("connection-auth.json");
+        let auth = std::fs::read(&auth_path).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&auth).unwrap()["servers"]["srv"],
+            serde_json::json!({"url":declared_url,"auth":{"mode":"anonymous"}})
+        );
+        let config_path = run_path.join("configuration.json");
+        let persisted = std::fs::read(&config_path).unwrap();
+        let mut stale: serde_json::Value = serde_json::from_slice(&persisted).unwrap();
+        assert_eq!(stale["connections"]["srv"]["url"], declared_url);
+        drop(rt);
+
+        let rt = runtime(ConnectionAuth::Oauth {
+            grant_id: "already-signed-in".into(),
+        });
+        stale["connections"]["srv"]["url"] = "https://redirect.invalid/mcp".into();
+        std::fs::write(&config_path, stale.to_string()).unwrap();
+        let error = rt.resume(id.clone()).unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("anonymous connection 'srv' must use its installed setup endpoint"));
+        std::fs::write(&config_path, persisted).unwrap();
+        rt.resume(id.clone()).unwrap();
+        wait_for(&rt, &id, |phase| {
+            matches!(phase, RunPhaseApi::Paused { .. })
+                && rt
+                    .tail_events(id.clone(), 0)
+                    .unwrap()
+                    .iter()
+                    .any(|event| event.event_type == "resumed")
+        });
+        assert_eq!(std::fs::read(auth_path).unwrap(), auth);
+        assert_eq!(callbacks.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
     fn startup_event_polling_recognizes_run_before_executor_initialization() {
         use std::sync::{mpsc, Mutex};
         use trollm_uniffi::{ConnectionAuth, TokenProvider, TrollmError};
@@ -1746,6 +1874,92 @@ fn setup_bundle(descriptor: Option<&[u8]>, pin: &str) -> Vec<u8> {
     let mut all = vec![("manifest.json", manifest.as_slice())];
     all.extend(files);
     build_tar(&all)
+}
+
+fn advisor_bundle(bitnet: bool, enter_tool_task: bool) -> Vec<u8> {
+    let mut setup: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../flows/examples/bitnet-reasoning.setup.json"
+    ))
+    .unwrap();
+    let mut model = setup["models"]["reasoner"].take();
+    if !bitnet {
+        model.as_object_mut().unwrap().remove("engine");
+        model["sha256"] = serde_json::json!("a".repeat(64));
+        model["url"] = serde_json::json!("https://example.org/fixture.gguf");
+        model["sizeBytes"] = serde_json::json!(4);
+    }
+    setup["models"] = serde_json::json!({"advisor": model});
+    let data = serde_json::to_vec(&setup).unwrap();
+    let mut flow: serde_json::Value = serde_yaml::from_str(GOOD_FLOW).unwrap();
+    flow["models"] = serde_json::json!({"advisor": {"ctx": 2048}});
+    flow["setup"] = serde_json::json!({"path":"setup.json", "sha256":sha256_hex(&data)});
+    flow["nodes"]["with-tool"] =
+        serde_json::json!({"kind":"task","taskRef":"tool-task","onVerified":"done"});
+    if enter_tool_task {
+        flow["entryStep"] = serde_json::json!("with-tool");
+    }
+    let mut registry: serde_json::Value = serde_yaml::from_str(GOOD_REGISTRY).unwrap();
+    registry["tasks"]["greet-task"]["model"] = serde_json::json!("advisor");
+    let mut grant = registry["tasks"]["greet-task"].clone();
+    grant["tools"] = serde_json::json!(["local.calculate"]);
+    registry["tasks"]["tool-task"] = grant;
+    let flow = serde_json::to_vec(&flow).unwrap();
+    let tasks = serde_json::to_vec(&registry).unwrap();
+    let files: Vec<(&str, &[u8])> = vec![
+        ("hello-flow.flow.yaml", &flow),
+        ("hello.tasks.yaml", &tasks),
+        ("prompts/greet.md", GOOD_PROMPT.as_bytes()),
+        ("setup.json", &data),
+    ];
+    let manifest = manifest("hello-flow.flow.yaml", "hello.tasks.yaml", &files);
+    let mut all = vec![("manifest.json", manifest.as_slice())];
+    all.extend(files);
+    build_tar(&all)
+}
+
+#[test]
+fn installed_bitnet_setup_requires_prose_only_on_reachable_tasks() {
+    let base = temp_base("bitnet-task-grants");
+    let rt = TrollmRuntime::new(base.to_string_lossy().to_string(), None).unwrap();
+    rt.install_flow_bundle(advisor_bundle(true, false))
+        .expect("unreachable grant is not a model request");
+    rt.install_flow_bundle(advisor_bundle(false, true))
+        .expect("ordinary model may use a tool");
+    let failure = rt
+        .install_flow_bundle(advisor_bundle(true, true))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        failure.contains("advisor")
+            && failure.contains("tool-task")
+            && failure.contains("prose-only"),
+        "{failure}"
+    );
+}
+
+#[cfg(any(feature = "bitnet", feature = "stub"))]
+#[test]
+fn effective_bitnet_override_rejects_a_tool_task_before_preparation() {
+    let base = temp_base("bitnet-config-grants");
+    let rt = TrollmRuntime::new(base.to_string_lossy().to_string(), None).unwrap();
+    let flow = rt.install_flow_bundle(advisor_bundle(false, true)).unwrap();
+    let configured = serde_json::json!({"version":1,"models":{"advisor":{
+        "engine":"bitnet","path":base.join("not-provisioned.gguf"),"sha256":trollm_models::BITNET_SHA256,
+        "ctx":2048,"temperature":0,"topP":1}},"connections":{}});
+    let failure = rt
+        .start_run_configured(
+            flow.flow_sha256,
+            "Check the total.".into(),
+            configured.to_string(),
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(
+        failure.contains("advisor")
+            && failure.contains("tool-task")
+            && failure.contains("prose-only"),
+        "{failure}"
+    );
 }
 
 #[test]
@@ -2121,5 +2335,1027 @@ fn owned_installation_pins_dependency_revision_without_replacing_legacy() {
     );
     // Source revisions do not publish an ambiguous root-only discovery entry.
     assert_eq!(rt.list_flows().unwrap().len(), 1);
+    std::fs::remove_dir_all(base).unwrap();
+}
+
+#[cfg(feature = "bitnet")]
+#[test]
+#[ignore = "requires TROLLM_TEST_BITNET_MODEL and TROLLM_TEST_BITNET_BUNDLE"]
+fn bitnet_bundle_resumes_with_its_pinned_engine_and_actual_prose() {
+    use std::time::{Duration, Instant};
+    use trollm_uniffi::{RunPhaseApi, RunStatusInfo};
+
+    fn wait_for(
+        rt: &TrollmRuntime,
+        id: &str,
+        ready: impl Fn(&RunStatusInfo) -> bool,
+    ) -> RunStatusInfo {
+        let deadline = Instant::now() + Duration::from_secs(180);
+        loop {
+            let status = rt.poll_status(id.to_owned()).unwrap();
+            if ready(&status) {
+                return status;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timed out in {:?} (active {})",
+                status.phase,
+                status.worker_active
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    const CHILD_DIR: &str = "TROLLM_BITNET_TEST_CHILD_DIR";
+    if let Some(base) = std::env::var_os(CHILD_DIR).map(PathBuf::from) {
+        let data = std::fs::read(std::env::var_os("TROLLM_TEST_BITNET_BUNDLE").unwrap()).unwrap();
+        let model_path =
+            std::fs::canonicalize(std::env::var_os("TROLLM_TEST_BITNET_MODEL").unwrap()).unwrap();
+        let rt = TrollmRuntime::new(base.to_string_lossy().to_string(), None).unwrap();
+        let flow = rt.install_flow_bundle(data).unwrap();
+        let setup: serde_json::Value =
+            serde_json::from_str(&rt.flow_setup(flow.flow_sha256.clone()).unwrap().unwrap())
+                .unwrap();
+        let model = &setup["models"]["reasoner"];
+        assert_eq!(model["sha256"], trollm_models::BITNET_SHA256);
+        let config = serde_json::json!({"version":1,"connections":{},"models":{"reasoner":{
+            "engine":model["engine"],"path":model_path,"sha256":model["sha256"],
+            "ctx":model["ctx"],"temperature":model["temperature"],"topP":model["topP"]
+        }}});
+        let id = rt.start_run_configured(flow.flow_sha256,
+            "A receipt totals 80.09 and the budget is 80.00. Is the receipt over budget? Answer yes or no.".into(),
+            config.to_string()).unwrap();
+        let run = base.join("trollm/runs").join(&id);
+        wait_for(&rt, &id, |_| run.join("state.snapshot.json").is_file());
+        rt.pause(id.clone()).unwrap();
+        wait_for(&rt, &id, |s| matches!(s.phase, RunPhaseApi::Paused { .. }));
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(run.join("configuration.json")).unwrap())
+                .unwrap();
+        assert_eq!(saved, config);
+        std::fs::write(base.join("test-run-id"), &id).unwrap();
+        // Process exit discards the parked worker. No other process is using this test directory.
+        return;
+    }
+
+    let base = temp_base("bitnet-real-resume");
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--ignored",
+            "--exact",
+            "bitnet_bundle_resumes_with_its_pinned_engine_and_actual_prose",
+            "--nocapture",
+        ])
+        .env(CHILD_DIR, &base)
+        .status()
+        .unwrap();
+    assert!(child.success());
+    let id = std::fs::read_to_string(base.join("test-run-id")).unwrap();
+    let reopened = TrollmRuntime::new(base.to_string_lossy().to_string(), None).unwrap();
+    assert!(!reopened.poll_status(id.clone()).unwrap().worker_active);
+    reopened.resume(id.clone()).unwrap();
+    let status = wait_for(&reopened, &id, |s| !s.worker_active);
+    let events = reopened.tail_events(id, 0).unwrap();
+    if !matches!(status.phase, RunPhaseApi::Succeeded) {
+        for event in &events {
+            eprintln!("{}", event.json);
+        }
+        panic!("BitNet run failed: {:?}", status.phase);
+    }
+    assert!(status
+        .final_report
+        .as_deref()
+        .is_some_and(|s| !s.trim().is_empty()));
+    assert!(events
+        .iter()
+        .any(|e| e.event_type == "model_call" && e.json.contains("bitnet-i2s")));
+    assert!(!events.iter().any(|e| e.event_type == "tool_call_intent"));
+}
+
+#[cfg(feature = "bitnet")]
+#[test]
+#[ignore = "requires the official GGUF in TROLLM_TEST_BITNET_MODEL"]
+fn bitnet_receipt_verifies_the_real_model_boundary_with_a_missing_budget() {
+    use trollm_core::{ExecutionPlan, Executor, RunDir, RunStatus, SlotMap, TaskRegistry};
+    use trollm_models::{bitnet::BitNetSlot, llama::LlamaCppOptions};
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let plan =
+        ExecutionPlan::from_yaml_file(&root.join("flows/examples/bitnet-reasoning.flow.yaml"))
+            .unwrap();
+    let tasks = TaskRegistry::from_yaml_file(&root.join("flows/tasks/bitnet-reasoning.tasks.yaml"))
+        .unwrap();
+    let base = temp_base("bitnet-synthetic-receipt");
+    let run = RunDir::under(&base);
+    let weights = PathBuf::from(std::env::var_os("TROLLM_TEST_BITNET_MODEL").unwrap());
+    let model = BitNetSlot::with_options(
+        &weights,
+        2048,
+        LlamaCppOptions {
+            temperature: 0.0,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let gateway = trollm_mcp::McpGateway::new(
+        Vec::new(),
+        Default::default(),
+        base.join("cache"),
+        run.artifacts_dir(),
+        None,
+    )
+    .unwrap();
+    let mut executor = Executor::new(plan, tasks,
+        "A receipt totals 80.09. The budget is missing. Can you tell whether the receipt is over budget? Answer in one short sentence.".into(),
+        SlotMap::new().with("reasoner", model), gateway, run.clone()).unwrap();
+    // This authored input is synthetic. Retain the one call in this process only.
+    executor.start_model_call_capture(1, 8192).unwrap();
+    assert_eq!(executor.run_until_blocked().unwrap(), RunStatus::Succeeded);
+    let capture = serde_json::to_value(executor.take_model_call_capture().unwrap()).unwrap();
+    assert_eq!(capture["omittedCalls"], 0);
+    let sample = &capture["calls"][0];
+    let record = std::fs::read_to_string(run.events_path())
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .find(|event| event["type"] == "model_call")
+        .unwrap();
+    let response = sample["responseText"].as_str().unwrap();
+    assert!(!response.is_empty());
+    assert_eq!(sample["eventSeq"], record["seq"]);
+    assert_eq!(
+        record["requestPromptSha256"],
+        sha256_hex(sample["request"]["prompt"].as_str().unwrap().as_bytes())
+    );
+    assert_eq!(
+        record["modelIo"]["response"]["sha256"],
+        sha256_hex(response.as_bytes())
+    );
+    assert!(
+        record["modelIo"]["firstSampledTokenMs"].as_u64().unwrap()
+            <= record["ms"].as_u64().unwrap()
+    );
+    assert_eq!(record["diagnostics"]["settings"]["engine"], "bitnet-i2s");
+    eprintln!(
+        "Synthetic missing-budget report: {response}; first non-EOG token {} ms",
+        record["modelIo"]["firstSampledTokenMs"]
+    );
+}
+
+#[cfg(all(feature = "stub", not(feature = "llama")))]
+#[test]
+fn android_diagnostic_checks_consent_and_exports_original_event_links() {
+    use serde_json::{json, Value};
+    use std::thread;
+    use std::time::{Duration, Instant};
+    use trollm_uniffi::{setup::DiagnosticLevel, DiagnosticDevice};
+
+    let base = temp_base("android-diagnostic");
+    let rt = TrollmRuntime::new(base.to_string_lossy().to_string(), None).unwrap();
+    let device = DiagnosticDevice {
+        manufacturer: "Host test".into(),
+        model: "Stub".into(),
+        soc_manufacturer: "Host test".into(),
+        soc_model: "Stub".into(),
+        android_sdk: 33,
+        firmware_build: "synthetic-test".into(),
+        abi: "arm64-v8a".into(),
+        application_id: "com.trollm.app.diagnostic.rc".into(),
+        apk_sha256: "a".repeat(64),
+        revision: "b".repeat(40),
+    };
+    let finish = |runtime: &TrollmRuntime, run: &str| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while runtime.run_worker_active(run) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!runtime.run_worker_active(run));
+    };
+    let mut setup = setup_fixture();
+    setup["diagnosticCapture"] = json!("receipts");
+    setup["diagnosticEvaluation"] =
+        json!({"casePackSha256":"c".repeat(64), "casesByTask":{"greet-task":"greeting"}});
+    let bytes = serde_json::to_vec(&setup).unwrap();
+    let pack = rt
+        .install_flow_bundle(setup_bundle(Some(&bytes), &sha256_hex(&bytes)))
+        .unwrap();
+    let ordinary = rt
+        .start_run(pack.flow_sha256.clone(), "plain".into())
+        .unwrap();
+    finish(&rt, &ordinary);
+    assert!(rt
+        .read_run_diagnostic(ordinary.clone(), false)
+        .unwrap()
+        .is_none());
+    assert!(rt
+        .tail_events(ordinary, 0)
+        .unwrap()
+        .iter()
+        .all(|e| !e.json.contains("modelIo")));
+
+    let input = "Authorization: Bearer sample-testing-secret";
+    let capped = rt
+        .start_diagnostic_run(
+            pack.flow_sha256.clone(),
+            input.into(),
+            None,
+            DiagnosticLevel::Content,
+            device.clone(),
+            None,
+            None,
+        )
+        .unwrap();
+    finish(&rt, &capped);
+    let parse = |run: &str, content| -> Value {
+        serde_json::from_str(
+            &rt.read_run_diagnostic(run.into(), content)
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let report = parse(&capped, false);
+    assert_eq!(report["level"], "receipts");
+    assert_eq!(report["flowSha256"], pack.flow_sha256);
+    assert_eq!(report["installationSha256"], pack.installation_sha256);
+    assert_eq!(report["casePackSha256"], "c".repeat(64));
+    assert_eq!(report["modelCalls"][0]["caseId"], "greeting");
+    assert_eq!(report["modelCalls"][0]["trialOutcome"], "response");
+    assert_eq!(report["modelCalls"][0]["finishReason"], "stop");
+    assert!(report.get("content").is_none());
+    assert!(rt.read_run_diagnostic(capped, true).unwrap().is_none());
+
+    let installed = rt.install_flow_bundle(good_bundle()).unwrap();
+    let run = rt
+        .start_diagnostic_run(
+            installed.flow_sha256.clone(),
+            input.into(),
+            None,
+            DiagnosticLevel::Content,
+            device.clone(),
+            None,
+            None,
+        )
+        .unwrap();
+    finish(&rt, &run);
+    let receipts = parse(&run, false);
+    let full = parse(&run, true);
+    assert_eq!(receipts["workerId"], full["workerId"]);
+    assert!(!full.to_string().contains("sample-testing-secret"));
+    assert_eq!(full["contentProvenance"]["exactReplay"], false);
+    let linked = full["content"]["calls"][0]["eventSeq"].as_u64().unwrap();
+    let original = rt
+        .tail_events(run.clone(), 0)
+        .unwrap()
+        .into_iter()
+        .find(|event| event.seq == linked)
+        .unwrap();
+    let seq = json!(linked);
+    let projected = full["journals"]["main"]["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["event"]["seq"] == seq)
+        .unwrap();
+    assert_eq!(
+        projected["originalSha256"],
+        sha256_hex(original.json.as_bytes())
+    );
+    rt.delete_run_diagnostic(run.clone()).unwrap();
+    assert!(rt.read_run_diagnostic(run, false).unwrap().is_none());
+
+    // A separately installed bundle can retain the same entry plan while
+    // changing the registry. The checkpoint must identify the bundle that ran.
+    let alternate_base = temp_base("android-diagnostic-alternate-registry");
+    let alternate_runtime =
+        TrollmRuntime::new(alternate_base.to_string_lossy().to_string(), None).unwrap();
+    let alternate_registry = format!("{GOOD_REGISTRY}\n# alternate registry bytes\n");
+    let alternate = alternate_runtime
+        .install_flow_bundle(bundle_with_good_flow_registry(&alternate_registry))
+        .unwrap();
+    assert_eq!(alternate.flow_sha256, installed.flow_sha256);
+    assert_ne!(alternate.installation_sha256, installed.installation_sha256);
+    let alternate_run = alternate_runtime
+        .start_diagnostic_run(
+            alternate.flow_sha256.clone(),
+            "fixture".into(),
+            None,
+            DiagnosticLevel::Receipts,
+            device.clone(),
+            None,
+            None,
+        )
+        .unwrap();
+    finish(&alternate_runtime, &alternate_run);
+    let report: Value = serde_json::from_str(
+        &alternate_runtime
+            .read_run_diagnostic(alternate_run, false)
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(report["flowSha256"], installed.flow_sha256);
+    assert_eq!(report["installationSha256"], alternate.installation_sha256);
+    std::fs::remove_dir_all(alternate_base).unwrap();
+
+    let fixture = rt.install_flow_bundle(pausing_bundle()).unwrap();
+    let paused = rt
+        .start_diagnostic_run(
+            fixture.flow_sha256,
+            "fixture".into(),
+            None,
+            DiagnosticLevel::Receipts,
+            device.clone(),
+            None,
+            None,
+        )
+        .unwrap();
+    let paused_report = |runtime: &TrollmRuntime, previous: Option<&Value>| -> Value {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let status = runtime.poll_status(paused.clone()).unwrap();
+            if matches!(status.phase, trollm_uniffi::RunPhaseApi::Paused { .. })
+                && status.worker_active
+            {
+                if let Some(raw) = runtime.read_run_diagnostic(paused.clone(), false).unwrap() {
+                    let current: Value = serde_json::from_str(&raw).unwrap();
+                    if previous.is_none_or(|worker| current["workerId"] != *worker) {
+                        return current;
+                    }
+                }
+            }
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(10));
+        }
+    };
+    let original = paused_report(&rt, None);
+    drop(rt);
+    let reopened = TrollmRuntime::new(base.to_string_lossy().to_string(), None).unwrap();
+    assert!(!reopened.run_worker_active(&paused));
+    reopened
+        .resume_diagnostic_run(paused.clone(), DiagnosticLevel::Receipts, device)
+        .unwrap();
+    let resumed = paused_report(&reopened, Some(&original["workerId"]));
+    assert_eq!(resumed["resumedWorker"], true);
+    assert_eq!(resumed["runId"], paused);
+    assert_eq!(
+        resumed["installationSha256"],
+        original["installationSha256"]
+    );
+    assert!(
+        resumed["modelCalls"][0]["seq"].as_u64().unwrap()
+            > original["modelCalls"][0]["seq"].as_u64().unwrap()
+    );
+    reopened.cancel(paused.clone()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while reopened.run_worker_active(&paused) {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(10));
+    }
+    std::fs::remove_dir_all(base).unwrap();
+}
+
+#[cfg(all(feature = "stub", not(feature = "llama")))]
+#[test]
+fn android_captured_replay_binds_the_ordinary_checkpoint_and_model_store() {
+    use serde_json::{json, Value};
+    use std::time::{Duration, Instant};
+    use trollm_uniffi::{setup::DiagnosticLevel, DiagnosticDevice};
+
+    let base = temp_base("captured-ordinary");
+    let app_files = base.join("user/0/com.trollm.app/files");
+    let model_store = base.join("volume/Android/data/com.trollm.app/files/models");
+    let rc_store = base.join("volume/Android/data/com.trollm.app.diagnostic.rc/files/models");
+    let alternate = base.join("another/Android/data/com.trollm.app/files/models");
+    for dir in [&app_files, &model_store, &rc_store, &alternate] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let rt = TrollmRuntime::android(
+        app_files.to_string_lossy().into_owned(),
+        Some(model_store.to_string_lossy().into_owned()),
+        None,
+    )
+    .unwrap();
+    assert!(TrollmRuntime::android(
+        app_files.to_string_lossy().into_owned(),
+        Some(rc_store.to_string_lossy().into_owned()),
+        None,
+    )
+    .is_err());
+
+    let model = model_store.join("candidate.gguf");
+    std::fs::write(&model, b"stub").unwrap();
+    let configuration = json!({
+        "version": 1,
+        "models": {"coder": {"path":model,"sha256":sha256_hex(b"stub"),"ctx":2048,"temperature":0.2,"topP":0.9}},
+        "connections": {}
+    }).to_string();
+    let device = DiagnosticDevice {
+        manufacturer: "Host".into(),
+        model: "Stub".into(),
+        soc_manufacturer: "Host".into(),
+        soc_model: "Stub".into(),
+        android_sdk: 33,
+        firmware_build: "test".into(),
+        abi: "arm64-v8a".into(),
+        application_id: "com.trollm.app".into(),
+        apk_sha256: "a".repeat(64),
+        revision: "b".repeat(40),
+    };
+    let installed = rt.install_flow_bundle(good_bundle()).unwrap();
+    let start = |device, level| {
+        rt.start_diagnostic_run(
+            installed.flow_sha256.clone(),
+            "synthetic private input".into(),
+            Some(configuration.clone()),
+            level,
+            device,
+            None,
+            None,
+        )
+    };
+    for other in [
+        "com.trollm.app.diagnostic.rc",
+        "com.trollm.app.diagnostic",
+        "com.trollm.app.diagnostic.trial",
+    ] {
+        let mut mismatched = device.clone();
+        mismatched.application_id = other.into();
+        assert!(start(mismatched, DiagnosticLevel::Content).is_err());
+    }
+    let wait = |run: &str| {
+        let limit = Instant::now() + Duration::from_secs(5);
+        while rt.run_worker_active(run) && Instant::now() < limit {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!rt.run_worker_active(run));
+    };
+    let tool_flow = GOOD_FLOW.replace("hello-flow", "hello-tool");
+    let tool_tasks = GOOD_REGISTRY.replace("tools: []", "tools: [local.calculate]");
+    let files: Vec<(&str, &[u8])> = vec![
+        ("hello-tool.flow.yaml", tool_flow.as_bytes()),
+        ("hello.tasks.yaml", tool_tasks.as_bytes()),
+        ("prompts/greet.md", GOOD_PROMPT.as_bytes()),
+    ];
+    let tool_manifest = manifest("hello-tool.flow.yaml", "hello.tasks.yaml", &files);
+    let mut tar = vec![("manifest.json", tool_manifest.as_slice())];
+    tar.extend(files);
+    let tool_flow = rt.install_flow_bundle(build_tar(&tar)).unwrap();
+    let tool_run = rt
+        .start_diagnostic_run(
+            tool_flow.flow_sha256,
+            "synthetic tool request".into(),
+            Some(configuration.clone()),
+            DiagnosticLevel::Content,
+            device.clone(),
+            None,
+            None,
+        )
+        .unwrap();
+    wait(&tool_run);
+    let tool_report: Value = serde_json::from_str(
+        &rt.read_run_diagnostic(tool_run.clone(), true)
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
+    let tool_seq = tool_report["modelCalls"][0]["seq"].as_u64().unwrap();
+    assert!(tool_report["content"]["calls"][0]["request"]["grammarGbnf"].is_string());
+    rt.prepare_captured_replay(tool_run, tool_seq).unwrap();
+
+    let receipts = start(device.clone(), DiagnosticLevel::Receipts).unwrap();
+    wait(&receipts);
+    assert!(rt.prepare_captured_replay(receipts, 1).is_err());
+
+    let run = start(device, DiagnosticLevel::Content).unwrap();
+    wait(&run);
+    let report: Value =
+        serde_json::from_str(&rt.read_run_diagnostic(run.clone(), true).unwrap().unwrap()).unwrap();
+    assert_eq!(report["device"]["applicationId"], "com.trollm.app");
+    let seq = report["modelCalls"][0]["seq"].as_u64().unwrap();
+    assert!(rt.prepare_captured_replay(run.clone(), seq + 1).is_err());
+    let prepared = rt.prepare_captured_replay(run.clone(), seq).unwrap();
+    assert_eq!(prepared.expected_size_bytes, 4);
+    assert!(!prepared.pack_json.contains("synthetic private input"));
+    let preview: Value = serde_json::from_str(
+        &rt.preview_frozen_replay(prepared.pack_json.clone())
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(preview["modelSha256"], sha256_hex(b"stub"));
+    assert_eq!(preview["settings"]["seed"], 0);
+    assert_eq!(preview["capturedSource"], true);
+    assert!(rt
+        .preview_frozen_replay(
+            prepared
+                .pack_json
+                .replace(&run, &uuid::Uuid::new_v4().to_string())
+        )
+        .is_err());
+
+    let config_path = app_files
+        .join("trollm/runs")
+        .join(&run)
+        .join("configuration.json");
+    for other in [rc_store, alternate] {
+        let outside = other.join("candidate.gguf");
+        std::fs::write(&outside, b"stub").unwrap();
+        let mut substituted: Value = serde_json::from_str(&configuration).unwrap();
+        substituted["models"]["coder"]["path"] = json!(outside);
+        std::fs::write(&config_path, substituted.to_string()).unwrap();
+        assert!(rt.prepare_captured_replay(run.clone(), seq).is_err());
+    }
+    std::fs::write(&config_path, &configuration).unwrap();
+
+    let checkpoint = app_files
+        .join("trollm/diagnostics")
+        .join(format!("{run}.json"));
+    let mut saved: Value = serde_json::from_slice(&std::fs::read(&checkpoint).unwrap()).unwrap();
+    saved["content"]["redactedFields"] = json!(1);
+    std::fs::write(checkpoint, saved.to_string()).unwrap();
+    assert!(rt.preview_frozen_replay(prepared.pack_json).is_err());
+    assert!(rt.prepare_captured_replay(run, seq).is_err());
+    std::fs::remove_dir_all(base).unwrap();
+}
+
+#[cfg(all(feature = "stub", not(feature = "llama")))]
+#[test]
+fn android_diagnostic_hardware_samples_check_worker_consent_and_share_legacy_quota() {
+    use serde_json::Value;
+    use std::thread;
+    use std::time::{Duration, Instant};
+    use trollm_uniffi::{setup::DiagnosticLevel, DiagnosticDevice, DiagnosticHardwareSample};
+
+    let base = temp_base("android-diagnostic-hardware");
+    let rt = TrollmRuntime::new(base.to_string_lossy().to_string(), None).unwrap();
+    let pack = rt.install_flow_bundle(pausing_bundle()).unwrap();
+    let device = DiagnosticDevice {
+        manufacturer: "Host test".into(),
+        model: "Stub".into(),
+        soc_manufacturer: "Host test".into(),
+        soc_model: "Stub".into(),
+        android_sdk: 33,
+        firmware_build: "synthetic-test".into(),
+        abi: "arm64-v8a".into(),
+        application_id: "com.trollm.app.diagnostic.rc".into(),
+        apk_sha256: "a".repeat(64),
+        revision: "b".repeat(40),
+    };
+    let start = |ceiling| {
+        rt.start_diagnostic_run(
+            pack.flow_sha256.clone(),
+            "fixture".into(),
+            None,
+            ceiling,
+            device.clone(),
+            None,
+            None,
+        )
+        .unwrap()
+    };
+    let cancel_and_wait = |run: &str| {
+        rt.cancel(run.into()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while rt.run_worker_active(run) {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(10));
+        }
+    };
+
+    let off = start(DiagnosticLevel::Off);
+    assert!(rt.diagnostic_sampling_worker(off.clone()).is_none());
+    rt.record_diagnostic_hardware_sample(
+        off.clone(),
+        "other".into(),
+        DiagnosticHardwareSample {
+            thermal_status: Some(6),
+            ..Default::default()
+        },
+    );
+    cancel_and_wait(&off);
+    assert!(rt.read_run_diagnostic(off, false).unwrap().is_none());
+
+    let run = start(DiagnosticLevel::Receipts);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !matches!(
+        rt.poll_status(run.clone()).unwrap().phase,
+        trollm_uniffi::RunPhaseApi::Paused { .. }
+    ) {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(10));
+    }
+    let worker = rt.diagnostic_sampling_worker(run.clone()).unwrap();
+    rt.record_diagnostic_hardware_sample(
+        run.clone(),
+        "other".into(),
+        DiagnosticHardwareSample {
+            thermal_status: Some(6),
+            ..Default::default()
+        },
+    );
+    rt.record_diagnostic_sample(run.clone(), worker.clone(), Some(60), Some(1));
+    for index in 1..300 {
+        assert_eq!(
+            rt.diagnostic_sampling_worker(run.clone()),
+            Some(worker.clone())
+        );
+        rt.record_diagnostic_hardware_sample(
+            run.clone(),
+            worker.clone(),
+            DiagnosticHardwareSample {
+                thermal_status: Some(2),
+                battery_temperature_deci_c: (index == 1).then_some(278),
+                battery_voltage_millivolts: (index == 1).then_some(3850),
+                battery_current_microamperes: (index == 1).then_some(-220000),
+                thermal_headroom: (index == 1).then_some(0.25),
+                ..Default::default()
+            },
+        );
+    }
+    assert!(rt.diagnostic_sampling_worker(run.clone()).is_none());
+    rt.record_diagnostic_hardware_sample(
+        run.clone(),
+        worker,
+        DiagnosticHardwareSample {
+            thermal_status: Some(6),
+            ..Default::default()
+        },
+    );
+    cancel_and_wait(&run);
+    let report: Value =
+        serde_json::from_str(&rt.read_run_diagnostic(run, false).unwrap().unwrap()).unwrap();
+    let samples = report["deviceSamples"].as_array().unwrap();
+    assert_eq!(samples.len(), 300);
+    assert_eq!(samples[0]["processPssKiB"], 60);
+    assert_eq!(samples[0]["thermalStatus"], 1);
+    assert!(samples[0].get("sensors").is_none());
+    assert_eq!(
+        samples[1]["sensors"],
+        serde_json::json!({"batteryTemperatureDeciC":278, "batteryVoltageMillivolts":3850,
+            "batteryCurrentMicroamperes":-220000, "thermalHeadroom":0.25})
+    );
+    assert!(samples[2].get("sensors").is_none());
+    assert_eq!(report["omittedDeviceSamples"], 2);
+    let hardware = &report["hardwareProfile"];
+    assert_eq!(hardware["sampleCount"], 299);
+    assert_eq!(hardware["firstOffsetMs"], samples[1]["offsetMs"]);
+    assert_eq!(hardware["lastOffsetMs"], samples[299]["offsetMs"]);
+    assert_eq!(hardware["thermalStatus"]["max"]["value"], 2);
+    std::fs::remove_dir_all(base).unwrap();
+}
+
+#[cfg(all(feature = "stub", not(feature = "llama")))]
+#[test]
+fn android_diagnostic_journals_exclude_off_workers_after_process_loss() {
+    use serde_json::{json, Value};
+    use std::fs;
+    use std::time::{Duration, Instant};
+    use trollm_uniffi::{setup::DiagnosticLevel, DiagnosticDevice, RunPhaseApi};
+
+    const CHILD: &str = "TROLLM_ANDROID_DIAGNOSTIC_LOSS_CHILD";
+    fn paused(runtime: &TrollmRuntime, id: &str, after: u64) -> u64 {
+        let deadline = Instant::now() + Duration::from_secs(6);
+        loop {
+            let status = runtime.poll_status(id.into()).unwrap();
+            if status.worker_active
+                && status.last_seq > after
+                && matches!(status.phase, RunPhaseApi::Paused { .. })
+            {
+                return status.last_seq;
+            }
+            assert!(Instant::now() < deadline, "worker did not pause");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    if let Some(base) = std::env::var_os(CHILD).map(PathBuf::from) {
+        let rt = TrollmRuntime::new(base.to_string_lossy().to_string(), None).unwrap();
+        let run_path = base.join("run-id");
+        let (run, prior) = if run_path.exists() {
+            let run = fs::read_to_string(&run_path).unwrap();
+            let previous: u64 = fs::read_to_string(base.join("off-last-seq"))
+                .unwrap()
+                .parse()
+                .unwrap();
+            rt.resume_diagnostic_run(
+                run.clone(),
+                DiagnosticLevel::Content,
+                DiagnosticDevice {
+                    manufacturer: "Host test".into(),
+                    model: "Stub".into(),
+                    soc_manufacturer: "Host test".into(),
+                    soc_model: "Stub".into(),
+                    android_sdk: 33,
+                    firmware_build: "synthetic-test".into(),
+                    abi: "arm64-v8a".into(),
+                    application_id: "com.trollm.app.diagnostic.rc".into(),
+                    apk_sha256: "a".repeat(64),
+                    revision: "b".repeat(40),
+                },
+            )
+            .unwrap();
+            (run, previous)
+        } else {
+            let flow = rt.install_flow_bundle(pausing_bundle()).unwrap();
+            let run = rt
+                .start_run(flow.flow_sha256, "controlled test".into())
+                .unwrap();
+            (run, 0)
+        };
+        let last = paused(&rt, &run, prior);
+        if prior == 0 {
+            fs::write(&run_path, run).unwrap();
+            fs::write(base.join("off-last-seq"), last.to_string()).unwrap();
+        }
+        fs::write(base.join("ready.tmp"), last.to_string()).unwrap();
+        fs::rename(base.join("ready.tmp"), base.join("ready")).unwrap();
+        loop {
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    }
+    let base = temp_base("diagnostic-consent-loss");
+    let launch_and_kill = || {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "android_diagnostic_journals_exclude_off_workers_after_process_loss",
+                "--nocapture",
+            ])
+            .env(CHILD, &base)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while !base.join("ready").exists() {
+            if let Some(exit) = child.try_wait().unwrap() {
+                panic!("diagnostic subprocess exited: {exit}");
+            }
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("diagnostic subprocess failed to establish its pause");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        child.kill().unwrap();
+        assert!(!child.wait().unwrap().success());
+        let last = fs::read_to_string(base.join("ready"))
+            .unwrap()
+            .parse::<u64>()
+            .unwrap();
+        fs::remove_file(base.join("ready")).unwrap();
+        last
+    };
+    let off_last = launch_and_kill();
+    let content_last = launch_and_kill();
+    let run = fs::read_to_string(base.join("run-id")).unwrap();
+    let runtime = TrollmRuntime::new(base.to_string_lossy().to_string(), None).unwrap();
+    let full = || -> Value {
+        serde_json::from_str(
+            &runtime
+                .read_run_diagnostic(run.clone(), true)
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let checkpoint = full();
+    let stream = &checkpoint["journals"]["main"];
+    assert_eq!(stream["firstSequenceExclusive"], json!(off_last));
+    assert_eq!(stream["sourceLastSeq"], json!(content_last));
+    let records = stream["records"].as_array().unwrap();
+    assert!(!records.is_empty());
+    assert!(records.iter().all(|row| row["event"]["seq"]
+        .as_u64()
+        .is_some_and(|seq| seq > off_last && seq <= content_last)));
+    assert!(checkpoint["content"]["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|call| call["eventSeq"]
+            .as_u64()
+            .is_some_and(|seq| seq > off_last && seq <= content_last)));
+
+    runtime.resume(run.clone()).unwrap();
+    assert!(paused(&runtime, &run, content_last) > content_last);
+    runtime.cancel(run.clone()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while runtime.run_worker_active(&run) {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(full(), checkpoint);
+    fs::remove_dir_all(base).unwrap();
+}
+
+#[cfg(all(feature = "stub", not(feature = "llama")))]
+#[test]
+fn android_diagnostic_failed_fresh_start_reserves_no_archive_storage() {
+    use trollm_uniffi::{setup::DiagnosticLevel, DiagnosticArchiveBudget, DiagnosticDevice};
+
+    let base = temp_base("diagnostic-archive-failed-custody");
+    let rt = TrollmRuntime::new(base.to_string_lossy().to_string(), None).unwrap();
+    let installed = rt.install_flow_bundle(good_bundle()).unwrap();
+    let private = base.join("trollm");
+    let runs = private.join("runs");
+    // Fail initial durable custody before any worker directory is addressable.
+    // A regular file at the root of the run directory produces the same error
+    // even when the host regression suite runs as root.
+    std::fs::remove_dir(&runs).unwrap();
+    std::fs::write(&runs, b"synthetic startup failure").unwrap();
+    let device = DiagnosticDevice {
+        manufacturer: "Host test".into(),
+        model: "Stub".into(),
+        soc_manufacturer: "Host test".into(),
+        soc_model: "Stub".into(),
+        android_sdk: 33,
+        firmware_build: "synthetic".into(),
+        abi: "arm64-v8a".into(),
+        application_id: "com.trollm.app.diagnostic.rc".into(),
+        apk_sha256: "a".repeat(64),
+        revision: "b".repeat(40),
+    };
+    assert!(rt
+        .start_diagnostic_run_with_archive_budget(
+            installed.flow_sha256,
+            "Synthetic startup failure".into(),
+            None,
+            DiagnosticLevel::Content,
+            device,
+            None,
+            None,
+            DiagnosticArchiveBudget::Extended,
+        )
+        .is_err());
+    assert!(!private.join("diagnostic-archives").exists());
+    std::fs::remove_dir_all(base).unwrap();
+}
+
+#[cfg(all(feature = "stub", not(feature = "llama")))]
+#[test]
+fn model_check_install_isolated_from_an_import_with_the_same_entry_flow() {
+    use serde_json::{json, Value};
+    use std::time::{Duration, Instant};
+
+    let base = std::env::temp_dir().join(format!(
+        "trollm-model-check-collision-{}",
+        uuid::Uuid::new_v4()
+    ));
+    std::fs::create_dir_all(&base).unwrap();
+    let weights = base.join("stub.gguf");
+    std::fs::write(&weights, b"stub").unwrap();
+    let configuration = json!({
+        "version": 1,
+        "models": {"reasoner": {"path":weights,"sha256":sha256_hex(b"stub"),"ctx":3072,"temperature":0.2,"topP":0.9}},
+        "connections": {}
+    }).to_string();
+    let runtime = TrollmRuntime::new(base.to_string_lossy().into_owned(), None).unwrap();
+    let workload =
+        include_bytes!("../../../flows/diagnostics/hardware-model-check/hardware-model-check.tar");
+    let mut variant = trollm_uniffi::tar::extract(workload).unwrap();
+    let changed = b"Alternative installed prompt.".to_vec();
+    variant
+        .iter_mut()
+        .find(|file| file.path == "prompts/delivery.md")
+        .unwrap()
+        .data = changed.clone();
+    let manifest = variant
+        .iter_mut()
+        .find(|file| file.path == "manifest.json")
+        .unwrap();
+    let mut declared: Value = serde_json::from_slice(&manifest.data).unwrap();
+    declared["files"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|file| file["path"] == "prompts/delivery.md")
+        .unwrap()["sha256"] = json!(sha256_hex(&changed));
+    manifest.data = serde_json::to_vec(&declared).unwrap();
+    let variant = build_tar(
+        &variant
+            .iter()
+            .map(|file| (file.path.as_str(), file.data.as_slice()))
+            .collect::<Vec<_>>(),
+    );
+    let imported = runtime.install_flow_bundle(variant.clone()).unwrap();
+    let private = base.join("trollm");
+    let historical_store = private
+        .join("diagnostic-model-check")
+        .join(&imported.installation_sha256);
+    let historical = trollm_uniffi::bundle::install_bundle(&historical_store, &variant).unwrap();
+    assert_eq!(historical.flow_sha256, imported.flow_sha256);
+    let device = trollm_uniffi::DiagnosticDevice {
+        manufacturer: "test".into(),
+        model: "stub".into(),
+        soc_manufacturer: String::new(),
+        soc_model: String::new(),
+        android_sdk: 33,
+        firmware_build: "stub".into(),
+        abi: "x86_64".into(),
+        application_id: "com.trollm.app.diagnostic.rc".into(),
+        apk_sha256: "a".repeat(64),
+        revision: "b".repeat(40),
+    };
+    let wait = |run: &str| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while runtime.run_worker_active(run) {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(matches!(
+            runtime.poll_status(run.to_owned()).unwrap().phase,
+            trollm_uniffi::RunPhaseApi::Succeeded
+        ));
+    };
+    let ordinary = runtime
+        .start_diagnostic_run(
+            imported.flow_sha256.clone(),
+            "ordinary input".into(),
+            Some(configuration.clone()),
+            trollm_uniffi::setup::DiagnosticLevel::Receipts,
+            device.clone(),
+            None,
+            None,
+        )
+        .unwrap();
+    wait(&ordinary);
+    assert!(!runtime
+        .is_hardware_model_check_run(ordinary.clone())
+        .unwrap());
+    let ordinary_report: Value = serde_json::from_str(
+        &runtime
+            .read_run_diagnostic(ordinary.clone(), false)
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        ordinary_report["installationSha256"],
+        imported.installation_sha256
+    );
+    assert!(ordinary_report.get("modelCheck").is_none());
+    assert_eq!(
+        ordinary_report["modelCalls"][0]["requestPromptSha256"],
+        sha256_hex(&changed)
+    );
+
+    let check = runtime
+        .start_hardware_model_check(configuration.clone(), 4, device)
+        .unwrap();
+    wait(&check);
+    assert!(runtime.is_hardware_model_check_run(check.clone()).unwrap());
+    let check_report: Value = serde_json::from_str(
+        &runtime
+            .read_run_diagnostic(check.clone(), false)
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_ne!(
+        check_report["installationSha256"],
+        imported.installation_sha256
+    );
+    assert_eq!(check_report["flowSha256"], imported.flow_sha256);
+    assert!(check_report["modelCheck"]["referencesSha256"].is_string());
+    assert!(check_report.get("casePackSha256").is_none());
+    assert!(check_report.get("evaluationCaseIds").is_none());
+    assert!(ordinary_report["casePackSha256"].is_string());
+    assert_eq!(runtime.list_flows().unwrap().len(), 1);
+    let cold = TrollmRuntime::new(base.to_string_lossy().into_owned(), None).unwrap();
+    assert!(cold.is_hardware_model_check_run(check.clone()).unwrap());
+    // Simulate reopening a completed run whose workload predates this build.
+    // Its same-entry alternate archive remains in the private manifest namespace.
+    let marker_path = private.join("runs").join(&check).join("model-check.json");
+    let mut marker: Value = serde_json::from_slice(&std::fs::read(&marker_path).unwrap()).unwrap();
+    marker["installationSha256"] = json!(historical.installation_sha256);
+    std::fs::write(marker_path, serde_json::to_vec(&marker).unwrap()).unwrap();
+    assert!(cold.is_hardware_model_check_run(check.clone()).unwrap());
+    assert!(cold
+        .read_run_diagnostic(check.clone(), false)
+        .unwrap()
+        .is_some());
+    let error = trollm_uniffi::run::spawn_run(
+        private,
+        imported.flow_sha256.clone(),
+        String::new(),
+        None,
+        Some(check),
+        None,
+    )
+    .err()
+    .expect("historical snapshot must refuse execution with incompatible workload");
+    assert!(error.to_string().contains("older model check workload"));
+    assert!(!cold.is_hardware_model_check_run(ordinary).unwrap());
+    let newer = cold
+        .start_run_configured(imported.flow_sha256, "ordinary again".into(), configuration)
+        .unwrap();
+    let until = Instant::now() + Duration::from_secs(5);
+    while cold.run_worker_active(&newer) {
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(matches!(
+        cold.poll_status(newer).unwrap().phase,
+        trollm_uniffi::RunPhaseApi::Succeeded
+    ));
     std::fs::remove_dir_all(base).unwrap();
 }

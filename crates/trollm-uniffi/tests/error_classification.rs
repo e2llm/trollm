@@ -114,7 +114,10 @@ fn unavailable_runtime_keeps_its_category_in_a_bundle_named_path() {
         matches!(&error, TrollmError::ModelUnavailable(_)),
         "{error}"
     );
-    assert!(error.to_string().contains("no model runtime"));
+    assert!(
+        error.to_string().contains("no local model runtime"),
+        "{error}"
+    );
 }
 
 #[test]

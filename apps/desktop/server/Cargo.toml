@@ -7,6 +7,7 @@ license.workspace = true
 [features]
 default = ["llama"]
 llama = ["trollm-uniffi/llama"]
+bitnet = ["llama", "trollm-uniffi/bitnet"]
 stub = ["trollm-uniffi/stub"]
 
 [dependencies]
@@ -18,13 +19,13 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 ring = "0.17"
 rustix = { version = "1", features = ["fs"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value"] }
 serde_yaml = "0.9"
 sha2 = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 tower-http = { version = "0.6", features = ["fs", "timeout", "set-header", "limit"] }
 trollm-core = { path = "../../../crates/trollm-core" }
-trollm-uniffi = { path = "../../../crates/trollm-uniffi", default-features = false }
+trollm-uniffi = { path = "../../../crates/trollm-uniffi", default-features = false, features = ["hosted"] }
 url = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 zeroize = "1"

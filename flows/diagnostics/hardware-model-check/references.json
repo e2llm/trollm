@@ -1,0 +1,41 @@
+{
+  "format": "trollm.android-model-check-references.v1",
+  "cases": {
+    "delivery": {
+      "exactResponse": "Choose option B."
+    },
+    "fit": {
+      "exactResponse": "Ask for clarification."
+    }
+  },
+  "trials": [
+    {
+      "taskRef": "initial",
+      "case": "delivery"
+    },
+    {
+      "taskRef": "delivery-1",
+      "case": "delivery"
+    },
+    {
+      "taskRef": "fit-1",
+      "case": "fit"
+    },
+    {
+      "taskRef": "delivery-2",
+      "case": "delivery"
+    },
+    {
+      "taskRef": "fit-2",
+      "case": "fit"
+    },
+    {
+      "taskRef": "delivery-3",
+      "case": "delivery"
+    },
+    {
+      "taskRef": "fit-3",
+      "case": "fit"
+    }
+  ]
+}

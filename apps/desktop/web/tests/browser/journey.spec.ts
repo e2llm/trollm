@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { ConnectionStatus, Flow, ModelStatus, Run } from "../../src/api";
+import type { Bootstrap, ConnectionStatus, Flow, ModelStatus, Run } from "../../src/api";
 
 const flow: Flow = {
   sha256: "a".repeat(64),
@@ -38,7 +38,7 @@ const available: ConnectionStatus = {
   connected: false, pending: false, status: "Sign in or add a token.",
 };
 
-async function simulate(page: Page) {
+async function simulate(page: Page, backend: Bootstrap["backend"] = "stub", connectedFlow = browserFlow) {
   const state = {
     needsSetup: true,
     models: [{ ...model }],
@@ -60,7 +60,7 @@ async function simulate(page: Page) {
     const path = url.pathname;
     const reply = (json: unknown, status = 200) => route.fulfill({ json, status });
 
-    if (path === "/api/bootstrap") return reply({ backend: "stub", needsSetup: state.needsSetup, version: "1.1.0" });
+    if (path === "/api/bootstrap") return reply({ backend, needsSetup: state.needsSetup, version: "1.1.0" });
     if (path === "/api/session" && method === "POST") {
       state.needsSetup = false;
       return reply({ token: simulatedToken });
@@ -69,7 +69,7 @@ async function simulate(page: Page) {
       return reply({ error: { code: "SESSION_REQUIRED", message: "Unlock required." } }, 401);
     }
     expect(req.url()).not.toContain(simulatedToken);
-    if (path === "/api/flows") return reply({ flows: [flow, browserFlow] });
+    if (path === "/api/flows") return reply({ flows: [flow, connectedFlow] });
     if (path === "/api/session" && method === "DELETE") return reply({});
     if (path === "/api/flows/import") {
       expect(method).toBe("POST");
@@ -97,9 +97,9 @@ async function simulate(page: Page) {
       }],
       registry: state.omitRegistry ? null : { tasks: { "read-browser": { tools: ["e2llm.read_page"] } } },
     });
-    if (path === `/api/flows/${flow.sha256}` || path === `/api/flows/${browserFlow.sha256}`) {
-      const selected = path.endsWith(browserFlow.sha256) ? browserFlow : flow;
-      const connections = selected === browserFlow ? [state.connection] : [];
+    if (path === `/api/flows/${flow.sha256}` || path === `/api/flows/${connectedFlow.sha256}`) {
+      const selected = path.endsWith(connectedFlow.sha256) ? connectedFlow : flow;
+      const connections = selected === connectedFlow ? [state.connection] : [];
       const canStart = state.models.every((model) => model.status === "ready") && connections.every((item) => item.connected);
       return reply({ flow: selected, models: state.models, connections, canStart, blockers: canStart ? [] : ["Finish model or connection setup."] });
     }
@@ -164,7 +164,7 @@ async function simulate(page: Page) {
   return state;
 }
 
-async function setup(page: Page) {
+async function setup(page: Page, modelLabel = "Simulated models") {
   await page.goto("/");
   const passphrase = page.getByLabel("New passphrase", { exact: true });
   await expect(passphrase).toHaveAccessibleDescription("Use a long, unique passphrase.");
@@ -172,7 +172,7 @@ async function setup(page: Page) {
   await page.getByLabel("Confirm passphrase", { exact: true }).fill("simulated vault passphrase");
   await page.getByRole("button", { name: "Create passphrase" }).click();
   await expect(page.getByRole("heading", { name: "Flow library" })).toBeVisible();
-  await expect(page.getByText("Simulated models")).toBeVisible();
+  await expect(page.getByText(modelLabel, {exact: true})).toBeVisible();
 }
 
 test("simulated library, inspected source, explicit run, pause, resume and saved report", async ({ page, context }) => {
@@ -301,6 +301,22 @@ test("simulated lost Start response remains fenced across reload and history is 
   expect(state.starts).toHaveLength(1);
 });
 
+test("the optional build identifies its local BitNet pilot", async ({page}) => {
+  await simulate(page, "bitnet");
+  await setup(page, "Local models · BitNet pilot");
+});
+
+test("an unsupported local engine exposes its reason without a download action", async ({page}) => {
+  const state = await simulate(page);
+  state.models = [{...model, status: "unsupported", error: "This build does not include the BitNet I2_S engine."}];
+  await setup(page);
+  await page.getByRole("link", {name: "Open Summarize text"}).click();
+  await expect(page.getByText("Engine unavailable", {exact: true})).toBeVisible();
+  await expect(page.getByText("This build does not include the BitNet I2_S engine.")).toBeVisible();
+  await expect(page.getByRole("button", {name: /download model/i})).toHaveCount(0);
+  expect(state.modelActions).toEqual([]);
+});
+
 test("simulated preparation renders dynamic input, download progress and service setup", async ({ page }) => {
   const state = await simulate(page);
   state.models = [{ ...model, status: "missing", downloadedBytes: 0 }];
@@ -372,6 +388,34 @@ test("simulated OAuth clears completed links and shows a fresh link during re-si
   await finishSignIn("Sign-in could not be completed");
   expect(state.connectionSaves).toHaveLength(0);
   expect(state.starts).toHaveLength(0);
+});
+
+test("verified public preparation displays its fixed endpoint without connection controls", async ({ page }) => {
+  const endpoint = "https://public.example.org/mcp";
+  const publicFlow: Flow = {
+    ...browserFlow,
+    title: "Read public documentation",
+    setup: {
+      ...browserFlow.setup,
+      connections: { browser: { url: endpoint, auth: "anonymous" } },
+    },
+  };
+  const state = await simulate(page, "stub", publicFlow);
+  state.connection = {
+    name: "browser", url: endpoint, mode: "anonymous", connected: true, pending: false,
+    status: "No sign-in required",
+  };
+  await setup(page);
+  await page.getByRole("link", { name: "Open Read public documentation" }).click();
+  const connections = page.getByRole("region", { name: "Service connections" });
+  await expect(connections.getByText("No sign-in required", { exact: true })).toBeVisible();
+  await expect(connections.getByText(endpoint, { exact: true })).toBeVisible();
+  await expect(connections.locator("details, input, select, button, a")).toHaveCount(0);
+  await page.getByLabel("Page URL").fill("https://public.example.org/docs");
+  await page.getByRole("button", { name: "Start run" }).click();
+  await expect(page.getByText("Writing a summary")).toBeVisible();
+  expect(state.connectionSaves).toHaveLength(0);
+  expect(state.starts[0].flowSha256).toBe(publicFlow.sha256);
 });
 
 test("simulated import sends the tar directly and opens the installed flow", async ({ page }) => {

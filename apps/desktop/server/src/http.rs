@@ -273,6 +273,7 @@ async fn bootstrap(State(host): State<Arc<Host>>) -> Result<Json<Value>> {
         Ok(Json(json!({
             "version": env!("CARGO_PKG_VERSION"),
             "backend": backend(),
+            "hostedModelsConfigured": host.hosted_enabled(),
             "needsSetup": !host.connections.initialized(),
         })))
     })
@@ -414,10 +415,9 @@ async fn model_action(
     pause: bool,
 ) -> Result<Json<Value>> {
     blocking(move || {
+        let flow = host.load_flow(&sha)?;
         let setup = host
-            .load_flow(&sha)?
-            .info
-            .setup
+            .local_model_setup(&flow)
             .filter(|setup| setup.models.contains_key(&slot))
             .ok_or_else(|| {
                 ApiError::new(

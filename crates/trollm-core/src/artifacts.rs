@@ -92,7 +92,7 @@ pub fn write_atomic(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<Wri
 
 /// Private diagnostic write: restrict access from creation on Unix hosts.
 /// Other hosts rely on the enclosing app-private run storage.
-pub(crate) fn write_private_atomic(
+pub fn write_private_atomic(
     dir: &Path,
     name: &str,
     bytes: &[u8],

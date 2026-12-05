@@ -1,9 +1,16 @@
 //! trollm-models: the ModelSlot port + MockModel for tests.
 //! LlamaCppSlot lives behind the `llama` feature (see docs/ARCHITECTURE-ANDROID.md §9).
 
+pub mod android_trace;
+#[cfg(feature = "bitnet")]
+pub mod bitnet;
+mod bitnet_profile;
+pub use bitnet_profile::{BITNET_BYTES, BITNET_CHAT_TEMPLATE, BITNET_MAX_CTX, BITNET_SHA256};
 #[cfg(feature = "chat-template")]
 pub mod chat;
 pub mod fence;
+#[cfg(feature = "hosted")]
+pub mod hosted;
 #[cfg(feature = "llama")]
 pub mod llama;
 
@@ -16,6 +23,40 @@ use std::time::Instant;
 #[cfg(any(feature = "llama", test))]
 mod deadline;
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ModelEngine {
+    #[default]
+    #[serde(rename = "llamaCpp")]
+    LlamaCpp,
+    #[serde(rename = "bitnet")]
+    BitNet,
+}
+
+impl ModelEngine {
+    pub fn validate_asset(self, sha256: &str, ctx: u32, bytes: Option<u64>) -> anyhow::Result<()> {
+        if self == Self::BitNet {
+            anyhow::ensure!(
+                sha256 == BITNET_SHA256 && bytes.is_none_or(|n| n == BITNET_BYTES),
+                "the BitNet engine requires the official Microsoft 2B4T I2_S GGUF"
+            );
+            anyhow::ensure!(
+                (1..=BITNET_MAX_CTX).contains(&ctx),
+                "BitNet context must be 1..={BITNET_MAX_CTX}"
+            );
+        } else {
+            anyhow::ensure!(
+                sha256 != BITNET_SHA256,
+                "the official 2B4T I2_S GGUF requires engine bitnet"
+            );
+        }
+        Ok(())
+    }
+
+    pub const fn is_llama_cpp(&self) -> bool {
+        matches!(self, Self::LlamaCpp)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FinishReason {
     Stop,
@@ -24,7 +65,8 @@ pub enum FinishReason {
     Timeout,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GenerateRequest {
     pub prompt: String,
     pub grammar_gbnf: Option<String>,
@@ -72,10 +114,41 @@ pub struct GenerationDiagnostics {
     /// reported if its allowance expires before preparation completes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preparation_wait_ms: Option<u64>,
+    /// Transient Android trace identifier, present only for instrumented preparation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace_preparation_id: Option<String>,
     pub prepare_ms: Option<u64>,
     pub prefill_ms: Option<u64>,
     pub generation_ms: Option<u64>,
+    /// Transient Android trace identifier, present only for instrumented generation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace_call_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hosted: Option<HostedGeneration>,
     pub settings: GenerationSettings,
+}
+
+/// Remote transport and operator-declared identity; native sampling phases are unavailable.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostedGeneration {
+    pub profile_sha256: String,
+    pub endpoint_sha256: String,
+    pub configured_model: String,
+    pub declared_revision: String,
+    pub verified_returned_model: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verified_system_fingerprint: Option<String>,
+    pub provider_reported_usage: bool,
+    pub request_elapsed_ms: Option<u64>,
+    #[serde(default)]
+    pub tool_grammar_sent: bool,
+    #[serde(default)]
+    pub authored_context_tokens: u32,
+    #[serde(default)]
+    pub context_limit_exceeded: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_output_tokens: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -99,6 +172,8 @@ impl GenerationDiagnostics {
         self.load_ms = loading.load_ms;
         self.preparation_async = loading.preparation_async;
         self.preparation_wait_ms = loading.preparation_wait_ms;
+        self.trace_preparation_id
+            .clone_from(&loading.trace_preparation_id);
     }
 }
 
@@ -144,16 +219,31 @@ pub(crate) enum GenerationPhase {
 #[cfg(any(feature = "llama", test))]
 pub(crate) struct GenerationTimer {
     pub diagnostics: GenerationDiagnostics,
+    started: Instant,
     active: Option<(GenerationPhase, Instant)>,
+    trace: android_trace::Operation,
 }
 
 #[cfg(any(feature = "llama", test))]
 impl GenerationTimer {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(trace_consent: bool) -> Self {
+        let started = Instant::now();
+        let mut trace = android_trace::Operation::new(trace_consent);
+        trace.begin(android_trace::Phase::Prepare);
         Self {
             diagnostics: GenerationDiagnostics::default(),
-            active: Some((GenerationPhase::Prepare, Instant::now())),
+            started,
+            active: Some((GenerationPhase::Prepare, started)),
+            trace,
         }
+    }
+
+    pub(crate) fn first_sampled_token(&self, timing: &mut ModelCallTiming, now: Instant) {
+        timing.first_sampled_token_ms.get_or_insert_with(|| {
+            now.saturating_duration_since(self.started)
+                .as_millis()
+                .min(u64::MAX as u128) as u64
+        });
     }
 
     pub(crate) fn advance(&mut self, phase: GenerationPhase) {
@@ -162,6 +252,7 @@ impl GenerationTimer {
 
     pub(crate) fn stop(&mut self) {
         self.advance_at(None, Instant::now());
+        self.diagnostics.trace_call_id = self.trace.id().map(str::to_owned);
     }
 
     /// Stop before `?` unwinds native locals; teardown is not phase work.
@@ -186,11 +277,45 @@ impl GenerationTimer {
             *field = Some(elapsed);
         }
         self.active = next.map(|phase| (phase, now));
+        match next {
+            Some(phase) => self.trace.begin(match phase {
+                GenerationPhase::Prepare => android_trace::Phase::Prepare,
+                GenerationPhase::Prefill => android_trace::Phase::Prefill,
+                GenerationPhase::Generation => android_trace::Phase::Decode,
+            }),
+            None => self.trace.end(),
+        }
     }
 }
 
+/// Optional numeric observations for a single invocation. A fresh value must
+/// be used per call. Uninstrumented adapters leave measurements absent.
+#[derive(Debug, Default)]
+#[non_exhaustive]
+pub struct ModelCallTiming {
+    /// Native generate entry to the first sampled non-EOG token, excluding
+    /// outer loading and holds. This overlaps the normal phase measurements.
+    pub first_sampled_token_ms: Option<u64>,
+}
+
 pub trait ModelSlot: Send {
+    /// A hosted service receives a bounded output allowance. It reports actual
+    /// input token usage after generation, since it owns the tokenizer.
+    fn limit_output_to_remaining_tokens(&self) -> bool {
+        false
+    }
+
     fn generate(&mut self, req: GenerateRequest) -> Result<GenerateResponse>;
+
+    /// Same generation and authorization semantics as `generate`. A supporting
+    /// adapter can report additional timing when a host explicitly asks for it.
+    fn generate_with_timing(
+        &mut self,
+        req: GenerateRequest,
+        _timing: Option<&mut ModelCallTiming>,
+    ) -> Result<GenerateResponse> {
+        self.generate(req)
+    }
 }
 
 /// Scripted model for tests: returns queued responses in order; errors when exhausted.
@@ -260,11 +385,25 @@ mod tests {
     }
 
     #[test]
+    fn model_engine_wire_names_and_legacy_default_are_stable() {
+        assert_eq!(ModelEngine::default(), ModelEngine::LlamaCpp);
+        assert_eq!(
+            serde_json::to_string(&ModelEngine::LlamaCpp).unwrap(),
+            "\"llamaCpp\""
+        );
+        assert_eq!(
+            serde_json::to_string(&ModelEngine::BitNet).unwrap(),
+            "\"bitnet\""
+        );
+    }
+
+    #[test]
     fn phase_clock_partitions_intervals_and_retains_partial_phase() {
         let started = Instant::now();
         let mut timer = GenerationTimer {
-            diagnostics: GenerationDiagnostics::default(),
+            started,
             active: Some((GenerationPhase::Prepare, started)),
+            ..GenerationTimer::new(false)
         };
         timer.advance_at(
             Some(GenerationPhase::Prefill),
@@ -274,11 +413,14 @@ mod tests {
         assert_eq!(timer.diagnostics.prepare_ms, Some(2));
         assert_eq!(timer.diagnostics.prefill_ms, Some(3));
         assert_eq!(timer.diagnostics.generation_ms, None);
+        let mut timing = ModelCallTiming::default();
+        assert_eq!(timing.first_sampled_token_ms, None);
         timer.advance_at(None, started + Duration::from_millis(99));
         assert_eq!(timer.diagnostics.prefill_ms, Some(3));
         let mut partition = GenerationTimer {
-            diagnostics: GenerationDiagnostics::default(),
+            started,
             active: Some((GenerationPhase::Prepare, started)),
+            ..GenerationTimer::new(false)
         };
         partition.advance_at(
             Some(GenerationPhase::Prefill),
@@ -288,7 +430,10 @@ mod tests {
             Some(GenerationPhase::Generation),
             started + Duration::from_millis(5),
         );
+        partition.first_sampled_token(&mut timing, started + Duration::from_millis(6));
+        partition.first_sampled_token(&mut timing, started + Duration::from_millis(8));
         partition.advance_at(None, started + Duration::from_millis(9));
+        assert_eq!(timing.first_sampled_token_ms, Some(6));
         assert_eq!(partition.diagnostics.prepare_ms, Some(2));
         assert_eq!(partition.diagnostics.prefill_ms, Some(3));
         assert_eq!(partition.diagnostics.generation_ms, Some(4));
@@ -298,7 +443,7 @@ mod tests {
                 + partition.diagnostics.generation_ms.unwrap(),
             9
         );
-        let mut complete = GenerationTimer::new();
+        let mut complete = GenerationTimer::new(false);
         complete.advance(GenerationPhase::Prefill);
         complete.advance(GenerationPhase::Generation);
         complete.stop();
@@ -332,8 +477,35 @@ mod tests {
     }
 
     #[test]
+    fn trace_ids_are_optional_and_loading_keeps_the_generation_id() {
+        let absent = serde_json::to_value(GenerationDiagnostics::default()).unwrap();
+        assert!(absent.get("traceCallId").is_none());
+        assert!(absent.get("tracePreparationId").is_none());
+        assert!(serde_json::from_value::<GenerationDiagnostics>(absent).is_ok());
+
+        let mut generation = GenerationDiagnostics {
+            trace_call_id: Some("a".repeat(32)),
+            prefill_ms: Some(7),
+            ..Default::default()
+        };
+        let preparation = GenerationDiagnostics {
+            trace_preparation_id: Some("b".repeat(32)),
+            preparation_async: Some(true),
+            load_ms: Some(5),
+            ..Default::default()
+        };
+        generation.include_loading(&preparation);
+        let combined = serde_json::to_value(generation).unwrap();
+        assert_eq!(combined["traceCallId"], "a".repeat(32));
+        assert_eq!(combined["tracePreparationId"], "b".repeat(32));
+        assert_eq!(combined["preparationAsync"], true);
+        assert_eq!(combined["loadMs"], 5);
+        assert_eq!(combined["prefillMs"], 7);
+    }
+
+    #[test]
     fn error_boundary_stops_active_clock_before_caller_teardown() {
-        let mut timer = GenerationTimer::new();
+        let mut timer = GenerationTimer::new(false);
         timer.advance(GenerationPhase::Prefill);
         assert_eq!(timer.checked(Ok::<_, &str>(7)), Ok(7));
         assert!(timer.active.is_some());

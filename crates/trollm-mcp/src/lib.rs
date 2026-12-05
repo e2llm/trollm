@@ -9,6 +9,7 @@ pub mod cache;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 mod checked_write;
 pub mod clock;
+mod endpoint;
 pub mod events;
 pub mod gateway;
 mod json_size;
@@ -21,6 +22,7 @@ mod schema;
 pub mod transport;
 
 pub use cache::{CacheMeta, CacheStore};
+pub use endpoint::canonical_mcp_endpoint;
 pub use events::ProxyEvent;
 pub use gateway::{EventSink, McpGateway, ServerConfig};
 pub use policy::{PolicySet, ToolPolicy};

@@ -37,6 +37,7 @@ SUPPLEMENTS = {
 LLAMA_PACKAGES = {'llama-cpp-2', 'llama-cpp-sys-2'}
 LLAMA_WRAPPER_LICENSES = ('llama-cpp-rs-LICENSE-APACHE.txt', 'llama-cpp-rs-LICENSE-MIT.txt')
 LLAMA_NATIVE_LICENSE = 'llama.cpp/LICENSE'
+BITNET_LICENSE = 'microsoft-BitNet-LICENSE.txt'
 CUDA_HELPER_LICENSES = ('rust-cuda-LICENSE-APACHE.txt', 'rust-cuda-LICENSE-MIT.txt')
 DESKTOP_SUPPLEMENTS = {
     ('llama-cpp-2', '0.1.159'): LLAMA_WRAPPER_LICENSES,
@@ -54,7 +55,58 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def compiled_packages(root, messages, lock, component='flow-review'):
+VENDORED_SYS = Path('crates/trollm-models/vendor/llama-cpp-sys-2')
+SYS_UPSTREAM_SHA256 = '1a96d43d9370ff79293fe9777c9a4bda9d3bacb7100b61ed1e3690df39e9ad9e'
+
+
+def source_tree_sha256(root):
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError('vendored native source directory is missing or a symlink')
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob('*')):
+        if path.is_symlink():
+            raise ValueError('unexpected symlink in the vendored native crate')
+        if path.is_file():
+            digest.update(path.relative_to(root).as_posix().encode() + b'\0')
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def verify_sys_identity(root, manifest, package):
+    lock = (root / 'Cargo.lock').read_bytes()
+    if manifest['cargoLockSha256'] != sha256(lock):
+        raise ValueError('Rust notice manifest does not match the source Cargo.lock')
+    matches = [
+        p
+        for p in tomllib.loads(lock.decode('utf-8'))['package']
+        if (p['name'], p['version']) == (package['name'], package['version'])
+    ]
+    if len(matches) != 1:
+        raise ValueError('native sys crate identity is missing or ambiguous in Cargo.lock')
+    locked = matches[0]
+    vendor_fields = {'sourceDirectory', 'sourceTreeSha256', 'upstreamCrateSha256'}
+    if 'source' not in locked:
+        if (
+            'checksum' in locked
+            or package['version'] != '0.1.159'
+            or 'crateSha256' in package
+            or package.get('sourceDirectory') != VENDORED_SYS.as_posix()
+            or package.get('upstreamCrateSha256') != SYS_UPSTREAM_SHA256
+            or package.get('sourceTreeSha256') != source_tree_sha256(root / VENDORED_SYS)
+        ):
+            raise ValueError(
+                'vendored native source identity differs from its checkout or Cargo.lock'
+            )
+    elif (
+        locked['source'] != CRATES_IO
+        or not re.fullmatch(r'[0-9a-f]{64}', locked.get('checksum', ''))
+        or package.get('crateSha256') != locked['checksum']
+        or vendor_fields.intersection(package)
+    ):
+        raise ValueError('registry native source identity differs from Cargo.lock')
+
+
+def compiled_packages(root, messages, lock, component='flow-review', backend='llama'):
     """Read artifact records from Cargo's release build, including fresh artifacts."""
     locked = {(p['name'], p['version']): p for p in lock['package'] if p.get('source') == CRATES_IO}
     server, _, _ = COMPONENTS[component]
@@ -77,12 +129,13 @@ def compiled_packages(root, messages, lock, component='flow-review'):
             continue
         manifest = Path(message['manifest_path']).resolve(strict=True)
         package_id = message['package_id']
-        if package_id.startswith('path+file:') and manifest.is_relative_to(root):
+        vendored = package_id.startswith('path+file:') and manifest == root / VENDORED_SYS / 'Cargo.toml'
+        if not vendored and package_id.startswith('path+file:') and manifest.is_relative_to(root):
             executable = message.get('executable')
             if manifest == workspace and message['target']['name'] == server and executable:
                 saw_server = Path(executable).resolve() == release_binary(root, server)
                 if component == 'desktop' and saw_server:
-                    require_llama_features(message['features'])
+                    require_llama_features(message['features'], backend)
                     profile = message.get('profile', {})
                     if (message['target']['kind'] != ['bin'] or profile.get('test') is not False
                             or profile.get('debug_assertions') is not False
@@ -91,19 +144,25 @@ def compiled_packages(root, messages, lock, component='flow-review'):
             if component == 'desktop':
                 relative = manifest.relative_to(root).as_posix()
                 if relative in DESKTOP_LLAMA_WORKSPACE:
-                    require_llama_features(message['features'])
+                    require_llama_features(message['features'], backend)
                     llama_workspace.add(relative)
             continue
-        if not package_id.startswith(CRATES_IO + '#'):
+        if not vendored and not package_id.startswith(CRATES_IO + '#'):
             raise ValueError('unsupported source for compiled Rust package')
         directory = manifest.parent
         package = tomllib.loads(manifest.read_text())['package']
         key = package['name'], package['version']
-        if package_id != CRATES_IO + '#' + '@'.join(key) or key not in locked:
-            raise ValueError('compiled package does not match Cargo.lock: ' + '@'.join(key))
-        checksum = locked[key].get('checksum', '')
-        if not re.fullmatch(r'[0-9a-f]{64}', checksum):
-            raise ValueError('missing crate archive checksum: ' + '@'.join(key))
+        if vendored:
+            if key != ('llama-cpp-sys-2', '0.1.159') or not any(
+                    (p['name'], p['version']) == key and 'source' not in p for p in lock['package']):
+                raise ValueError('vendored native package does not match Cargo.lock')
+            checksum = None
+        else:
+            if package_id != CRATES_IO + '#' + '@'.join(key) or key not in locked:
+                raise ValueError('compiled package does not match Cargo.lock: ' + '@'.join(key))
+            checksum = locked[key].get('checksum', '')
+            if not re.fullmatch(r'[0-9a-f]{64}', checksum):
+                raise ValueError('missing crate archive checksum: ' + '@'.join(key))
         entry = packages.setdefault(key, (directory, package, checksum, set(), set()))
         if directory != entry[0]:
             raise ValueError('multiple source directories for compiled package: ' + '@'.join(key))
@@ -121,9 +180,11 @@ def compiled_packages(root, messages, lock, component='flow-review'):
     return packages
 
 
-def require_llama_features(features):
+def require_llama_features(features, backend):
     if 'llama' not in features or 'stub' in features:
         raise ValueError('desktop release requires llama and excludes stub')
+    if ('bitnet' in features) != (backend == 'bitnet'):
+        raise ValueError('compiled desktop model engine differs from the requested backend')
 
 
 def release_binary(root, server):
@@ -159,10 +220,10 @@ def desktop_binary_sha256(root):
         return hashlib.file_digest(binary, 'sha256').hexdigest()
 
 
-def collect(root, messages, sysroot, output, component='flow-review'):
+def collect(root, messages, sysroot, output, component='flow-review', backend='llama'):
     lock_bytes = (root / 'Cargo.lock').read_bytes()
     _, notice_format, label = COMPONENTS[component]
-    compiled = compiled_packages(root, messages, tomllib.loads(lock_bytes.decode('utf-8')), component)
+    compiled = compiled_packages(root, messages, tomllib.loads(lock_bytes.decode('utf-8')), component, backend)
     desktop = component == 'desktop'
     binary_sha = desktop_binary_sha256(root) if desktop else None
     upstream = root / 'licenses/upstream'
@@ -192,7 +253,8 @@ def collect(root, messages, sysroot, output, component='flow-review'):
     packages = []
     for (name, version), (directory, manifest, checksum, features, kinds) in sorted(compiled.items()):
         label = f'{name} {version}'
-        published_source = f'https://docs.rs/crate/{name}/{version}/source/'
+        published_source = (f'https://docs.rs/crate/{name}/{version}/source/' if checksum else
+                            f'Matching trollm source: {VENDORED_SYS}/')
         declared_file = manifest.get('license-file')
         declared = manifest.get('license') or declared_file
         if not declared:
@@ -208,6 +270,10 @@ def collect(root, messages, sysroot, output, component='flow-review'):
         pins = (pinned,) if pinned else ()
         if desktop:
             pins = DESKTOP_SUPPLEMENTS.get((name, version), pins)
+            if name == 'llama-cpp-sys-2' and backend == 'bitnet':
+                if checksum is not None or 'bitnet' not in features:
+                    raise ValueError('BitNet requires the compiled vendored I2_S runtime')
+                pins = (*pins, BITNET_LICENSE)
         if not (declared_file or pins or any(p.parent == directory and
                 p.name.upper().startswith(LICENSE_PREFIXES) for p in texts)):
             raise ValueError('missing Rust license text: ' + label)
@@ -221,7 +287,11 @@ def collect(root, messages, sysroot, output, component='flow-review'):
             if sha256(data) != record['sha256']:
                 raise ValueError('pinned supplemental notice changed: ' + pin)
             notice_labels.append(add(f'{label} / Supplemental {pin}', record['source'], data))
-        packages.append({'name': name, 'version': version, 'crateSha256': checksum,
+        identity = ({'crateSha256': checksum} if checksum else {
+            'sourceDirectory': VENDORED_SYS.as_posix(), 'sourceTreeSha256': source_tree_sha256(directory),
+            'upstreamCrateSha256': SYS_UPSTREAM_SHA256,
+        })
+        packages.append({'name': name, 'version': version, **identity,
                          'declaredLicense': declared, 'features': sorted(features),
                          'targetKinds': sorted(kinds), 'notices': notice_labels})
 
@@ -239,20 +309,20 @@ def collect(root, messages, sysroot, output, component='flow-review'):
                 'cargoLockSha256': sha256(lock_bytes), 'packages': packages,
                 'files': files, 'noticesSha256': sha256(body)}
     if desktop:
-        manifest.update(platform=PLATFORM, backend='llama', binarySha256=binary_sha)
-    verify(body, manifest, component)
+        manifest.update(platform=PLATFORM, backend=backend, binarySha256=binary_sha)
+    verify(body, manifest, component, backend, root=root)
     output.mkdir(parents=True, exist_ok=True)
     (output / TEXT_NAME).write_bytes(body)
     (output / MANIFEST_NAME).write_text(json.dumps(manifest, indent=2) + '\n')
     print(f'Collected {len(packages)} compiled Rust packages and {len(files)} notice files')
 
 
-def verify(body, manifest, component='flow-review'):
+def verify(body, manifest, component='flow-review', backend='llama', *, root=ROOT):
     _, notice_format, _ = COMPONENTS[component]
     if (manifest['format'], manifest['target'], manifest['profile']) != (notice_format, TARGET, 'release'):
         raise ValueError('unexpected Rust notice identity')
     desktop = component == 'desktop'
-    if desktop and (manifest.get('platform'), manifest.get('backend')) != (PLATFORM, 'llama'):
+    if desktop and (manifest.get('platform'), manifest.get('backend')) != (PLATFORM, backend):
         raise ValueError('unexpected desktop platform or backend')
     if desktop and not re.fullmatch(r'[0-9a-f]{64}', manifest.get('binarySha256', '')):
         raise ValueError('missing desktop release artifact checksum')
@@ -271,6 +341,8 @@ def verify(body, manifest, component='flow-review'):
     crate_files = {name for name in files if not name.startswith(('Moray kernel clock / ', 'Rust toolchain / '))}
     reported_files = set()
     for package in manifest['packages']:
+        if package['name'] == 'llama-cpp-sys-2':
+            verify_sys_identity(root, manifest, package)
         prefix = f'{package["name"]} {package["version"]} / '
         if not package['notices'] or any(n not in crate_files or not n.startswith(prefix)
                                           for n in package['notices']):
@@ -280,6 +352,12 @@ def verify(body, manifest, component='flow-review'):
             expected = {prefix + 'Supplemental ' + pin for pin in LLAMA_WRAPPER_LICENSES}
             if package['name'] == 'llama-cpp-sys-2':
                 expected.add(prefix + LLAMA_NATIVE_LICENSE)
+                if ('bitnet' in package['features']) != (backend == 'bitnet'):
+                    raise ValueError('native sys crate features differ from the desktop backend')
+                if backend == 'bitnet':
+                    expected.add(prefix + 'Supplemental ' + BITNET_LICENSE)
+                    if package.get('sourceDirectory') != VENDORED_SYS.as_posix():
+                        raise ValueError('BitNet requires the vendored native source')
             if 'lib' not in package['targetKinds'] or not expected <= set(package['notices']):
                 raise ValueError('required compiled llama license text absent: ' + package['name'])
     required = {'axum', 'tokio', 'tower-http', 'ring', 'uniffi'}
@@ -306,15 +384,18 @@ def main():
     check.add_argument('directory', type=Path)
     for command in (build, check):
         command.add_argument('--component', choices=COMPONENTS, default='flow-review')
+        command.add_argument('--backend', choices=('llama', 'bitnet'), default='llama')
     args = parser.parse_args()
+    if args.component != 'desktop' and args.backend == 'bitnet':
+        parser.error('The BitNet backend applies to the desktop component')
     if args.command == 'collect':
         with args.build_messages.open() as messages:
-            collect(ROOT, messages, args.sysroot, args.directory, args.component)
+            collect(ROOT, messages, args.sysroot, args.directory, args.component, args.backend)
     else:
         manifest = json.loads((args.directory / MANIFEST_NAME).read_text())
         if manifest['cargoLockSha256'] != sha256((ROOT / 'Cargo.lock').read_bytes()):
             raise ValueError('Rust notice manifest does not match the source Cargo.lock')
-        verify((args.directory / TEXT_NAME).read_bytes(), manifest, args.component)
+        verify((args.directory / TEXT_NAME).read_bytes(), manifest, args.component, args.backend, root=ROOT)
         if args.component == 'desktop' and manifest['binarySha256'] != desktop_binary_sha256(ROOT):
             raise ValueError('desktop release artifact differs from the Rust notice manifest')
         print(f'Verified {args.component} Rust notice text and manifest')
