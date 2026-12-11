@@ -2,9 +2,10 @@
 
 This chart runs the [Linux desktop runtime](../../../apps/desktop/README.md) and
 [flow review viewer](../../../apps/flow-review/README.md) on Linux/amd64.
-The [default application images](values.yaml) are pinned releases. Use the digest
-of an image containing the feature when enabling hosted models or the optional
-evidence receiver.
+The [chart defaults](values.yaml) pin earlier Desktop and Flow Review builds.
+Docker's `:preview` and `:latest` tags track the published images for their
+respective channels. To use features from a specific release, such as the 2.1
+desktop tool recording controls, [pin that release's images](#pin-release-images).
 
 Desktop supports one operator per release. The desktop operator holds the
 passphrase for the release's private vault, even when signing in through an
@@ -71,6 +72,30 @@ Open **http://127.0.0.1:8081** and use **Open files or tar** to inspect a flow
 bundle. The [Check a total bundle](../../../apps/android/app/src/main/assets/flows/check-total.tar)
 is a sample. The right side of each forward stays at the container port 8080.
 Restart the forward after its target pod is replaced.
+
+## Pin release images
+
+Open **Exact images and source** in the notes for the release you want. Copy
+the `sha256:…` portion of both the Desktop and Flow Review image references.
+Replace the two placeholders below with those digests, then install or upgrade
+from the repository root using the context and namespace above.
+[Release notes](https://github.com/e2llm/trollm/releases)
+
+```sh
+DESKTOP_DIGEST='sha256:<desktop-digest>'
+VIEWER_DIGEST='sha256:<viewer-digest>'
+
+helm upgrade --install trollm deploy/helm/trollm \
+  --kube-context "$CONTEXT" --namespace "$NAMESPACE" \
+  --set-string "desktop.image.digest=$DESKTOP_DIGEST" \
+  --set-string "viewer.image.digest=$VIEWER_DIGEST" --wait --timeout 3m
+```
+
+Use the same values when upgrading with a values file. A nonempty
+`desktop.v2Image.digest` takes precedence over `desktop.image.digest`. If you
+use hosted models or custom MCP trust, also set
+`--set-string "desktop.v2Image.digest=$DESKTOP_DIGEST"` so the desktop workload
+uses that same release build. [Hosted model configuration](#connect-a-hosted-model)
 
 ## Publish an authenticated HTTPS endpoint
 
@@ -154,10 +179,9 @@ inference workloads, storage drivers or cluster controllers.
 
 ## Connect a hosted model
 
-Set `desktop.v2Image.repository` and `desktop.v2Image.digest` to an approved
-v2 desktop image when setting a hosted model profile or custom MCP trust.
-The v2 image becomes the desktop workload's image. Keep the default image
-selection for the standard tunnel profile.
+Hosted model profiles and custom MCP trust require `desktop.v2Image.digest`.
+Use the Desktop digest from the [release pair](#pin-release-images). Set
+`desktop.v2Image.repository` if you use a different registry repository.
 
 For MCP servers using an internal CA, set `desktop.mcpTrust.caConfigMap` and
 `desktop.mcpTrust.caKey` to the existing PEM bundle. The desktop runtime loads

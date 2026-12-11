@@ -955,6 +955,28 @@ impl TrollmRuntime {
         device: DiagnosticDevice,
         include_content: bool,
     ) -> Result<String, TrollmError> {
+        self.start_frozen_replay_with_id(
+            uuid::Uuid::new_v4().to_string(),
+            pack_json,
+            configuration_json,
+            expected_size_bytes,
+            device,
+            include_content,
+        )
+    }
+
+    /// Identifies the one session an Android foreground-service ticket may
+    /// create so startup uncertainty can be reconciled without redispatch.
+    pub fn start_frozen_replay_with_id(
+        &self,
+        run_id: String,
+        pack_json: String,
+        configuration_json: String,
+        expected_size_bytes: u64,
+        device: DiagnosticDevice,
+        include_content: bool,
+    ) -> Result<String, TrollmError> {
+        crate::history::validate_run_id(&run_id)?;
         if !cfg!(all(target_os = "android", feature = "llama")) {
             return Err(TrollmError::ModelUnavailable(
                 "frozen replay requires the Android llama.cpp runtime".into(),
@@ -964,6 +986,7 @@ impl TrollmRuntime {
         {
             self.validate_diagnostic_device(&device)?;
             self.start_native_frozen_replay(
+                run_id,
                 pack_json,
                 configuration_json,
                 expected_size_bytes,
@@ -1133,6 +1156,7 @@ impl TrollmRuntime {
         }
         let device = json!({"buildSha256":build_sha256,"revision":revision,"architecture":std::env::consts::ARCH});
         self.start_native_frozen_replay(
+            uuid::Uuid::new_v4().to_string(),
             pack_json,
             configuration_json,
             expected_size_bytes,
@@ -1168,6 +1192,7 @@ struct NoConnections {}
 impl TrollmRuntime {
     fn start_native_frozen_replay(
         &self,
+        id: String,
         pack_json: String,
         configuration_json: String,
         model_size: u64,
@@ -1219,6 +1244,7 @@ impl TrollmRuntime {
         };
         let (pack, path) = prepare().map_err(TrollmError::run)?;
         let _admission = self.resume_lock.lock().unwrap();
+        crate::run::collect_disposable_cache(&self.base);
         if self
             .has_active_frozen_replay()
             .map_err(|error| TrollmError::run(error.into()))?
@@ -1243,8 +1269,16 @@ impl TrollmRuntime {
                 "delete a saved frozen replay before starting another".into(),
             ));
         }
-        let id = uuid::Uuid::new_v4().to_string();
         let directory = store.join(&id);
+        match fs::symlink_metadata(&directory) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(TrollmError::run(error.into())),
+            Ok(_) => {
+                return Err(TrollmError::Run(
+                    "frozen replay start ID already exists".into(),
+                ))
+            }
+        }
         let staging = store.join(format!(".{id}.staging"));
         fs::create_dir(&staging).map_err(|error| TrollmError::run(error.into()))?;
         let receipt = start_receipt(&pack, &id, model_size, device, content);

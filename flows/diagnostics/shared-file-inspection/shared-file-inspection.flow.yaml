@@ -1,0 +1,24 @@
+schemaVersion: ledger.execution-plan.v1
+id: shared-file-inspection
+version: 1
+setup:
+  path: setup.json
+  sha256: 9d6c9a70a24f8aeb4b2b389caf841427cd60ce1eaf4347c13b1d5e51322d1eef
+limits: { maxSteps: 1, maxReasonerCalls: 0, maxTokensTotal: 16, timeoutS: 30, artifactMaxMb: 16 }
+onLimit: abort
+models: {}
+mcp:
+  servers: []
+  policies:
+    local.inspect_attachments:
+      class: read
+      resultArtifact: file-inventory
+entryStep: inspect
+nodes:
+  inspect:
+    kind: task
+    taskRef: inspect-shared-files
+    onVerified: done
+  done:
+    kind: end
+    outcome: succeeded

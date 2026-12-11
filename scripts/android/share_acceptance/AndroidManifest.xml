@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.trollm.acceptance.share">
+    <application android:label="Trollm share fixture" android:debuggable="true"
+        android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".ShareProbe$Sender" android:exported="true" />
+        <activity android:name=".ShareProbe$Recipient" android:exported="true"
+            android:label="Trollm acceptance recipient">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+        <provider android:name=".ShareProbe$Files" android:authorities="com.trollm.acceptance.share.synthetic"
+            android:exported="false" android:grantUriPermissions="true" />
+    </application>
+</manifest>

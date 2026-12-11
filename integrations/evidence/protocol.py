@@ -20,6 +20,7 @@ EVALHUB_PROFILE = 'trollm.evalhub-request-profile.v1'
 RC_DIAGNOSTIC_APPLICATION = 'com.trollm.app.diagnostic.rc'
 DIAGNOSTIC_APPLICATIONS = (
     'com.trollm.app',
+    'com.trollm.app.preview',
     'com.trollm.app.diagnostic',
     'com.trollm.app.diagnostic.trial',
     RC_DIAGNOSTIC_APPLICATION,

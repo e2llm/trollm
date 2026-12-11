@@ -112,7 +112,7 @@ class NativeProbeBundle(unittest.TestCase):
         self.assertIn(json.dumps(SCHEMA, sort_keys=True, indent=2), prompt)
         self.assertTrue(prompt.endswith("\nEND OF INSTRUCTIONS\n"))
 
-    def test_observation_changes_only_identity_and_zero_ttl_cache(self):
+    def test_observation_changes_only_identity_and_durable_result(self):
         original = self.unpack(conditional=True)
         observed = self.unpack(observed=True)
         self.assertEqual(observed[fixture.PROMPT_FILE], original[fixture.PROMPT_FILE])
@@ -120,7 +120,7 @@ class NativeProbeBundle(unittest.TestCase):
             value = json.loads(observed[f"{fixture.OBSERVED_FLOW_ID}.{suffix}"])
             value["id"] = fixture.CONDITIONAL_FLOW_ID
             if suffix == "flow.yaml":
-                self.assertEqual(value["mcp"]["policies"]["e2llm.list_tabs"].pop("cache"), {"ttlS": 0})
+                self.assertEqual(value["mcp"]["policies"]["e2llm.list_tabs"].pop("resultArtifact"), "probe-tabs")
             self.assertEqual(value, json.loads(original[f"{fixture.CONDITIONAL_FLOW_ID}.{suffix}"]))
 
     def test_probe_modes_conflict(self):

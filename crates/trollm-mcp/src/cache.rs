@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -49,11 +50,24 @@ pub struct CacheEntry {
 #[derive(Clone)]
 pub struct CacheStore {
     root: PathBuf,
+    // Direct CacheStore users supply their own directory and retention policy.
+    // A gateway creates its ownership record lazily on the first cache I/O.
+    owner: Option<Arc<Mutex<Option<fs::File>>>>,
 }
 
 impl CacheStore {
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+        Self {
+            root: root.into(),
+            owner: None,
+        }
+    }
+
+    pub(crate) fn gateway(root: PathBuf) -> Self {
+        Self {
+            root,
+            owner: Some(Arc::new(Mutex::new(None))),
+        }
     }
 
     pub fn root(&self) -> &Path {
@@ -90,25 +104,34 @@ impl CacheStore {
         hex_encode(&digest)
     }
 
-    fn dir(&self, server: &str, tool: &str) -> PathBuf {
-        self.root
+    fn dir(&self, server: &str, tool: &str) -> Result<PathBuf> {
+        if let Some(owner) = &self.owner {
+            let mut lease = owner
+                .lock()
+                .map_err(|_| anyhow::anyhow!("cache ownership lock failed"))?;
+            if lease.is_none() {
+                *lease = Some(crate::cache_housekeeping::claim(&self.root)?);
+            }
+        }
+        Ok(self
+            .root
             .join(safe_path_component(server))
-            .join(safe_path_component(tool))
+            .join(safe_path_component(tool)))
     }
 
     fn jsonl_path(&self, server: &str, tool: &str, hash: &str) -> Result<PathBuf> {
         validate_hash(hash)?;
-        Ok(self.dir(server, tool).join(format!("{hash}.jsonl")))
+        Ok(self.dir(server, tool)?.join(format!("{hash}.jsonl")))
     }
 
     fn meta_path(&self, server: &str, tool: &str, hash: &str) -> Result<PathBuf> {
         validate_hash(hash)?;
-        Ok(self.dir(server, tool).join(format!("{hash}.meta.json")))
+        Ok(self.dir(server, tool)?.join(format!("{hash}.meta.json")))
     }
 
     fn pages_path(&self, server: &str, tool: &str, hash: &str) -> Result<PathBuf> {
         validate_hash(hash)?;
-        Ok(self.dir(server, tool).join(format!("{hash}.pages.json")))
+        Ok(self.dir(server, tool)?.join(format!("{hash}.pages.json")))
     }
 
     /// Returns the entry iff the meta exists, is complete, and is within TTL.
@@ -145,7 +168,7 @@ impl CacheStore {
 
     /// All complete + fresh entries for a tool (used by serveFrom lookup).
     pub fn fresh_entries_for_tool(&self, server: &str, tool: &str) -> Result<Vec<CacheEntry>> {
-        let dir = self.dir(server, tool);
+        let dir = self.dir(server, tool)?;
         let mut out = Vec::new();
         if !dir.exists() {
             return Ok(out);
@@ -296,7 +319,7 @@ impl CacheStore {
         source_args: &Value,
     ) -> Result<()> {
         validate_hash(hash)?;
-        let dir = self.dir(server, tool);
+        let dir = self.dir(server, tool)?;
         fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
         self.write_items_atomic(server, tool, hash, page1)?;
         let index = PageIndex {
@@ -374,7 +397,7 @@ impl CacheStore {
         meta: &CacheMeta,
     ) -> Result<()> {
         validate_hash(hash)?;
-        let dir = self.dir(server, tool);
+        let dir = self.dir(server, tool)?;
         fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
         self.write_items_atomic(server, tool, hash, items)?;
         self.write_json_atomic(&self.meta_path(server, tool, hash)?, meta)

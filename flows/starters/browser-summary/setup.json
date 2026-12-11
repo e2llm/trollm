@@ -7,7 +7,7 @@
     }
   },
   "description": "Open a page in your connected browser, then summarize it or answer a question using local models.",
-  "format": "trollm.flow-setup.v1",
+  "format": "trollm.flow-setup.v2",
   "input": {
     "fields": [
       {
@@ -83,6 +83,27 @@
       "topP": 0.95,
       "url": "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/0314792d7f1f7e229411f620751375812bb9faf2/gemma-4-E2B-it-Q4_K_M.gguf"
     }
+  },
+  "sharing": {
+    "receive": [
+      {
+        "as": "url",
+        "input": "url",
+        "maxBytes": 8192,
+        "maxItems": 1,
+        "mimeTypes": [
+          "text/plain",
+          "text/uri-list"
+        ]
+      }
+    ],
+    "send": [
+      {
+        "mimeType": "text/plain",
+        "source": "report"
+      }
+    ],
+    "version": 1
   },
   "title": "Browse and summarize"
 }

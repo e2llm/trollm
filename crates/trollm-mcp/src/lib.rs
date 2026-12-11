@@ -3,9 +3,10 @@
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub mod cache;
+pub mod cache_housekeeping;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 mod checked_write;
 pub mod clock;
@@ -26,7 +27,7 @@ pub use endpoint::canonical_mcp_endpoint;
 pub use events::ProxyEvent;
 pub use gateway::{EventSink, McpGateway, ServerConfig};
 pub use policy::{PolicySet, ToolPolicy};
-pub use schema::ArtifactSchema;
+pub use schema::{ArtifactSchema, ToolArgumentSchema};
 pub use transport::{RootCertificates, TokenGetter};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -49,6 +50,7 @@ pub enum Provenance {
     Cache,
     ServedFromFile,
     Local,
+    Recorded,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -67,7 +69,62 @@ pub struct CallContext {
     pub call: u32,
 }
 
+/// A host replay refuses an operation before it can fall through to authored
+/// error recovery. The message contains an argument fingerprint, if available.
+#[derive(Debug)]
+pub struct ReplayStop(pub String);
+
+impl std::fmt::Display for ReplayStop {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ReplayStop {}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(
+    tag = "mode",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase"
+)]
+pub enum ReplayDispatch {
+    Recorded {
+        source_run_id: String,
+        source_event_seq: u64,
+        source_args_sha256: String,
+        actual_args_sha256: String,
+        source_provenance: Provenance,
+        changed_arguments: bool,
+        simulated_mutation: bool,
+    },
+    LiveFallback {
+        actual_args_sha256: String,
+        reason: &'static str,
+        historical_observations: bool,
+        explicit_mutation_permission: bool,
+    },
+}
+
+pub struct ReplayRun<'a> {
+    pub source_id: &'a str,
+    pub journal_sha256: &'a str,
+    pub output: &'a Path,
+}
+
 pub trait ToolGateway: Send {
+    /// Report an installed mandatory preparation without contacting its server.
+    fn requires_preparation(&self, _server: &str, _tool: &str) -> bool {
+        false
+    }
+    /// Host replay provenance for the current validated call.
+    fn replay_dispatch(&self) -> Option<&ReplayDispatch> {
+        None
+    }
+    /// Verified source evidence and bound output directory of a fresh replay.
+    fn replay_run(&self) -> Option<ReplayRun<'_>> {
+        None
+    }
     /// Pure capability check before a direct attempt can prepare or dispatch.
     /// Custom gateways must explicitly support authored calls; model calls keep
     /// the existing contract. This does not replace argument/schema validation.

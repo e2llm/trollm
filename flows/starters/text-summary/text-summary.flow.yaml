@@ -1,10 +1,10 @@
 # Directly authored, tool-free v1 example; no browser recording is required.
 schemaVersion: ledger.execution-plan.v1
 id: text-summary
-version: 1
+version: 2
 setup:
   path: setup.json
-  sha256: "638d0387f21ae46d66b8474e5314250e9cc96aa6037bf98bf92ff9616a2f9670"
+  sha256: "44f140f50a2fb23c383b5920f49e89f3dc207d494b8c0097dab57a40178d2a28"
 
 input:
   promptTemplate: "Summarize the supplied text: {{ user_input }}"

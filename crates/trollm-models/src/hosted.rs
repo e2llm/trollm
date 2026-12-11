@@ -19,6 +19,9 @@ use std::{
 };
 use url::Host;
 
+#[cfg(test)]
+mod tests;
+
 const PROFILE_ENV: &str = "TROLLM_DESKTOP_HOSTED_MODELS_FILE";
 const MAX_PROFILE_BYTES: u64 = 256 * 1024;
 const MAX_CA_BYTES: u64 = 256 * 1024;
@@ -223,6 +226,7 @@ impl HostedProfile {
         ensure!(
             (url.scheme() == "https" || (url.scheme() == "http" && loopback))
                 && url.host().is_some()
+                && url.port() != Some(0)
                 && url.username().is_empty()
                 && url.password().is_none()
                 && url.fragment().is_none()
@@ -270,6 +274,7 @@ impl HostedProfile {
     }
 
     fn pin_with_ca(&self, installation: &str, ca: Option<&[u8]>) -> Result<HostedPin> {
+        ensure!(is_sha(installation), "invalid hosted installation identity");
         let url = self.url()?;
         let canonical = Self {
             endpoint: url.as_str().to_owned(),
@@ -287,6 +292,7 @@ impl HostedProfile {
     }
 
     pub fn pin(&self, installation: &str) -> Result<HostedPin> {
+        self.validate()?;
         let ca = self.ca_bytes()?;
         if let Some(ca) = &ca {
             certificates(ca)?;
@@ -340,6 +346,8 @@ impl HostedModel {
             context_tokens > 0,
             "hosted model requires a positive authored context"
         );
+        profile.validate()?;
+        pin.validate()?;
         let ca = profile.ca_bytes()?;
         ensure!(
             profile.pin_with_ca(&pin.installation_sha256, ca.as_deref())? == *pin,

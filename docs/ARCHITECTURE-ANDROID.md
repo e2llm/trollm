@@ -1,29 +1,19 @@
-# trollm — Android Architecture (v1 target)
+# Android runtime and v1 execution format
 
-The [coder-directed flow extension](ADAPTIVE-FLOWS.md) adds explicit
-coder control tools, authored routes, node instructions, recovery context and
-per-task generation limits. It supersedes the static-routing restriction below
-for opted-in tasks; legacy task/foreach/end behavior remains supported. This
-extension is implemented in source and does not add a model-free tool node.
+The execution plan and task registry describe the graph and the work done at
+each step. The bundle can also pin a setup descriptor for Android inputs,
+model downloads and connections. The setup v2 schema adds declarations for
+sharing input and results.
+[Plan schema](../schemas/execution-plan.v1.schema.json) · [Setup schema](../schemas/flow-setup.v2.schema.json) · [Sharing on Android](ANDROID-FLOW-SHARING.md)
 
-The later [direct tool execution contract](DIRECT-TOOL-EXECUTION.md) adds an
-explicit `execution: tool` registry mode within the existing `task` node kind.
-It invokes one fully bound ordinary tool through the same checked dispatch path,
-without a model or prompt. Default model tasks retain their existing behavior.
-Selected-guard calls are excluded from direct execution. It is available in
-1.1.0 and later; the earlier 1.0.1 APK predates it.
-
-The implementation constraints in §16 qualify the earlier target behavior.
-The schemas, readers and current implementation qualifications define the
-supported format; proposed extensions require corresponding compatibility work.
-
-The [product plan](PRODUCT-PLAN.md) records the next product direction. Its
-[flow ICD brief](FLOW-CONTRACT-DIRECTION.md) proposes flow-owned model/MCP
-defaults and UI metadata. Those changes need a versioned schema/consumer
-migration; they are not fields accepted by this document's current v1 format.
-Optional recorded-baseline provenance is supported by the current v1 reader as
-described below. In particular, the app-only weight-selection
-rule below describes v1 rather than the intended future bundle setup experience.
+Use the numbered sections below for the format and executor contracts. The
+[implementation constraints](#16-current-implementation-constraints) and
+[setup and result extensions](#17-setup-and-result-handoff-additions) qualify
+the original v1 design. Authored routing, bounded repeated work and direct
+tool calls use these same checks. For an ordinary operation whose arguments
+are all fixed or bound, use an explicit `execution: tool` task. Selected
+operations with a native guard keep their model-task contract.
+[Routing](ADAPTIVE-FLOWS.md) · [Direct tool calls](DIRECT-TOOL-EXECUTION.md) · [Recorded-tool replay](RECORDED-TOOL-REPLAY.md)
 
 ## 1. System overview
 
@@ -33,7 +23,7 @@ rule below describes v1 rather than the intended future bundle setup experience.
 │      final response, pause/resume/cancel                      │
 │  Foreground service + partial wake lock during runs           │
 │  └─ UniFFI bindings ──► trollm-core (Rust)                │
-│        ├─ Plan loader/validator (signed, sha256-pinned)       │
+│        ├─ Plan and bundle validation (member checksums)       │
 │        ├─ Executor: stack machine over task/foreach/end       │
 │        ├─ Event log: runs/<uuid>/events.jsonl                 │
 │        ├─ Artifact store: runs/<uuid>/artifacts/              │

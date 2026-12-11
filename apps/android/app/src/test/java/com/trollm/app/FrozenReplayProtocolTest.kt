@@ -1,6 +1,7 @@
 package com.trollm.app
 
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.nio.charset.CharacterCodingException
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
@@ -124,7 +125,7 @@ class FrozenReplayProtocolTest {
     }
 
     @Test
-    fun processOwnerExpiresUndeliveredTicketButKeepsDeliveredStartPending() {
+    fun processOwnerExpiresUndeliveredTicketAndKeepsStalledClaimExclusive() {
         val scheduled = mutableListOf<() -> Unit>()
         val owner = FrozenReplayLaunchOwner { scheduled.add(it) }
         val request = FrozenReplayStart("private pack", "private configuration", 10uL, false)
@@ -142,9 +143,38 @@ class FrozenReplayProtocolTest {
         assertTrue(owner.enqueue(next, request))
         assertEquals(request, owner.take(next))
         scheduled.removeAt(0)()
-        assertEquals(FrozenReplayLaunchState.Pending(next), owner.state.value)
-        owner.finish(next, FrozenReplayLaunchState.Started(runId))
+        assertEquals(FrozenReplayLaunchState.Unconfirmed, owner.state.value)
+        assertTrue(owner.startInFlight)
+        val duringClaim = checkNotNull(owner.reconciliation())
+        assertFalse(duringClaim.canRejectAbsent)
+        owner.reconcile(duringClaim, emptyList())
+        assertFalse(owner.enqueue(runId, request))
+        assertNull(owner.take(next))
+        owner.finish(next, FrozenReplayLaunchState.Started(next))
+        assertEquals(FrozenReplayLaunchState.Started(next), owner.state.value)
+        assertFalse(owner.startInFlight)
+    }
+
+    @Test
+    fun coldReceiptReconcilesOnlyItsExactSessionAndNeverRedispatches() {
+        val owner = FrozenReplayLaunchOwner { error("reconciliation must not schedule another start") }
+        val persisted = mutableListOf<String?>()
+        owner.initialize(runId) { persisted.add(it) }
+        assertTrue(owner.startInFlight)
+        assertNull(owner.take(runId))
+        val read = checkNotNull(owner.reconciliation())
+        assertTrue(read.canRejectAbsent)
+        owner.reconcile(read, listOf(runId))
         assertEquals(FrozenReplayLaunchState.Started(runId), owner.state.value)
+        assertFalse(owner.startInFlight)
+        assertEquals(listOf<String?>(null), persisted)
+
+        val undelivered = FrozenReplayLaunchOwner { error("must not redispatch") }
+        undelivered.initialize(runId) { true }
+        undelivered.reconcile(checkNotNull(undelivered.reconciliation()), listOf("another"))
+        assertEquals(FrozenReplayLaunchState.Rejected(FrozenReplayStartRejection.START_NOT_RETAINED),
+            undelivered.state.value)
+        assertFalse(undelivered.startInFlight)
     }
 
     @Test
@@ -202,13 +232,34 @@ class FrozenReplayProtocolTest {
     }
 
     @Test
+    fun failedObservationKeepsLastKnownWorkerStatusAndBackoffRecovers() {
+        val running = FrozenReplayStatus.parse(runId, status("running", true))
+        val previous = FrozenReplaySaved(runId, running)
+        val stale = previous.afterRead(Result.failure(IllegalStateException("temporary read error")))
+        assertTrue(stale.stale)
+        assertEquals(running, stale.status)
+        assertFalse(FrozenReplayUi(saved = listOf(stale)).startAvailable)
+        val completed = FrozenReplayStatus.parse(runId, status("succeeded", false))
+        val refreshed = stale.afterRead(Result.success(completed))
+        assertFalse(refreshed.stale)
+        assertEquals(completed, refreshed.status)
+        assertTrue(FrozenReplayUi(saved = listOf(refreshed)).startAvailable)
+
+        val backoff = RunObservationBackoff()
+        assertEquals(listOf(2000L, 4000L, 8000L, 16000L, 30000L, 30000L),
+            List(6) { backoff.afterRead(false) })
+        assertEquals(1000L, backoff.afterRead(true))
+        assertEquals(2000L, backoff.afterRead(false))
+    }
+
+    @Test
     fun exportsOnlyTheReviewedScopeAndCurrentReplay() {
         val receipts = report(includeContent = false)
         val export = FrozenReplayExport.parse(runId, false, receipts)
-        assertArrayEquals(receipts.toByteArray(), export.bytes)
+        assertArrayEquals(receipts.toByteArray(), ByteArrayOutputStream().apply { export.writeTo(this) }.toByteArray())
         assertEquals(1, export.hardwareSampleCount)
         val withReplies = report(includeContent = true, case = """{"responseText":"actual reply"}""")
-        assertTrue(FrozenReplayExport.parse(runId, true, withReplies).preview.contains("actual reply"))
+        assertTrue(FrozenReplayExport.parse(runId, true, withReplies).page(0).contains("actual reply"))
         assertThrows(IllegalStateException::class.java) { FrozenReplayExport.parse(runId, false, withReplies) }
         assertThrows(IllegalStateException::class.java) { FrozenReplayExport.parse("another", false, receipts) }
         assertThrows(IllegalStateException::class.java) {
@@ -217,6 +268,24 @@ class FrozenReplayProtocolTest {
         assertThrows(IllegalStateException::class.java) {
             FrozenReplayExport.parse(runId, true, report(true, JSONObject().put("responseText", "x".repeat(FROZEN_REPORT_LIMIT)).toString()))
         }
+    }
+
+    @Test
+    fun everySavedByteCanBeReviewedIncludingTheTailAndFirmwareBuild() {
+        val payloadPrefix = """{"format":"trollm.frozen-call-results.v1","runId":"$runId","includeContent":true,"cases":[{"responseText":""" + '"'
+        val boundary = 12 * 1024 - payloadPrefix.length - 1
+        val json = payloadPrefix + "x".repeat(boundary) + "😺visible tail" +
+            """ "}],"deviceSamples":[{}],"device":{"firmwareBuild":"review fixture firmware"}}"""
+        val report = FrozenReplayExport.parse(runId, true, json)
+        assertTrue(report.pageCount > 1)
+        assertTrue(report.includesFirmwareBuild)
+        assertTrue(report.page(report.pageCount - 1).contains("visible tail"))
+        assertTrue(report.page(report.pageCount - 1).contains("review fixture firmware"))
+        assertTrue((0 until report.pageCount).none { report.page(it).last().isHighSurrogate() })
+        assertEquals(json, (0 until report.pageCount).joinToString("") { report.page(it) })
+        assertEquals(json.toByteArray().size, report.byteCount)
+        assertArrayEquals(json.toByteArray(), ByteArrayOutputStream().apply { report.writeTo(this) }.toByteArray())
+        assertFalse(FrozenReplayExport.parse(runId, false, report(false)).includesFirmwareBuild)
     }
 
     @Test

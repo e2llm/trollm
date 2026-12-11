@@ -64,10 +64,9 @@ prose `report` → succeeded end. The registry grants no tools and the prompt
 uses the existing `{{ user_input }}` binding. It demonstrates output plumbing,
 not independent verification of the summary's accuracy.
 
-No `sourceBaseline` is supplied: a browser recording is not required. The
-updated v1 parser accepts this omission; older builds, including the previously
-smoke-tested `05850a9` APK, still require the field. Use a build containing this
-change before packaging the example for Android.
+This authored flow starts with the supplied text. The current v1 plan reader
+allows it to omit `sourceBaseline`. Use the runtime from the same release
+as the flow when trying it on Android.
 
 From the repository root:
 

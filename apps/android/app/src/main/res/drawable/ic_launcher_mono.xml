@@ -1,0 +1,12 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="54"
+        android:scaleX="0.58" android:scaleY="0.58">
+        <!-- The launcher tints the fur and antenna. Cut-outs keep both eyes legible. -->
+        <path android:fillColor="#FFFFFFFF"
+            android:pathData="M67,31 L72,10 Q73,6 77,5 L88,2.8 L89,6.2 L78,9 Q76,9.4 75.6,12 L71,31 Z M95,4.9 A4.7,4.7 0,1 1,85.6 4.9 A4.7,4.7 0,1 1,95 4.9 Z" />
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+            android:pathData="M4,16 Q10,16 17,25 L15,20 L28,27 L25,14 Q34,15 41,22 L39,11 Q48,12 54,19 L60,6 Q65,13 62,20 L69,16 L68,23 Q79,21 85,25 L104,17 Q107,28 101,43 L105,39 L99,53 L105,59 L98,61 L102,72 L93,69 L96,81 L86,77 L82,87 Q90,91 95,104 Q83,102 75,104 Q55,108 36,104 L12,105 Q13,96 24,87 L17,88 L18,77 L12,81 L13,71 L7,73 L10,62 L3,65 L7,54 L1,56 L7,45 L3,44 L7,39 Q2,26 4,16 Z M30,55.6 L49.7,57.2 L49.4,63.6 L30.2,63 Z M60.4,54.4 L79,48.7 L79.1,55.2 L60.8,61 Z" />
+    </group>
+</vector>

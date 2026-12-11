@@ -179,11 +179,14 @@ fn starter_manifest(file: &str) -> String {
 }
 
 #[derive(Default, Clone)]
-struct Requests(Arc<Mutex<Vec<Value>>>);
+struct Requests {
+    bodies: Arc<Mutex<Vec<Value>>>,
+    release_cancelled_response: Arc<tokio::sync::Notify>,
+}
 
 impl Requests {
     fn values(&self) -> Vec<Value> {
-        self.0.lock().unwrap().clone()
+        self.bodies.lock().unwrap().clone()
     }
 }
 
@@ -221,14 +224,18 @@ async fn inference(
     let wrong_model = prompt.contains("wrong model case");
     let http_error = prompt.contains("provider error case");
     let timeout = prompt.contains("provider timeout case");
+    let cancel = prompt.contains("provider cancellation case");
     let prompt_tokens = if prompt.contains("context overflow case") {
         4100
     } else {
         15
     };
-    requests.0.lock().unwrap().push(body);
+    requests.bodies.lock().unwrap().push(body);
     if timeout {
         tokio::time::sleep(Duration::from_secs(4)).await;
+    }
+    if cancel {
+        requests.release_cancelled_response.notified().await;
     }
     if http_error {
         return (StatusCode::BAD_GATEWAY, Json(json!({"error": TOKEN})));
@@ -581,6 +588,8 @@ async fn hosted_run_uses_desktop_api_and_pinned_profile_across_cold_resume() {
         );
         assert!(call["diagnostics"]["hosted"]["requestElapsedMs"].is_number());
         assert!(call["tokensIn"].is_null());
+        assert!(call["tokensOut"].is_null());
+        assert!(call["finishReason"].is_null());
         if input.ends_with("timeout case") {
             let elapsed = call["diagnostics"]["hosted"]["requestElapsedMs"]
                 .as_u64()
@@ -588,7 +597,43 @@ async fn hosted_run_uses_desktop_api_and_pinned_profile_across_cold_resume() {
             assert!((1900..3500).contains(&elapsed), "{elapsed}");
         }
     }
-    assert_eq!(requests.values().len(), 5);
+    let started = desktop
+        .start(&plan, "provider cancellation case", StatusCode::OK)
+        .await;
+    let id = &started["id"];
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if requests.values().len() == 6 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("provider received the in-flight call");
+    desktop
+        .post(
+            &format!("/api/runs/{}/action", id.as_str().unwrap()),
+            json!({"action":"cancel"}),
+            StatusCode::OK,
+        )
+        .await;
+    requests.release_cancelled_response.notify_one();
+    let run = desktop.wait(id, "failed", false).await;
+    assert!(run["run"]["report"].is_null());
+    let journal = journal_for(id);
+    let call = journal
+        .iter()
+        .find(|event| event["type"] == "model_call")
+        .unwrap();
+    assert_eq!(call["failed"], true);
+    assert!(call["tokensIn"].is_null());
+    assert!(call["tokensOut"].is_null());
+    assert!(call["finishReason"].is_null());
+    assert_eq!(call["diagnostics"]["hosted"]["verifiedReturnedModel"], true);
+    assert_eq!(call["diagnostics"]["hosted"]["providerReportedUsage"], true);
+    assert_eq!(journal.last().unwrap()["outcome"], "cancelled");
+    assert_eq!(requests.values().len(), 6);
     drop(desktop);
 
     let mut coder = profile("grammar-coder");
@@ -626,7 +671,7 @@ async fn hosted_run_uses_desktop_api_and_pinned_profile_across_cold_resume() {
     assert!(events
         .iter()
         .any(|event| event["type"] == "tool_call_result"));
-    assert_eq!(requests.values().len(), 8);
+    assert_eq!(requests.values().len(), 9);
 
     for text in [
         "ungranted call case",
@@ -654,7 +699,7 @@ async fn hosted_run_uses_desktop_api_and_pinned_profile_across_cold_resume() {
             assert_eq!(call["finishReason"], "length");
         }
     }
-    assert_eq!(requests.values().len(), 11);
+    assert_eq!(requests.values().len(), 12);
 
     let imported = desktop.import(competing_archive).await;
     assert_eq!(imported["flow"]["installationSha256"], competing_manifest);
@@ -686,7 +731,7 @@ async fn hosted_run_uses_desktop_api_and_pinned_profile_across_cold_resume() {
     assert!(!journal_for(&started["id"]).iter().any(|event| {
         event["type"] == "tool_call_intent" || event["type"] == "tool_call_result"
     }));
-    assert_eq!(requests.values().len(), 15);
+    assert_eq!(requests.values().len(), 16);
     assert_eq!(fs::read_dir(data.join("models")).unwrap().count(), 0);
     upstream.abort();
 }

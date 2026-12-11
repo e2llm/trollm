@@ -1,0 +1,7 @@
+Turn a note into a short summary or check whether two prices fit your budget. Choose Summarize text or Check a total, review the model size and download it once. Both starters then work offline on your phone.
+
+Share a passage from another Android app, choose a flow and review the draft before tapping Start run. Copy the finished answer, share a result the flow offers, or reopen it from Run history.
+
+Curious how a model reached an answer? Turn on extra run details for that run to keep measurements or the prompts and replies. You can inspect a saved call, try it again and choose what to export. Tool-using flows can also save tool calls and results for replay on a workstation. These choices start off.
+
+Import another flow bundle when you're ready to try something different. Browse and summarize uses an E2LLM account and a connected browser extension. The setup screen shows the connections a flow needs before it runs.

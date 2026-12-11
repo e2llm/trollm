@@ -34,6 +34,10 @@ require(rustFeatures in setOf("stub", "llama", "bitnet")) {
     "trollm.rustFeatures must be stub, llama or bitnet"
 }
 val diagnostic = (findProperty("trollm.diagnostic") as String? ?: "false").toBooleanStrict()
+val handsetPreview = providers.gradleProperty("trollm.handsetPreview")
+    .orElse(providers.environmentVariable("TROLLM_ANDROID_HANDSET_PREVIEW")).orElse("false").get().toBooleanStrict()
+val previewIteration = if (handsetPreview) providers.gradleProperty("trollm.previewIteration")
+    .orElse(providers.environmentVariable("TROLLM_ANDROID_PREVIEW_ITERATION")).orElse("1").get().toInt() else 0
 require(!diagnostic || rustFeatures == "bitnet") {
     "The diagnostic application requires the real BitNet and ordinary engines"
 }
@@ -62,7 +66,11 @@ val hostLibraryName = when {
     else -> "libtrollm_uniffi.so"
 }
 // Keep diagnostic native output separate from the ordinary BitNet pilot.
-val nativeVariant = if (diagnostic) "bitnet-diagnostic" else rustFeatures
+val nativeVariant = when {
+    diagnostic -> "bitnet-diagnostic"
+    handsetPreview -> "$rustFeatures-handset-preview"
+    else -> rustFeatures
+}
 val jniLibsDir = layout.buildDirectory.dir("generated/jniLibs/$nativeVariant/${androidAbis.joinToString("-")}")
 
 val uniffiGenDir = layout.buildDirectory.dir("generated/uniffi")
@@ -76,11 +84,24 @@ val releaseSigningComplete = releaseSigning.values.all { !it.isNullOrBlank() }
 // Protected producers assemble unsigned release APKs for the scan and signing handoff.
 val unsignedDiagnostic = (findProperty("trollm.unsignedDiagnostic") as String? ?: "false").toBooleanStrict()
 val unsignedOrdinary = (findProperty("trollm.unsignedOrdinary") as String? ?: "false").toBooleanStrict()
-val unsignedRelease = unsignedDiagnostic || unsignedOrdinary
+val unsignedOrdinaryBundle = (findProperty("trollm.unsignedOrdinaryBundle") as String? ?: "false").toBooleanStrict()
+val unsignedApk = unsignedDiagnostic || unsignedOrdinary
+val unsignedRelease = unsignedApk || unsignedOrdinaryBundle
 val requestedTasks = gradle.startParameter.taskNames.map { it.substringAfterLast(':') }
 val androidBuildType = findProperty("trollm.androidBuildType") as String? ?: "debug"
+if (handsetPreview) {
+    require(!diagnostic && rustFeatures == "llama" && androidBuildType == "debug" && !unsignedRelease &&
+        requestedTasks.none { it.contains("release", ignoreCase = true) } &&
+        releaseSigning.values.all { it.isNullOrBlank() } && System.getenv("TROLLM_DEBUG_KEYSTORE_B64").isNullOrBlank()) {
+        "The handset preview uses the ordinary native engine and a separate test signing identity"
+    }
+}
 require(!unsignedDiagnostic || diagnostic) { "Unsigned diagnostic packaging requires the diagnostic application" }
-require(!unsignedOrdinary || (!diagnostic && rustFeatures == "llama" && androidAbis.toSet() == androidTargets.keys)) {
+require(listOf(unsignedDiagnostic, unsignedOrdinary, unsignedOrdinaryBundle).count { it } <= 1) {
+    "Select one unsigned Android artifact"
+}
+require(!(unsignedOrdinary || unsignedOrdinaryBundle) ||
+    (!diagnostic && rustFeatures == "llama" && androidAbis.toSet() == androidTargets.keys)) {
     "Unsigned ordinary packaging requires llama and all ordinary ABIs"
 }
 require(!unsignedRelease || (androidBuildType == "release"
@@ -91,9 +112,10 @@ require(!unsignedRelease || (androidBuildType == "release"
         ).none { !System.getenv(it).isNullOrBlank() }
         && requestedTasks.isNotEmpty() && requestedTasks.all { it in setOf(
             "prefetchAndroidKotlin", "prefetchAndroidUnitTestDependencies",
-            "exportAndroidSbom", "exportAndroidNotices", "testReleaseUnitTest", "assembleRelease", "lintRelease",
+            "exportAndroidSbom", "exportAndroidNotices", "testReleaseUnitTest", "lintRelease",
+            if (unsignedOrdinaryBundle) "bundleRelease" else "assembleRelease",
         ) })) {
-    "Unsigned packaging is restricted to explicit release APK tasks without signing inputs"
+    "Unsigned packaging requires explicit release tasks for the selected artifact and no signing inputs"
 }
 val releaseSigningMessage = "Release builds require all TROLLM_RELEASE signing inputs: " +
     releaseSigning.keys.joinToString(", ")
@@ -106,17 +128,30 @@ require(sourceRevision.matches(Regex("[a-f0-9]{40}"))) { "Exact source revision 
 
 android {
     namespace = "com.trollm.app"
-    ndkVersion = "27.2.12479018"
-    compileSdk = 35
+    ndkVersion = "28.2.13676358"
+    buildToolsVersion = "36.0.0"
+    compileSdk = 36
 
     defaultConfig {
-        applicationId = if (diagnostic) "com.trollm.app.diagnostic.rc" else "com.trollm.app"
-        resValue("string", "app_name", if (diagnostic) "trollm Diagnostics RC" else "trollm")
+        applicationId = when {
+            handsetPreview -> "com.trollm.app.preview"
+            diagnostic -> "com.trollm.app.diagnostic.rc"
+            else -> "com.trollm.app"
+        }
+        resValue("string", "app_name", when {
+            handsetPreview -> "trollm Preview"
+            diagnostic -> "trollm Diagnostics RC"
+            else -> "trollm"
+        })
         buildConfigField("boolean", "DIAGNOSTIC", diagnostic.toString())
         minSdk = 33 // UniFFI's generated JVM Cleaner bindings require Android 13.
-        targetSdk = 35
+        targetSdk = 36
         versionCode = androidVersionCode
         versionName = productVersion
+        if (handsetPreview) {
+            require(previewIteration in 1..99 && androidVersionCode <= 20_999_999)
+            versionCode = androidVersionCode * 100 + previewIteration
+        }
         buildConfigField("boolean", "BITNET_I2S", (rustFeatures == "bitnet").toString())
         buildConfigField("String", "SOURCE_REVISION", "\"$sourceRevision\"")
         ndk {
@@ -151,10 +186,18 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-diagnostic.pro")
         }
     }
+    if (handsetPreview) buildTypes.getByName("debug") {
+        isDebuggable = false
+        versionNameSuffix = "-preview.$previewIteration"
+    }
 
     if (androidBuildType == "release" ||
         requestedTasks.any { it in setOf("assembleRelease", "bundleRelease", "packageRelease") }) {
         require(releaseSigningComplete || unsignedRelease) { releaseSigningMessage }
+    }
+
+    packaging {
+        jniLibs.useLegacyPackaging = false
     }
 
     buildFeatures {
@@ -190,7 +233,8 @@ android {
 // Aggregate tasks (for example `assemble`) must not emit an unsigned release.
 tasks.matching { it.name == "packageRelease" || it.name == "packageReleaseBundle" }.configureEach {
     doFirst {
-        check(releaseSigningComplete || (name == "packageRelease" && unsignedRelease)) {
+        check(releaseSigningComplete || (name == "packageRelease" && unsignedApk)
+            || (name == "packageReleaseBundle" && unsignedOrdinaryBundle)) {
             releaseSigningMessage
         }
     }
@@ -226,7 +270,11 @@ val buildRustAndroid = tasks.register<Exec>("buildRustAndroid") {
         androidAbis.forEach { abi -> addAll(listOf("-t", abi)) }
         // Preserve the function table before AGP strips the APK's copy.
         if (diagnostic) add("--no-strip")
-        val features = if (diagnostic) "$rustFeatures,android-trace" else rustFeatures
+        val features = when {
+            handsetPreview -> "$rustFeatures,handset-preview"
+            diagnostic -> "$rustFeatures,android-trace"
+            else -> rustFeatures
+        }
         addAll(listOf(
             "-o", jniLibsDir.get().asFile.absolutePath,
             if (diagnostic) "rustc" else "build",
@@ -286,7 +334,9 @@ dependencies {
     testImplementation("org.json:json:20250517")
     implementation("net.openid:appauth:0.11.1")
     // UniFFI 0.28 Kotlin requires JNA >= 5.12.0; Android needs the AAR.
-    implementation("net.java.dev.jna:jna:5.14.0@aar")
+    implementation("net.java.dev.jna:jna:5.17.0@aar") {
+        version { strictly("5.17.0") }
+    }
     val composeBom = platform("androidx.compose:compose-bom:2025.04.01")
     implementation(composeBom)
     implementation("androidx.core:core-ktx:1.16.0")

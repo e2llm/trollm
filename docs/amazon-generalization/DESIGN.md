@@ -1,12 +1,9 @@
 # Count-independent procedure and capability contracts
 
-Historical design implemented for flow105 / `0.1.0-rc.8` / Android code 43.
-See [versioning](../VERSIONING.md) and [Android installation](../INSTALL-ANDROID.md)
-for current release status. The design below started from the earlier flow104
-procedure.
-Exact tool arguments are in
-[BUILTIN-TOOLS.md](../BUILTIN-TOOLS.md); child returns and limits are in
-[G2-CONTRACT.md](G2-CONTRACT.md). See the [scope](README.md).
+A prepared list lets the flow run discovery, execution and reconciliation
+for each requested item. The authored flow makes the shopping decisions and
+the runtime enforces the same tool and child-return contracts for every
+iteration. [Built-in tools](../BUILTIN-TOOLS.md) · [Child returns and limits](G2-CONTRACT.md) · [Demonstrator scope](README.md)
 
 ## 1. Prepared input, not an input product
 
@@ -264,14 +261,12 @@ for the target phone rather than raising caps to conceal it.
 
 ## 6. Compatibility and delivery
 
-New tools require an APK containing them. Export/collection-view fields require
-updated schema, reader, validator, runtime, bundle admission and flow-review
-consumer support. Old bundles retain existing behavior; older APKs must reject
-unsupported fields clearly. Do not silently reinterpret existing foreach output
-shape or resume snapshots. The compatible optional fields retain the v1 identifier; older readers reject
-them as unknown fields. This work first pinned product version `0.1.0-rc.8` and
-Android update code 43; native APK delivery was pending at that historical
-checkpoint. Current release identity is maintained in [versioning](../VERSIONING.md).
+A flow that uses a new tool requires an APK containing the tool. Optional
+`exports` and collection `view` fields retain the v1 format identifier.
+Older readers reject them as unknown fields. Omitting the fields preserves
+the original return shape. The reader, executor, bundle importer and Flow
+Review must all support the fields used by a package. See [build identity](../VERSIONING.md)
+and the [child-return contract](G2-CONTRACT.md).
 
 The runtime supplies generic execution and tool contracts. Shopping-specific
 steps and prompts remain in the flow package.

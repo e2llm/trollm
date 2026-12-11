@@ -24,7 +24,7 @@ SHA = re.compile(r'[0-9a-f]{64}')
 # The native main journal has its own event vocabulary and sequence. A proxy
 # record from a different stream must not silently fill an apparent main gap.
 MAIN_EVENTS = frozenset('''run_started plan_loaded node_entered node_exited model_call direct_tool_step
-    tool_call_prepared tool_call_outcome_acknowledged tool_call_intent tool_call_result cache_hit
+    tool_call_prepared tool_call_outcome_acknowledged tool_call_intent tool_call_recorded_request tool_call_result cache_hit
     served_from_file artifact_written fetch_progress transition budget_exhausted paused resumed error run_ended'''.split())
 
 

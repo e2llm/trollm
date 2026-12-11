@@ -61,6 +61,7 @@ fn builtin_discovery_and_dispatch_need_no_remote_configuration() {
             "collection_total",
             "extract_decimal",
             "filter_records",
+            "inspect_attachments",
             "order_records",
             "prepare_worklist",
             "select_matching",
@@ -68,6 +69,19 @@ fn builtin_discovery_and_dispatch_need_no_remote_configuration() {
         ]
     );
     assert!(tools.iter().all(|tool| tool.server == "local"));
+    let inspect = ToolCall {
+        server: "local".into(),
+        tool: "inspect_attachments".into(),
+        args: json!({"inputKey":"files", "reference":"0".repeat(64), "exportOriginal":false}),
+    };
+    assert_eq!(
+        gw.tool_class(&inspect.server, &inspect.tool),
+        ToolClass::Read
+    );
+    assert!(
+        gw.call(&inspect).is_err(),
+        "inspection requires run-owned shared input"
+    );
     let calculator = tools.iter().find(|tool| tool.name == "calculate").unwrap();
     assert_eq!(calculator.input_schema["type"], "object");
     assert_eq!(gw.tool_class("local", "calculate"), ToolClass::Read);

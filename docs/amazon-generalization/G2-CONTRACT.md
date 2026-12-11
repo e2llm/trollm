@@ -1,10 +1,9 @@
 # Explicit child returns and retained evidence
 
-Implemented contract, first delivered in flow105 / `0.1.0-rc.8` / Android code 43
-source. Current release identity and build evidence are linked from
-[versioning](../VERSIONING.md) and [Android installation](../INSTALL-ANDROID.md).
-The [later v342 phone examples](../../examples/run-342/README.md) describe their
-own tested inputs and builds; they are not acceptance of every use of this contract.
+A child flow can return selected original values and let its parent consume
+a bounded view. The runtime also retains the full child evidence. The v342
+example records one specific package and the observations from two phones.
+[Public example](../../examples/run-342/README.md)
 
 Implemented optional syntax:
 

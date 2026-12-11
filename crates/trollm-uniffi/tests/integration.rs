@@ -2884,7 +2884,10 @@ fn android_diagnostic_hardware_samples_check_worker_consent_and_share_legacy_quo
     use serde_json::Value;
     use std::thread;
     use std::time::{Duration, Instant};
-    use trollm_uniffi::{setup::DiagnosticLevel, DiagnosticDevice, DiagnosticHardwareSample};
+    use trollm_uniffi::{
+        setup::DiagnosticLevel, DiagnosticDevice, DiagnosticHardwareSample, HardwareMetric,
+        HardwareReading,
+    };
 
     let base = temp_base("android-diagnostic-hardware");
     let rt = TrollmRuntime::new(base.to_string_lossy().to_string(), None).unwrap();
@@ -2933,6 +2936,10 @@ fn android_diagnostic_hardware_samples_check_worker_consent_and_share_legacy_quo
         },
     );
     cancel_and_wait(&off);
+    assert!(rt
+        .list_run_hardware_timelines(off.clone())
+        .unwrap()
+        .is_empty());
     assert!(rt.read_run_diagnostic(off, false).unwrap().is_none());
 
     let run = start(DiagnosticLevel::Receipts);
@@ -2945,6 +2952,15 @@ fn android_diagnostic_hardware_samples_check_worker_consent_and_share_legacy_quo
         thread::sleep(Duration::from_millis(10));
     }
     let worker = rt.diagnostic_sampling_worker(run.clone()).unwrap();
+    let has_clock = trollm_core::hardware_timeline::boottime_ns().is_some();
+    assert_eq!(
+        rt.hardware_timeline_sampling_worker(run.clone()),
+        has_clock.then(|| worker.clone())
+    );
+    assert!(rt
+        .list_run_hardware_timelines(run.clone())
+        .unwrap()
+        .is_empty());
     rt.record_diagnostic_hardware_sample(
         run.clone(),
         "other".into(),
@@ -2973,15 +2989,59 @@ fn android_diagnostic_hardware_samples_check_worker_consent_and_share_legacy_quo
         );
     }
     assert!(rt.diagnostic_sampling_worker(run.clone()).is_none());
+    let now = trollm_core::hardware_timeline::boottime_ns();
+    if let Some(now) = now {
+        assert_eq!(
+            rt.hardware_timeline_sampling_worker(run.clone()),
+            Some(worker.clone())
+        );
+        for owner in ["stale worker", worker.as_str()] {
+            rt.record_hardware_timeline_poll(
+                run.clone(),
+                owner.into(),
+                now,
+                vec![HardwareReading {
+                    observed_at_ns: now,
+                    read_started_ns: now,
+                    metric: HardwareMetric::BatteryTemperature,
+                    value: 278.0,
+                }],
+            );
+        }
+    }
     rt.record_diagnostic_hardware_sample(
         run.clone(),
-        worker,
+        worker.clone(),
         DiagnosticHardwareSample {
             thermal_status: Some(6),
             ..Default::default()
         },
     );
     cancel_and_wait(&run);
+    if let Some(now) = now {
+        assert_eq!(
+            rt.list_run_hardware_timelines(run.clone()).unwrap(),
+            vec![worker.clone()]
+        );
+        let raw = rt.read_run_hardware_timeline(run.clone(), worker).unwrap();
+        let timeline = std::str::from_utf8(&raw).unwrap();
+        let rows: Vec<Value> = timeline
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(rows[0]["clock"], "boottime_ns");
+        assert_eq!(rows.last().unwrap()["type"], "end");
+        let polls: Vec<_> = rows.iter().filter(|row| row["type"] == "poll").collect();
+        assert_eq!(polls.len(), 1);
+        assert_eq!(polls[0]["readings"][0]["observedAtNs"], now);
+        assert_eq!(polls[0]["readings"][0]["metric"], "battery_temperature");
+        assert_eq!(polls[0]["readings"][0]["unit"], "0.1 degC");
+        assert!(rows.iter().any(|row| row["kind"] == "model"
+            && row["edge"] == "end"
+            && row["tokensOut"] == 4
+            && row["journalSeq"].is_number()));
+        assert!(!timeline.contains("stub model response"));
+    }
     let report: Value =
         serde_json::from_str(&rt.read_run_diagnostic(run, false).unwrap().unwrap()).unwrap();
     let samples = report["deviceSamples"].as_array().unwrap();
@@ -3118,6 +3178,20 @@ fn android_diagnostic_journals_exclude_off_workers_after_process_loss() {
         )
         .unwrap()
     };
+    if trollm_core::hardware_timeline::boottime_ns().is_some() {
+        let workers = runtime.list_run_hardware_timelines(run.clone()).unwrap();
+        assert_eq!(workers.len(), 1);
+        let partial = runtime
+            .read_run_hardware_timeline(run.clone(), workers[0].clone())
+            .unwrap();
+        let partial_rows: Vec<Value> = std::str::from_utf8(&partial)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(partial_rows[0]["workerId"], workers[0]);
+        assert!(partial_rows.iter().all(|row| row["type"] != "end"));
+    }
     let checkpoint = full();
     let stream = &checkpoint["journals"]["main"];
     assert_eq!(stream["firstSequenceExclusive"], json!(off_last));
@@ -3358,4 +3432,613 @@ fn model_check_install_isolated_from_an_import_with_the_same_entry_flow() {
         trollm_uniffi::RunPhaseApi::Succeeded
     ));
     std::fs::remove_dir_all(base).unwrap();
+}
+
+fn file_share_bundle(setup: serde_json::Value, original: Option<&str>, pause: bool) -> Vec<u8> {
+    file_share_bundle_with_contract(setup, original, pause, false)
+}
+
+fn file_share_bundle_with_contract(
+    mut setup: serde_json::Value,
+    original: Option<&str>,
+    pause: bool,
+    rejects_inventory: bool,
+) -> Vec<u8> {
+    const PLAN: &str = include_str!(
+        "../../../flows/diagnostics/shared-file-inspection/shared-file-inspection.flow.yaml"
+    );
+    const REGISTRY: &str = include_str!(
+        "../../../flows/diagnostics/shared-file-inspection/shared-file-inspection.tasks.yaml"
+    );
+    let registry = if let Some(mime) = original {
+        setup["sharing"]["receive"][0]["maxItems"] = 1.into();
+        setup["sharing"]["send"][0] = serde_json::json!({
+            "source": "artifact", "artifact": "shared-original", "mimeType": mime
+        });
+        REGISTRY.replace("exportOriginal: false", "exportOriginal: true")
+    } else {
+        REGISTRY.to_owned()
+    };
+    let setup = serde_json::to_vec(&setup).unwrap();
+    let mut plan: serde_yaml::Value = serde_yaml::from_str(PLAN).unwrap();
+    plan["setup"]["sha256"] = serde_yaml::Value::String(sha256_hex(&setup));
+    let registry = if rejects_inventory {
+        let mut registry: serde_yaml::Value = serde_yaml::from_str(&registry).unwrap();
+        let mut rejecting_task = registry["tasks"]["inspect-shared-files"].clone();
+        rejecting_task["outputContract"]["outputs"]["inventory"]["schema"] =
+            serde_yaml::from_str("{required: [never_present]}").unwrap();
+        registry["tasks"]["reject-shared-files"] = rejecting_task;
+        plan["limits"]["maxSteps"] = 2.into();
+        plan["nodes"]["reject"] = serde_yaml::from_str(
+            "{kind: task, taskRef: reject-shared-files, onVerified: done, onError: {retry: 0, then: done}}",
+        ).unwrap();
+        plan["nodes"]["inspect"]["onVerified"] = "reject".into();
+        serde_yaml::to_string(&registry).unwrap()
+    } else {
+        registry
+    };
+    if pause {
+        plan["nodes"]["inspect"]["onVerified"] = serde_yaml::from_str(
+            "{status: paused, reason: test interruption boundary, resumeAt: done}",
+        )
+        .unwrap();
+    }
+    let plan = serde_yaml::to_string(&plan).unwrap();
+    let files = [
+        ("shared-file-inspection.flow.yaml", plan.as_bytes()),
+        ("shared-file-inspection.tasks.yaml", registry.as_bytes()),
+        ("setup.json", &setup),
+    ];
+    let manifest = serde_json::json!({
+        "format": "trollm.flow-bundle.v1",
+        "entryFlow": files[0].0, "taskRegistry": files[1].0,
+        "files": files.iter().map(|(path, bytes)| serde_json::json!({"path": path, "sha256": sha256_hex(bytes)})).collect::<Vec<_>>(),
+    }).to_string();
+    build_tar(&[
+        ("manifest.json", manifest.as_bytes()),
+        files[0],
+        files[1],
+        files[2],
+    ])
+}
+
+fn packaged_file_share_setup() -> serde_json::Value {
+    serde_json::from_str(include_str!(
+        "../../../flows/diagnostics/shared-file-inspection/setup.json"
+    ))
+    .unwrap()
+}
+
+fn stage_share_test_files(
+    base: &Path,
+    flow: &str,
+    installation: &str,
+    items: &[(&str, &[u8])],
+) -> (String, String, PathBuf) {
+    let id = uuid::Uuid::new_v4().to_string();
+    let draft = base.join("trollm/share-drafts").join(&id);
+    std::fs::create_dir_all(&draft).unwrap();
+    let records = items
+        .iter()
+        .enumerate()
+        .map(|(index, (mime, bytes))| {
+            std::fs::write(draft.join(format!("{index}.bin")), bytes).unwrap();
+            serde_json::json!({"mimeType":mime,"sizeBytes":bytes.len(),"sha256":sha256_hex(bytes)})
+        })
+        .collect::<Vec<_>>();
+    let manifest = serde_json::to_vec(&serde_json::json!({
+        "version":1,"flowSha256":flow,"installationSha256":installation,"input":"files","items":records,
+    })).unwrap();
+    std::fs::write(draft.join("manifest.json"), &manifest).unwrap();
+    (id, sha256_hex(&manifest), draft)
+}
+
+fn wait_for_shared_result(rt: &TrollmRuntime, id: &str) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while std::time::Instant::now() < deadline {
+        let status = rt.poll_status(id.to_string()).unwrap();
+        if !status.worker_active {
+            assert!(
+                matches!(status.phase, trollm_uniffi::RunPhaseApi::Succeeded),
+                "{status:?}"
+            );
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("attachment workflow did not finish");
+}
+
+#[test]
+fn shares_multiple_typed_files_via_explicit_model_free_native_start() {
+    let temp = temp_base("share-multiple");
+    let base = temp.join("user/0/com.trollm.app/files");
+    std::fs::create_dir_all(&base).unwrap();
+    let rt = TrollmRuntime::android(base.display().to_string(), None, None).unwrap();
+    let flow = rt
+        .install_flow_bundle(file_share_bundle(packaged_file_share_setup(), None, false))
+        .unwrap();
+    let installation = rt
+        .flow_installation_sha256(flow.flow_sha256.clone())
+        .unwrap();
+    let originals: &[(&str, &[u8])] = &[
+        ("image/png", b"\x89PNG\r\n\x1a\nfixture"),
+        ("audio/wav", b"RIFF\x04\0\0\0WAVE"),
+        ("application/pdf", b"%PDF-1.4\nsynthetic"),
+        ("application/octet-stream", b"\0\x01fixture"),
+        (
+            "image/svg+xml",
+            b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+        ),
+    ];
+    let (draft_id, digest, directory) =
+        stage_share_test_files(&base, &flow.flow_sha256, &installation, originals);
+    rt.verify_share_draft(
+        flow.flow_sha256.clone(),
+        draft_id.clone(),
+        "files".into(),
+        digest.clone(),
+    )
+    .unwrap();
+    assert!(std::fs::read_dir(base.join("trollm/runs"))
+        .unwrap()
+        .next()
+        .is_none());
+    let input = serde_json::json!({"files": digest}).to_string();
+    assert!(rt
+        .start_run(flow.flow_sha256.clone(), input.clone())
+        .is_err());
+    assert!(rt
+        .start_verified_android_run(
+            flow.flow_sha256.clone(),
+            input.clone(),
+            None,
+            trollm_uniffi::VerifiedAndroidRunOptions {
+                installation_sha256: "f".repeat(64),
+                draft_id: Some(draft_id.clone()),
+                attempt_id: None,
+                capture: None,
+                record_tool_calls: false,
+            },
+        )
+        .is_err());
+    let attempt = uuid::Uuid::new_v4().to_string();
+    let run = rt
+        .start_verified_android_run(
+            flow.flow_sha256,
+            input,
+            None,
+            trollm_uniffi::VerifiedAndroidRunOptions {
+                installation_sha256: installation.clone(),
+                draft_id: Some(draft_id),
+                attempt_id: Some(attempt.clone()),
+                capture: None,
+                record_tool_calls: false,
+            },
+        )
+        .unwrap();
+    std::fs::remove_dir_all(directory).unwrap();
+    wait_for_shared_result(&rt, &run);
+    assert_eq!(
+        rt.android_run_installation(run.clone()).unwrap(),
+        Some(installation)
+    );
+    assert_eq!(rt.android_run_attempt(run.clone()).unwrap(), Some(attempt));
+    assert!(!base
+        .join("trollm/runs")
+        .join(&run)
+        .join("tool-recording")
+        .exists());
+    let result = rt
+        .read_share_artifact(
+            run.clone(),
+            "file-inventory".into(),
+            "application/json".into(),
+        )
+        .unwrap();
+    let inventory: serde_json::Value = serde_json::from_slice(&result).unwrap();
+    assert_eq!(inventory["count"], originals.len());
+    for (index, (mime, bytes)) in originals.iter().enumerate() {
+        assert_eq!(inventory["items"][index]["mimeType"], *mime);
+        assert_eq!(inventory["items"][index]["sha256"], sha256_hex(bytes));
+        assert_eq!(
+            std::fs::read(
+                base.join("trollm/runs")
+                    .join(&run)
+                    .join("share-inputs")
+                    .join(format!("{index}.bin"))
+            )
+            .unwrap(),
+            *bytes
+        );
+    }
+    assert!(rt
+        .read_share_artifact(run, "state".into(), "application/json".into())
+        .is_err());
+    std::fs::remove_dir_all(temp).unwrap();
+}
+
+#[test]
+fn shares_only_reviewed_single_original_bytes_and_refuses_bad_media() {
+    let temp = temp_base("share-original");
+    let base = temp.join("user/0/com.trollm.app/files");
+    std::fs::create_dir_all(&base).unwrap();
+    let rt = TrollmRuntime::android(base.display().to_string(), None, None).unwrap();
+    let flow = rt
+        .install_flow_bundle(file_share_bundle(
+            packaged_file_share_setup(),
+            Some("application/octet-stream"),
+            false,
+        ))
+        .unwrap();
+    let installation = rt
+        .flow_installation_sha256(flow.flow_sha256.clone())
+        .unwrap();
+    let (invalid, hash, _) = stage_share_test_files(
+        &base,
+        &flow.flow_sha256,
+        &installation,
+        &[("image/png", b"not a PNG")],
+    );
+    assert!(rt
+        .verify_share_draft(flow.flow_sha256.clone(), invalid, "files".into(), hash)
+        .is_err());
+    let (invalid, hash, _) = stage_share_test_files(
+        &base,
+        &flow.flow_sha256,
+        &installation,
+        &[
+            ("application/pdf", b"%PDF-1.4"),
+            ("application/pdf", b"%PDF-1.7"),
+        ],
+    );
+    assert!(rt
+        .verify_share_draft(flow.flow_sha256.clone(), invalid, "files".into(), hash)
+        .is_err());
+    let original = b"\0opaque original";
+    let (id, hash, directory) = stage_share_test_files(
+        &base,
+        &flow.flow_sha256,
+        &installation,
+        &[("application/octet-stream", original)],
+    );
+    let run = rt
+        .start_verified_android_run(
+            flow.flow_sha256,
+            serde_json::json!({"files": hash}).to_string(),
+            None,
+            trollm_uniffi::VerifiedAndroidRunOptions {
+                installation_sha256: installation,
+                draft_id: Some(id),
+                attempt_id: None,
+                capture: None,
+                record_tool_calls: false,
+            },
+        )
+        .unwrap();
+    std::fs::remove_dir_all(directory).unwrap();
+    wait_for_shared_result(&rt, &run);
+    assert!(rt
+        .read_share_artifact(run.clone(), "shared-original".into(), "image/png".into())
+        .is_err());
+    assert_eq!(
+        rt.read_share_artifact(
+            run.clone(),
+            "shared-original".into(),
+            "application/octet-stream".into()
+        )
+        .unwrap(),
+        original
+    );
+    std::fs::write(
+        base.join("trollm/runs")
+            .join(&run)
+            .join("artifacts/shared-original.bin"),
+        b"corrupt",
+    )
+    .unwrap();
+    assert!(rt
+        .read_share_artifact(
+            run,
+            "shared-original".into(),
+            "application/octet-stream".into()
+        )
+        .is_err());
+    std::fs::remove_dir_all(temp).unwrap();
+}
+
+#[test]
+fn version_two_share_setup_rejects_ambiguous_or_unimplemented_contracts() {
+    let base = temp_base("share-schema");
+    let rt = TrollmRuntime::new(base.display().to_string(), None).unwrap();
+    for change in [
+        "v1",
+        "destination",
+        "overlap",
+        "oversize",
+        "uninspected",
+        "output",
+        "consumer",
+    ] {
+        let mut setup = packaged_file_share_setup();
+        match change {
+            "v1" => setup["format"] = "trollm.flow-setup.v1".into(),
+            "destination" => setup["sharing"]["receive"][0]["input"] = "unknown".into(),
+            "overlap" => {
+                setup["sharing"]["receive"][0]["mimeTypes"] =
+                    serde_json::json!(["*/*", "image/png"])
+            }
+            "oversize" => setup["sharing"]["receive"][0]["maxBytes"] = 8_388_609.into(),
+            "uninspected" => {
+                setup["sharing"]["receive"][0]["mimeTypes"] = serde_json::json!(["image/heic"])
+            }
+            "output" => setup["sharing"]["send"][0]["artifact"] = "missing".into(),
+            "consumer" => {
+                setup["input"]["fields"][0]["key"] = "other".into();
+                setup["sharing"]["receive"][0]["input"] = "other".into();
+            }
+            _ => unreachable!(),
+        }
+        assert!(
+            rt.install_flow_bundle(file_share_bundle(setup, None, false))
+                .is_err(),
+            "{change}"
+        );
+    }
+    std::fs::remove_dir_all(base).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn shared_files_survive_process_death_and_explicit_cold_resume() {
+    use std::time::{Duration, Instant};
+    const CHILD_BASE: &str = "TROLLM_TEST_SHARED_RESUME_CHILD_BASE";
+    if let Some(base) = std::env::var_os(CHILD_BASE) {
+        let base = PathBuf::from(base);
+        let rt = TrollmRuntime::android(base.display().to_string(), None, None).unwrap();
+        let flow = rt
+            .install_flow_bundle(file_share_bundle(packaged_file_share_setup(), None, true))
+            .unwrap();
+        let installation = rt
+            .flow_installation_sha256(flow.flow_sha256.clone())
+            .unwrap();
+        let (draft, digest, directory) = stage_share_test_files(
+            &base,
+            &flow.flow_sha256,
+            &installation,
+            &[("application/pdf", b"%PDF-1.4\nretained")],
+        );
+        let run = rt
+            .start_verified_android_run(
+                flow.flow_sha256,
+                serde_json::json!({"files":digest}).to_string(),
+                None,
+                trollm_uniffi::VerifiedAndroidRunOptions {
+                    installation_sha256: installation,
+                    draft_id: Some(draft),
+                    attempt_id: None,
+                    capture: None,
+                    record_tool_calls: false,
+                },
+            )
+            .unwrap();
+        std::fs::remove_dir_all(directory).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !matches!(
+            rt.poll_status(run.clone()).unwrap().phase,
+            trollm_uniffi::RunPhaseApi::Paused { .. }
+        ) {
+            assert!(
+                Instant::now() < deadline,
+                "child never reached the pause boundary"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let acknowledgement = base.join("run-ready-part");
+        std::fs::write(&acknowledgement, run).unwrap();
+        std::fs::rename(acknowledgement, base.join("run-ready")).unwrap();
+        std::thread::sleep(Duration::from_secs(25));
+        return;
+    }
+
+    let temp = temp_base("share-cold-resume");
+    let base = temp.join("user/0/com.trollm.app/files");
+    std::fs::create_dir_all(&base).unwrap();
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "shared_files_survive_process_death_and_explicit_cold_resume",
+        ])
+        .env(CHILD_BASE, &base)
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let ready = loop {
+        if let Ok(run) = std::fs::read_to_string(base.join("run-ready")) {
+            break Some(run);
+        }
+        if Instant::now() >= deadline || child.try_wait().unwrap().is_some() {
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let _ = child.kill();
+    child.wait().unwrap();
+    let run = ready.expect("child did not commit its run receipt");
+    let rt = TrollmRuntime::android(base.display().to_string(), None, None).unwrap();
+    let status = rt.poll_status(run.clone()).unwrap();
+    assert!(!status.worker_active);
+    assert!(matches!(
+        status.phase,
+        trollm_uniffi::RunPhaseApi::Paused { .. }
+    ));
+    rt.resume(run.clone()).unwrap();
+    wait_for_shared_result(&rt, &run);
+    let result = rt
+        .read_share_artifact(run, "file-inventory".into(), "application/json".into())
+        .unwrap();
+    let inventory: serde_json::Value = serde_json::from_slice(&result).unwrap();
+    assert_eq!(
+        inventory["items"][0]["sha256"],
+        sha256_hex(b"%PDF-1.4\nretained")
+    );
+    std::fs::remove_dir_all(temp).unwrap();
+}
+
+#[test]
+fn verified_ordinary_start_records_imported_tool_calls_with_independent_measurements() {
+    use trollm_uniffi::{
+        setup::DiagnosticLevel, DiagnosticArchiveBudget, DiagnosticDevice,
+        VerifiedAndroidRunOptions, VerifiedRunCapture,
+    };
+
+    let temp = temp_base("ordinary-tool-recording");
+    let base = temp.join("user/0/com.trollm.app/files");
+    std::fs::create_dir_all(&base).unwrap();
+    let rt = TrollmRuntime::android(base.display().to_string(), None, None).unwrap();
+    let prose = rt.install_flow_bundle(good_bundle()).unwrap();
+    assert!(!rt.flow_has_recordable_tools(prose.flow_sha256).unwrap());
+    let bundled = rt
+        .install_flow_bundle(
+            include_bytes!("../../../apps/android/app/src/main/assets/flows/check-total.tar")
+                .to_vec(),
+        )
+        .unwrap();
+    assert!(rt.flow_has_recordable_tools(bundled.flow_sha256).unwrap());
+    let flow = rt
+        .install_flow_bundle(file_share_bundle(packaged_file_share_setup(), None, false))
+        .unwrap();
+    assert!(rt
+        .flow_has_recordable_tools(flow.flow_sha256.clone())
+        .unwrap());
+    let installation = rt
+        .flow_installation_sha256(flow.flow_sha256.clone())
+        .unwrap();
+    let (draft, digest, _) = stage_share_test_files(
+        &base,
+        &flow.flow_sha256,
+        &installation,
+        &[("application/pdf", b"%PDF-1.4\nfixture")],
+    );
+    let input = serde_json::json!({"files": digest}).to_string();
+    let options = VerifiedAndroidRunOptions {
+        installation_sha256: installation.clone(),
+        draft_id: Some(draft),
+        attempt_id: None,
+        capture: Some(VerifiedRunCapture {
+            level: DiagnosticLevel::Receipts,
+            device: DiagnosticDevice {
+                manufacturer: "Test".into(),
+                model: "Host".into(),
+                soc_manufacturer: "Test".into(),
+                soc_model: "Fixture".into(),
+                android_sdk: 36,
+                firmware_build: "local".into(),
+                abi: "x86_64".into(),
+                application_id: "com.trollm.app".into(),
+                apk_sha256: "a".repeat(64),
+                revision: "b".repeat(40),
+            },
+            budget: DiagnosticArchiveBudget::Compact,
+        }),
+        record_tool_calls: true,
+    };
+    assert!(rt
+        .start_verified_android_run(
+            flow.flow_sha256.clone(),
+            input.clone(),
+            None,
+            VerifiedAndroidRunOptions {
+                attempt_id: Some(uuid::Uuid::new_v4().to_string()),
+                ..options.clone()
+            }
+        )
+        .is_err());
+    let run = rt
+        .start_verified_android_run(flow.flow_sha256, input.clone(), None, options)
+        .unwrap();
+    wait_for_shared_result(&rt, &run);
+    assert_eq!(
+        rt.android_run_installation(run.clone()).unwrap(),
+        Some(installation)
+    );
+    let path = base.join("trollm/runs").join(&run);
+    assert_eq!(
+        std::fs::read_to_string(path.join("user_input.txt")).unwrap(),
+        input
+    );
+    let events = std::fs::read_to_string(path.join("events.jsonl")).unwrap();
+    let events = events
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .collect::<Vec<_>>();
+    let request = events
+        .iter()
+        .find(|event| event["type"] == "tool_call_recorded_request")
+        .unwrap();
+    assert!(events
+        .iter()
+        .any(|event| event["type"] == "tool_call_result"
+            && event["recordedRequestSeq"] == request["seq"]
+            && event["recording"].is_object()));
+    assert!(std::fs::read_dir(path.join("tool-recording"))
+        .unwrap()
+        .next()
+        .is_some());
+    let archives: serde_json::Value =
+        serde_json::from_str(&rt.list_diagnostic_archives(run).unwrap()).unwrap();
+    assert!(!archives.as_array().unwrap().is_empty());
+    std::fs::remove_dir_all(temp).unwrap();
+}
+
+#[test]
+fn share_refuses_latest_artifact_from_a_rejected_producer_even_on_recovered_success() {
+    let temp = temp_base("share-rejected-producer");
+    let base = temp.join("user/0/com.trollm.app/files");
+    std::fs::create_dir_all(&base).unwrap();
+    let rt = TrollmRuntime::android(base.display().to_string(), None, None).unwrap();
+    let flow = rt
+        .install_flow_bundle(file_share_bundle_with_contract(
+            packaged_file_share_setup(),
+            None,
+            false,
+            true,
+        ))
+        .unwrap();
+    let installation = rt
+        .flow_installation_sha256(flow.flow_sha256.clone())
+        .unwrap();
+    let (draft, digest, _) = stage_share_test_files(
+        &base,
+        &flow.flow_sha256,
+        &installation,
+        &[("application/pdf", b"%PDF-1.4\nfixture")],
+    );
+    let run = rt
+        .start_verified_android_run(
+            flow.flow_sha256,
+            serde_json::json!({"files": digest}).to_string(),
+            None,
+            trollm_uniffi::VerifiedAndroidRunOptions {
+                installation_sha256: installation,
+                draft_id: Some(draft),
+                attempt_id: None,
+                capture: None,
+                record_tool_calls: false,
+            },
+        )
+        .unwrap();
+    wait_for_shared_result(&rt, &run);
+    let path = base.join("trollm/runs").join(&run);
+    assert!(trollm_core::artifacts::is_complete(
+        &path.join("artifacts/file-inventory.json")
+    ));
+    let events = std::fs::read_to_string(path.join("events.jsonl")).unwrap();
+    assert_eq!(events.matches("\"artifact_written\"").count(), 2);
+    assert!(events.contains("\"onVerified\""));
+    assert!(events.contains("\"onError\""));
+    assert!(rt
+        .read_share_artifact(run, "file-inventory".into(), "application/json".into())
+        .is_err());
+    std::fs::remove_dir_all(temp).unwrap();
 }

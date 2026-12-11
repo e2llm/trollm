@@ -64,7 +64,7 @@ def fixture_files(*, ready=False, conditional=False, observed=False, tool_schema
         }
         task["tools"] = ["e2llm.list_tabs"]
         if observed:
-            plan["mcp"]["policies"]["e2llm.list_tabs"]["cache"] = {"ttlS": 0}
+            plan["mcp"]["policies"]["e2llm.list_tabs"]["resultArtifact"] = "probe-tabs"
         prompt = (
             'Your first reply must be exactly:\n'
             '<tool_call>{"server":"e2llm","tool":"list_tabs","args":{}}</tool_call>\n'

@@ -61,6 +61,7 @@ pub enum MutationOutcome {
     #[default]
     None,
     Returned,
+    Simulated,
     Unknown,
 }
 

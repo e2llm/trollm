@@ -2,20 +2,18 @@
 
 ![Setting up a browser flow in the desktop app with simulated models](../../docs/screenshots/linux-desktop-setup.png)
 
-This application runs trollm flows on Linux x86-64 using local CPU inference or
-an explicitly configured hosted inference service.
-Its browser interface installs flow bundles, prepares pinned models and
-connections, starts runs, and shows progress, reports and saved history.
-The executor, tool policies, mutation journal and model implementation are shared
-with the Android app.
-
-This is an experimental preview. Build and acceptance results apply to the exact
-image that was checked. macOS, Windows, Linux ARM64 and GPU builds are outside
-the preview's scope.
+Try a phone flow at a keyboard. Start the desktop container on Linux x86-64,
+open its local page and choose **Summarize text**. The published preview
+runs local models on CPU. You can also configure a hosted inference endpoint
+for a particular flow. The Android and desktop apps share the executor, tool
+permissions and mutation journal, so the steps you inspect on one are
+recognizable on the other. Each installation keeps its own models and history.
 
 ## Install and start
 
-Use Docker on Linux x86-64 to run an image from the `:preview` channel.
+Use Docker on Linux x86-64 to run the image currently published to `:preview`.
+For features from a specific release, such as the 2.1 tool recording controls,
+[pin that release's image](#stop-update-or-pin-the-image).
 If the tag is unavailable, [build and start from source](#build-from-source).
 If the [flow review companion](../flow-review/deploy/README.md) is using port
 8080 on this machine, stop it first.
@@ -68,6 +66,38 @@ The browser interface is for one local user and one active run. It does not
 provide a multi-user service or remote administration interface. Use the
 configured loopback origin; the API rejects other browser origins and requires
 an authenticated local session.
+
+### Save tool calls for replay
+
+Before a fresh Start, select **Save tool calls for replay** to retain effective
+tool arguments, results and per-call artifact copies on this desktop. The
+option starts unchecked. Resume uses the run’s saved choice. Tool calls still
+use the flow’s declared grants and configured destinations.
+
+After the run ends, keep its complete `trollm/runs/<run-id>/` folder under the
+desktop data directory. Treat the journal and `tool-recording/` as private.
+They can contain input values and remote results. The replay command needs
+the SHA-256 of the closed `events.jsonl` and its original recordings.
+[Recorded-tool replay guide](../../docs/RECORDED-TOOL-REPLAY.md)
+
+### Adopt legacy MCP cache scratch
+
+After finishing any active runs, stop the desktop host and any separate CLI
+workers using its data. Run the desktop binary with the same data directory
+and owner. Name each old generation you recognize as disposable MCP scratch
+under `trollm/cache/mcp/`.
+
+```sh
+TROLLM_DESKTOP_DATA=/path/to/desktop-data \
+  trollm-desktop --adopt-legacy-cache gateway-123-456-789
+```
+
+The command takes the existing desktop ownership lock and checks each of up
+to 16 named directories for the old cache layout and its matching data and
+metadata files. It reports counts of adopted and skipped generations. The
+next explicit Start or Resume collects registered scratch within the normal
+work budget. Directories with unknown files, links, or incomplete ownership
+evidence stay in place.
 
 ## Hosted inference
 
@@ -126,14 +156,19 @@ illustrative digest with the manifest digest of the installed starter.
   to 0.2 and accepts 0–2. `topP` defaults to 0.95 and accepts values above
   0 through 1.
 - The service must accept non-streaming chat with `max_tokens` and return
-  prompt, completion and total token counts. The request output ceiling is
+  unsigned integer prompt, completion and total token counts. Prompt and
+  completion counts must add up to the reported total. The JSON response body
+  is limited to 256 KiB even when HTTP delivers it in chunks. The request output ceiling is
   bounded by the task, remaining frame budget and authored slot context.
   The endpoint owns tokenization, so the pre-request input token count is
   unavailable. Trollm checks reported input plus output against the slot
   context and frame budget before advancing. The endpoint's actual context
   capacity is unavailable through this transport. The
   adapter sends once per invocation. Authored task retries still apply, and
-  an upstream service can continue work after a client-side timeout.
+  an upstream service can continue work after a client-side timeout. An
+  operator cancel stops the graph at its next execution boundary and can wait
+  for an in-flight hosted call to return or time out. An interrupted model
+  journal record leaves the token counts unknown.
 
 A local model with the source `urn:sha256:<model SHA-256>` must be supplied
 by the desktop operator. Put the verified file at
@@ -208,9 +243,11 @@ volume. Pulling an image does not replace a running container. Keep the volume
 to preserve your installed flows, models, credentials and history.
 
 The `:preview` tag advances when a new preview build is published. For a
-repeatable install, use a published full commit tag or a digest reference of
-the form `ghcr.io/e2llm/trollm-desktop@sha256:<digest>` in both commands.
-[Image tags and digests](https://github.com/e2llm/trollm/pkgs/container/trollm-desktop)
+repeatable install, copy the Desktop image reference from **Exact images and
+source** in the notes for your chosen release. Use the full
+`ghcr.io/e2llm/trollm-desktop@sha256:<digest>` reference in both Docker commands.
+For a Helm deployment, use the Desktop and Flow Review digests from the same
+release. [Release notes](https://github.com/e2llm/trollm/releases) · [Helm image pins](../../deploy/helm/trollm/README.md#pin-release-images)
 
 ## Build from source
 

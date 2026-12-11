@@ -1,9 +1,9 @@
 schemaVersion: ledger.execution-plan.v1
 id: browser-summary
-version: 6
+version: 7
 setup:
   path: setup.json
-  sha256: 7ce6031b458969760322973f17260299dc8dc3beee0128a4a1bb2d777efc72a4
+  sha256: 8cd9ce60e899f11350ffd01d093cfb0b41787901f29d6e3c426e266df8a558ec
 input:
   promptTemplate: "{{ user_input }}"
 limits: { maxSteps: 3, maxReasonerCalls: 1, maxTokensTotal: 24576, timeoutS: 600, artifactMaxMb: 1 }

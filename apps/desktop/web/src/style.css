@@ -108,6 +108,8 @@ textarea { resize: vertical; }
 .required { color: var(--green-dark); }
 .start-area { border-top: 1px solid var(--line); padding-top: 1rem; display: grid; gap: 0.75rem; }
 .start-area .blockers { padding-inline-start: 1.25rem; }
+.recording-choice { grid-template-columns: auto 1fr; align-items: center; gap: 0.55rem; }
+.recording-choice input { width: 1.15rem; height: 1.15rem; min-height: 0; margin: 0; padding: 0; }
 .requirements, .rows { list-style: none; padding: 0; }
 .requirements > li { display: grid; justify-items: start; width: 100%; gap: 0.47rem; padding-block: 0.8rem; border-top: 1px solid var(--line); }
 .requirements > li:first-child { border-top: 0; }

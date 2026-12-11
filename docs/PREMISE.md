@@ -39,8 +39,8 @@ A browser flow may require E2LLM sign-in; a local calculator flow does not requi
 that connection. Required downloads and setup precede execution; native model
 preparation follows an explicit Start/Resume under the selected flow's limits.
 Browser actions can take place on a connected PC while inference runs on the
-phone. This is the intended experience; the integrated Android app is still a
-prototype.
+phone. Start with a bundled flow to try the full path from input to result.
+[Run a flow on Android](INSTALL-ANDROID.md#first-run)
 
 A flow is more generally a procedure combining MCP tools, prompts, explicit
 control flow and persistent artifacts. Examples include location → nearby-place

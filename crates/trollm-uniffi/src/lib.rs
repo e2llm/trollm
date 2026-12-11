@@ -27,12 +27,15 @@ mod diagnostic_segments;
 pub use diagnostic_segments::DiagnosticArchiveBudget;
 mod frozen_replay;
 mod hardware_profile;
+mod hardware_timeline;
 mod history;
 mod model_check;
 mod observation;
+mod recording_export;
 pub mod run;
 mod selected_start;
 pub mod setup;
+mod sharing;
 mod source_report;
 pub mod tar;
 
@@ -45,6 +48,7 @@ use trollm_core::ExecutionPlan;
 pub use authentication::ConnectionAuth;
 pub use diagnostic::DiagnosticDevice;
 pub use hardware_profile::{DiagnosticAbi, DiagnosticHardwareInventory, DiagnosticHardwareSample};
+pub use hardware_timeline::{HardwareMetric, HardwareReading};
 pub use history::RunSummaryInfo;
 
 pub use trollm_mcp::canonical_mcp_endpoint;
@@ -233,6 +237,22 @@ pub struct InstallResult {
     /// Honest signature status — verification is deferred (tech-debt #1),
     /// so this currently always says so.
     pub signature_status: String,
+}
+
+#[derive(Clone, uniffi::Record)]
+pub struct VerifiedRunCapture {
+    pub level: setup::DiagnosticLevel,
+    pub device: DiagnosticDevice,
+    pub budget: DiagnosticArchiveBudget,
+}
+
+#[derive(Clone, uniffi::Record)]
+pub struct VerifiedAndroidRunOptions {
+    pub installation_sha256: String,
+    pub draft_id: Option<String>,
+    pub attempt_id: Option<String>,
+    pub capture: Option<VerifiedRunCapture>,
+    pub record_tool_calls: bool,
 }
 
 /// Run status (§9 RunStatus marshalled; see crate::run docs for the
@@ -724,20 +744,8 @@ impl TrollmRuntime {
         flow_sha256: String,
         user_input: String,
     ) -> Result<String, TrollmError> {
-        let _start = self.resume_lock.lock().unwrap();
-        self.check_model_check_overlap(false)?;
-        let spawned = run::spawn_run(
-            self.base.clone(),
-            flow_sha256,
-            user_input,
-            self.token_provider.lock().unwrap().clone(),
-            None,
-            None,
-        )
-        .map_err(TrollmError::run)?;
-        let run_id = spawned.run_id.clone();
-        self.runs.insert(run_id.clone(), spawned.handle);
-        Ok(run_id)
+        let provider = self.token_provider.lock().unwrap().clone();
+        self.start_ordinary(flow_sha256, user_input, None, provider, false)
     }
 
     /// Start with app-resolved model files and connection overrides. The
@@ -751,7 +759,197 @@ impl TrollmRuntime {
         let configuration = serde_json::from_str(&configuration_json)
             .map_err(|e| TrollmError::Run(format!("invalid run configuration: {e}")))?;
         let provider = self.token_provider.lock().unwrap().clone();
-        self.start_configured(flow_sha256, user_input, configuration, provider)
+        self.start_ordinary(
+            flow_sha256,
+            user_input,
+            Some(configuration),
+            provider,
+            false,
+        )
+    }
+
+    /// Start a fresh ordinary installed flow with explicit consent to retain
+    /// private tool arguments, results and artifacts for replay.
+    pub fn start_run_recording_tools(
+        &self,
+        flow_sha256: String,
+        user_input: String,
+        configuration_json: Option<String>,
+    ) -> Result<String, TrollmError> {
+        let configuration = configuration_json
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(|e| TrollmError::Run(format!("invalid run configuration: {e}")))?;
+        let provider = self.token_provider.lock().unwrap().clone();
+        self.start_ordinary(flow_sha256, user_input, configuration, provider, true)
+    }
+
+    /// Complete manifest identity for an installed Android flow.
+    pub fn flow_installation_sha256(&self, flow_sha256: String) -> Result<String, TrollmError> {
+        run::verified_installation(&self.base, &flow_sha256)
+            .map(|(identity, _)| identity)
+            .map_err(TrollmError::bundle)
+    }
+
+    pub fn flow_uses_remote_tools(&self, flow_sha256: String) -> Result<bool, TrollmError> {
+        run::verified_flow_uses_remote_tools(&self.base, &flow_sha256).map_err(TrollmError::bundle)
+    }
+
+    /// Eligibility is derived from verified executable task tool grants.
+    pub fn flow_has_recordable_tools(&self, flow_sha256: String) -> Result<bool, TrollmError> {
+        run::verified_flow_has_recordable_tools(&self.base, &flow_sha256)
+            .map_err(TrollmError::bundle)
+    }
+
+    /// Explicit Android Start for a reviewed full bundle or attachment draft.
+    pub fn start_verified_android_run(
+        &self,
+        flow_sha256: String,
+        user_input: String,
+        configuration_json: Option<String>,
+        options: VerifiedAndroidRunOptions,
+    ) -> Result<String, TrollmError> {
+        let VerifiedAndroidRunOptions {
+            installation_sha256,
+            draft_id,
+            attempt_id,
+            capture,
+            record_tool_calls,
+        } = options;
+        let _start = self.resume_lock.lock().unwrap();
+        self.check_model_check_overlap(false)?;
+        if self.android_storage.is_none() || self.runs.has_active() {
+            return Err(TrollmError::Run(
+                "a verified Android Start requires an idle Android runtime".into(),
+            ));
+        }
+        if let Some(id) = &attempt_id {
+            history::validate_run_id(id)?;
+            if capture.is_some() || record_tool_calls {
+                return Err(TrollmError::Run(
+                    "operator sessions use ordinary data retention".into(),
+                ));
+            }
+        }
+        if let Some(capture) = &capture {
+            self.validate_diagnostic_device(&capture.device)?;
+        }
+        let configuration = configuration_json
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(|_| TrollmError::Run("invalid run configuration".into()))?;
+        let spawned = run::spawn_verified_android_run(
+            self.base.clone(),
+            flow_sha256,
+            user_input,
+            self.token_provider.lock().unwrap().clone(),
+            configuration,
+            sharing::AndroidFlowAdmission {
+                installation: installation_sha256,
+                draft: draft_id,
+                attempt: attempt_id,
+                record_tool_calls,
+            },
+            capture.map(|capture| diagnostic::Consent {
+                level: capture.level,
+                device: capture.device,
+                budget: capture.budget,
+            }),
+        )
+        .map_err(TrollmError::run)?;
+        let id = spawned.run_id;
+        self.runs.insert(id.clone(), spawned.handle);
+        Ok(id)
+    }
+
+    /// Check a privately staged receipt before Android presents it as runnable input.
+    pub fn verify_share_draft(
+        &self,
+        flow_sha256: String,
+        draft_id: String,
+        input: String,
+        reference: String,
+    ) -> Result<(), TrollmError> {
+        let (installation, setup) =
+            run::verified_installation(&self.base, &flow_sha256).map_err(TrollmError::bundle)?;
+        let value = serde_json::json!({ (input): reference }).to_string();
+        sharing::validate_run_files(
+            &self.base,
+            None,
+            Some(&draft_id),
+            &flow_sha256,
+            &installation,
+            setup.as_ref(),
+            &value,
+        )
+        .map_err(TrollmError::run)?;
+        Ok(())
+    }
+
+    /// The complete app-selected bundle pinned before an Android worker started.
+    pub fn android_run_installation(&self, run_id: String) -> Result<Option<String>, TrollmError> {
+        history::validate_run_id(&run_id)?;
+        let path = self
+            .base
+            .join("runs")
+            .join(run_id)
+            .join("android-flow-identity");
+        match std::fs::read_to_string(path) {
+            Ok(installation) if trollm_mcp::local::shared_files::valid_digest(&installation) => {
+                Ok(Some(installation))
+            }
+            Ok(_) => Err(TrollmError::Run(
+                "invalid retained Android flow identity".into(),
+            )),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(TrollmError::Io(error.to_string())),
+        }
+    }
+
+    pub fn android_run_attempt(&self, run_id: String) -> Result<Option<String>, TrollmError> {
+        history::validate_run_id(&run_id)?;
+        let path = self
+            .base
+            .join("runs")
+            .join(run_id)
+            .join("android-flow-attempt");
+        match std::fs::read_to_string(path) {
+            Ok(attempt) => {
+                history::validate_run_id(&attempt)?;
+                Ok(Some(attempt))
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(TrollmError::Io(error.to_string())),
+        }
+    }
+
+    /// Bounded bytes from a successful run's declared, recorded output.
+    pub fn read_share_artifact(
+        &self,
+        run_id: String,
+        artifact: String,
+        mime_type: String,
+    ) -> Result<Vec<u8>, TrollmError> {
+        let summary = self.run_summary(run_id.clone())?;
+        if !matches!(summary.phase, Some(RunPhaseApi::Succeeded)) || summary.worker_active {
+            return Err(TrollmError::Run(
+                "no completed share result is available".into(),
+            ));
+        }
+        let flow = summary
+            .flow_sha256
+            .ok_or_else(|| TrollmError::Run("missing run flow identity".into()))?;
+        let installation = self
+            .android_run_installation(run_id.clone())?
+            .ok_or_else(|| TrollmError::Run("the saved run has no Android flow identity".into()))?;
+        let declaration = sharing::Send::Artifact {
+            artifact,
+            mime_type,
+        };
+        run::read_verified_share_artifact(&self.base, &run_id, &flow, &installation, &declaration)
+            .map_err(TrollmError::run)
     }
 
     /// §9: current status. Falls back to the persisted snapshot for runs not
@@ -1017,11 +1215,31 @@ impl TrollmRuntime {
         configuration: configuration::RunConfiguration,
         provider: Box<dyn TokenProvider>,
     ) -> Result<String, TrollmError> {
-        self.start_configured(
+        self.start_run_configured_with_provider_consent(
             flow_sha256,
             user_input,
             configuration,
+            provider,
+            false,
+        )
+    }
+
+    /// Rust embedding entry for an ordinary fresh Start with an explicit
+    /// operator choice to retain private tool data for replay.
+    pub fn start_run_configured_with_provider_consent(
+        &self,
+        flow_sha256: String,
+        user_input: String,
+        configuration: configuration::RunConfiguration,
+        provider: Box<dyn TokenProvider>,
+        record_tool_calls: bool,
+    ) -> Result<String, TrollmError> {
+        self.start_ordinary(
+            flow_sha256,
+            user_input,
+            Some(configuration),
             Some(Arc::new(provider)),
+            record_tool_calls,
         )
     }
 
@@ -1059,23 +1277,34 @@ impl TrollmRuntime {
         Ok(())
     }
 
-    fn start_configured(
+    fn start_ordinary(
         &self,
         flow_sha256: String,
         user_input: String,
-        configuration: configuration::RunConfiguration,
+        configuration: Option<configuration::RunConfiguration>,
         provider: Option<SharedTokenProvider>,
+        record_tool_calls: bool,
     ) -> Result<String, TrollmError> {
         let _start = self.resume_lock.lock().unwrap();
         self.check_model_check_overlap(false)?;
-        let spawned = run::spawn_run(
-            self.base.clone(),
-            flow_sha256,
-            user_input,
-            provider,
-            None,
-            Some(configuration),
-        )
+        let spawned = if record_tool_calls {
+            run::spawn_tool_recording_run(
+                self.base.clone(),
+                flow_sha256,
+                user_input,
+                provider,
+                configuration,
+            )
+        } else {
+            run::spawn_run(
+                self.base.clone(),
+                flow_sha256,
+                user_input,
+                provider,
+                None,
+                configuration,
+            )
+        }
         .map_err(TrollmError::run)?;
         let run_id = spawned.run_id.clone();
         self.runs.insert(run_id.clone(), spawned.handle);
@@ -1119,6 +1348,7 @@ impl TrollmRuntime {
         self.check_frozen_replay_overlap()?;
         if let Some(handle) = self.runs.get(&run_id) {
             if handle.control.worker_active() {
+                run::collect_disposable_cache(&self.base);
                 handle.resume();
                 return Ok(());
             }

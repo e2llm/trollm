@@ -34,6 +34,7 @@ uuid = { version = "1", features = ["v4"] }
 # `bindgen-cli` only builds the local `uniffi-bindgen` shim binary (UniFFI
 # 0.28 ships no installable CLI crate; the shim calls uniffi_bindgen_main).
 [features]
+handset-preview = []
 android-trace = ["trollm-models/android-trace"]
 hosted = ["trollm-models/hosted", "trollm-mcp/hosted-reads"]
 llama = ["trollm-models/llama"]

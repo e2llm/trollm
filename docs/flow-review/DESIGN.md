@@ -1,6 +1,6 @@
 # Flow review design
 
-Implemented behavior and validation: [implementation and checks](IMPLEMENTATION.md).
+Use the viewer to inspect a flow before running it. [Implementation and checks](IMPLEMENTATION.md)
 
 ## Purpose and workflow
 
@@ -9,12 +9,9 @@ useful feedback. One browser page presents purpose, inputs, expected results,
 business phases, consequential operations, limits and recovery. Selecting a
 phase or node reveals the executable graph, prompts, bindings and source.
 
-The loop is: LLM authors package and business descriptions -> human reviews and
-comments -> export anchored Markdown feedback -> LLM changes sources -> reload
-and compare. The viewer does not run flows, call models/tools, change executable
-source, create graph edges, or install packages on a phone. A proposed prompt or
-limit change is a review comment. Direct editing/round-trip YAML export is not
-part of this delivery.
+Attach a comment to a node, task or prompt and export the Markdown feedback
+to the author. Load the revised package alongside the original to compare
+exact fields and prompt text. Edits and flow execution happen outside the viewer.
 
 ## Page and progressive detail
 
@@ -37,8 +34,8 @@ or create a document-length scrolling page.
   Begin at readable scale around the selected/entry node; explicit Fit graph
   provides the full overview, while Read selected node restores readable focus.
   A minimap and panning make longer paths navigable without microscopic labels.
-  One task card represents a model task; its tools are capabilities, not separate
-  model-free nodes. Label verified, route, error, iteration, pause and resume
+  Each task card shows its execution mode. Model tasks list their granted tools.
+  A direct tool task displays its fully bound call. Label verified, route, error, iteration, pause and resume
   edges distinctly, with arrows and separate return/recovery lanes. Adjacent
   nodes outside the current phase appear as labeled boundary cards; selecting
   one opens its phase and inspector. Boundary expansion is capped at 40 nodes
@@ -80,17 +77,11 @@ Use `apps/flow-review/server/` for the independent `trollm-flow-review` Rust
 workspace member and `apps/flow-review/web/` for the browser application.
 Deployment files live in `apps/flow-review/deploy/`.
 
-The server uses existing core plan/registry readers and validators. Reuse the
-bundle reader/integrity rules and setup validation from the bridge via a narrow
-inspection adapter. Prefer additive APIs or staged temporary installation over
-copying a second validator. No executor behavior changes and no native inference
-feature are needed. Do not undertake a broad crate split as a prerequisite.
-
-The server returns a versioned inspection document. The browser derives views
-and comparisons from it; it does not maintain another execution interpreter.
-Use React/TypeScript with a graph library and automatic layout. Keep dependencies
-bounded and pinned. Browser rendering is local; Kroki is optional future image
-export, not required for the product or hosted service.
+The Rust server reuses the core plan and registry readers and the bundle
+inspection interface in the Android bridge crate. It returns a versioned
+inspection document. The browser derives graph views and revision comparisons
+from that document, with rendering and layout on the user's computer.
+[HTTP interface](INTERFACE.md#http-api-v1)
 
 ## Input and transient storage
 
@@ -120,29 +111,13 @@ connection. Do not send packages to third-party renderers or telemetry.
 
 ## Delivery and validation
 
-Provide a multi-stage Containerfile and `podman kube play` pod YAML with a
-read-only package mount, transient writable directory, resource bounds and
-health/readiness checks. Supply a small launcher or clear configuration path
-for the mapped directory, published image and port. Runtime requires neither
-Android nor model weights. Rootless Podman is the default deployment target.
-Use the maintained distroless Debian 13 C/C++ runtime for the GNU-linked server;
-the production image needs no shell, package manager or curl. The server's
-bounded `--healthcheck` command probes its local HTTP health endpoint. Handle
-SIGTERM/Ctrl-C with graceful HTTP shutdown. Container smoke checks actual process,
-mount and cgroup state from the Linux runtime host, without adding test-only
-application interfaces or untracked helper binaries to the production image.
+The published Linux/amd64 container serves its browser assets and inspection
+API on port 8080. It runs as a non-root user with a read-only root, transient
+upload storage, a local health probe and graceful shutdown. The Podman
+launcher can also map a read-only package directory. The release notes list
+the image digest for a given release. [Run the viewer](../../apps/flow-review/deploy/README.md)
 
-Use the component's [development checks](../../apps/flow-review/README.md#development-and-checks)
-and [container smoke checks](../../apps/flow-review/deploy/README.md) to validate
-changes. Frontend type/lint/tests/build, backend tests/Clippy, HTTP smoke and
-dependency/image scans cover different parts of the application. Published images
-use source-commit tags and content digests. Viewer-only changes need no Android
-SDK, model weights or native inference build.
-
-Tests must exercise the real Rust validation path, malformed/incomplete imports,
-unsafe paths, presentation coverage, shared prompts, foreach/subflows, routing,
-paused continuations, feedback anchors, revision comparisons, and large packages
-with many nodes/edges as well as long prompts. Generated stress fixtures cover
-packages larger than the included starter examples.
-Browser tests and an actual container/Podman smoke establish their own scopes;
-no phone or live model/MCP end-to-end acceptance is required for this companion.
+The server tests exercise the package readers, input limits and invalid
+references. Browser tests cover graph navigation and feedback against both
+fixtures and the HTTP server. The Podman smoke checks actual mount and cgroup
+settings on the target host. [Development checks](../../apps/flow-review/README.md#development-and-checks) · [Check a local image](../../apps/flow-review/deploy/README.md#check-a-local-image)

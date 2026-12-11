@@ -1,127 +1,135 @@
 # trollm
 
-trollm (pronounced “tro-le-lem”) is a framework for running **small language
-model (SLM) workflows on edge devices**. A **flow** is an authored sequence
-of model and tool steps. Start on an Android 13+ phone with the signed app,
-a bundled flow and the models it offers to download. The phone runs the flow
-locally. To author your own, write the steps in YAML and the prompts in
-Markdown. The Linux CPU preview runs the same Rust executor.
-[Install on Android](docs/INSTALL-ANDROID.md) · [Linux quickstart](apps/desktop/README.md#install-and-start)
+Try a small language model on your phone with a task you already know how to
+check. **Summarize text** can shorten a note. **Check a total** can pick two
+prices out of a sentence, use a calculator and tell you whether they fit your
+budget. Both come with the Android app and work offline once their models are
+downloaded. [Install on Android](docs/INSTALL-ANDROID.md)
 
-## Improve flows with run evidence
-
-The Android app supports an **evidence-based improvement loop**. Capture is
-off by default. Choose what to save for a run, then open it from History to
-inspect a model request and reply, replay the call locally, or review an
-export. On Linux, change a prompt, tool binding or flow step and compare it
-on the same cases with the model weights fixed. Try the chosen flow on the
-phone to measure latency and memory.
-[Capture, replay and compare](docs/DIAGNOSTIC-AND-HOSTED.md)
-
-Use the local comparison tools on one workstation, or connect the loop to
-standard evaluation tools. **MLflow Tracking** records selected measurements.
-**Inspect AI** scores labeled responses, locally or through EvalHub on Open
-Data Hub. Reviewed examples with reuse consent can be exported as JSONL for
-downstream work. [MLflow integration](integrations/evidence/delivery/README.md) · [Inspect AI and EvalHub](integrations/evidence/evalhub/README.md) · [Dataset export](integrations/training/README.md)
+In trollm (pronounced “tro-le-lem”), a **flow** is the recipe behind a task.
+It gives the model short instructions, makes specific tools available and
+carries results from one step to the next. Tools can run on the phone or
+through a remote Model Context Protocol (MCP) service. To make a flow your
+own, change its Markdown prompts or YAML steps. The Android app and Linux desktop share an
+Apache-2.0 Rust runtime you can also build into your own project.
+[Follow a flow from input to answer](docs/LEARN-TROLLM.md) · [License](LICENSE)
 
 ## Run a flow on Android
 
 <p align="center">
-  <a href="docs/screenshots/android/01-flow-library.png"><img src="docs/screenshots/android/01-flow-library.png" alt="Flow library" width="18%"></a>
-  <a href="docs/screenshots/android/02-prepare-flow.png"><img src="docs/screenshots/android/02-prepare-flow.png" alt="Preparing a text summary" width="18%"></a>
-  <a href="docs/screenshots/android/03-run-progress.png"><img src="docs/screenshots/android/03-run-progress.png" alt="Local run in progress" width="18%"></a>
-  <a href="docs/screenshots/android/04-completed-report.png"><img src="docs/screenshots/android/04-completed-report.png" alt="Completed summary report" width="18%"></a>
-  <a href="docs/screenshots/android/05-model-preparation.png"><img src="docs/screenshots/android/05-model-preparation.png" alt="Downloaded model ready for a run" width="18%"></a>
+  <a href="docs/screenshots/android/01-flow-library.png"><img src="docs/screenshots/android/01-flow-library.png" alt="Choose a starter in the flow library" width="18%"></a>
+  <a href="docs/screenshots/android/05-model-preparation.png"><img src="docs/screenshots/android/05-model-preparation.png" alt="See the first model download and its required space" width="18%"></a>
+  <a href="docs/screenshots/android/02-prepare-flow.png"><img src="docs/screenshots/android/02-prepare-flow.png" alt="Review the passage to summarize" width="18%"></a>
+  <a href="docs/screenshots/android/03-run-progress.png"><img src="docs/screenshots/android/03-run-progress.png" alt="Follow the current step" width="18%"></a>
+  <a href="docs/screenshots/android/04-completed-report.png"><img src="docs/screenshots/android/04-completed-report.png" alt="Read the completed report" width="18%"></a>
 </p>
 
-These screenshots show a text-summary run in an earlier Android interface.
+These screens follow one workshop note through the 2.1 Android interface.
+Tap a picture to enlarge it. Choose **Measurements and text**
+before starting if you'd also like to inspect the saved prompt afterward.
 
-1. **Install the app.** On Android 13 or later, download `app-release.apk` from
-   an Android release, open it, and follow Android's prompts.
-   [Latest release](https://github.com/e2llm/trollm/releases/latest) · [Installation and verification](docs/INSTALL-ANDROID.md)
-2. **Choose or add a flow.** Start with **Summarize text** or **Check a total**
-   in the library. Both run locally after their models are downloaded. To add
-   a flow, save its `.tar` file on your phone, then tap **Manage flows → Import
-   flow file** and select it. [Download the Amazon v342 bundle (.tar)](https://raw.githubusercontent.com/e2llm/trollm/main/examples/run-342/amazon-cart-v342.tar)
-3. **Connect a browser if the flow uses E2LLM.** Open the flow's connection setup
-   in trollm and choose **Sign in with browser**. In the browser you want the flow
-   to use, install the E2LLM extension and connect it with the **same E2LLM account**.
-   That browser can be on another computer. [E2LLM browser extension setup](https://e2llm.com/start/)
-4. **Run it.** Enter the flow's input and download the required models shown on
-   its setup screen. Once they're ready, tap **Start run**, follow progress, and
-   read the report when the run finishes.
+1. **Open the flow library.** Install the signed APK on Android 13 or newer.
+   [Choose your APK](docs/INSTALL-ANDROID.md) · [Public releases](https://github.com/e2llm/trollm/releases)
+2. **Try a short passage.** Open **Summarize text**, paste a few sentences or
+   tap **Use editable example**. On 2.1, you can also select text in another
+   app, tap **Share**, choose trollm and review the draft before it runs.
+3. **Download the model once.** The starter shows the download size and how
+   much space to leave free. When the model is ready, tap **Start run**.
+   [Choose a smaller model](docs/SUPPORTED-MODELS.md)
+4. **Read the answer.** Check that it kept the details you care about, then
+   copy it or use **Share result** on a flow that offers it. **Run history**
+   lets you come back to the same result.
 
-For the Amazon example, use the connected browser's name or ID, keep only the
-intended Amazon tab open in that browser, and follow the example's input format.
-The flow updates the cart and stops before checkout. The recorded runs used an
-earlier APK and specific model files. [Amazon v342 instructions and run evidence](examples/run-342/README.md)
+Want a first run without a model download? Import **Inspect shared files**
+and share a photo or PDF to it. The phone checks the file and creates an
+inventory you can share as JSON. [Get the 2.1 example and try it](docs/ANDROID-FLOW-SHARING.md#try-sharing-a-file)
+
+### Try a browser flow
+
+**Browse and summarize** comes with the app. To try someone else's flow, save
+its bundle on your phone, then choose **Manage flows → Import flow file**.
+The Amazon example comes with its bundle and the logs from two phone runs.
+Its steps change a cart and stop before checkout. Read them before trying it
+on your account. [Get the flow bundle](examples/run-342/amazon-cart-v342.tar) · [Read the instructions and both runs](examples/run-342/README.md)
+
+For either browser flow, choose **Sign in with browser** in the flow's
+connection setup. Install the E2LLM extension in the browser you want to use
+and connect it to the **same account**. That browser can be on another
+computer. Back on the phone, enter its name or ID and the flow's inputs, then
+tap **Start run**. [Set up the browser extension](https://e2llm.com/start/)
 
 ## Run a flow on Linux (preview)
 
-![Preparing a browser flow in the desktop app with simulated models](docs/screenshots/linux-desktop-setup.png)
+![Previewing a browser flow in the Linux desktop app with simulated models](docs/screenshots/linux-desktop-setup.png)
 
-The Linux x86-64 preview runs flows with local CPU models. Start the container,
-open the app in your browser and choose a flow. You can return to its report
-from **History**. [Install and run the Linux preview](apps/desktop/README.md#install-and-start)
-
-You can also run the CPU desktop and flow reviewer together or separately in a
-Kubernetes or OKD project. [Install the optional Helm chart](deploy/helm/trollm/README.md)
+Use the desktop image on a Linux x86-64 machine to run the same flow with local
+CPU models. Start the container, open its local web address and create a
+desktop passphrase. The named data volume keeps your models, flows and run
+history between sessions. To deploy the desktop and viewer in a Kubernetes or
+OKD project, use the optional Helm chart.
+[Start the desktop app](apps/desktop/README.md#install-and-start) · [Deploy with Helm](deploy/helm/trollm/README.md)
 
 ## Inspect a flow on a desktop
 
-![The Check a total graph and its selected calculator task in the flow viewer](docs/screenshots/flow-review.png)
+![The Check a total graph and the calculator task selected in Flow Review](docs/screenshots/flow-review.png)
 
-Pull the public Linux/amd64 viewer image with Docker.
+Open a bundle in **Flow Review** to see what each step asks the model, which
+tools it can call and where its result goes. Pull and start the viewer on a
+Linux/amd64 Docker host with a free local port 8080.
 
 ```sh
 docker pull --platform linux/amd64 ghcr.io/e2llm/trollm-flow-review:latest
+docker run --rm --detach --name trollm-flow-review --platform linux/amd64 \
+  --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --memory 1g --cpus 2 --tmpfs /tmp --publish 127.0.0.1:8080:8080 \
+  ghcr.io/e2llm/trollm-flow-review:latest
 ```
 
-Start the container using the flags in the deployment guide.
-[Run the viewer with Docker](apps/flow-review/deploy/README.md#start-the-viewer-with-docker)
+Open `http://127.0.0.1:8080`. Choose **Open files / tar** for a downloaded
+bundle or **Open folder** for flow source. Run the bundle on the phone or
+in the desktop app when you're ready to try it.
+[Flow Review setup and controls](apps/flow-review/deploy/README.md#start-the-viewer-with-docker)
 
-Open `http://127.0.0.1:8080` on the host running the viewer. Choose **Open files /
-tar** to load the same flow bundle, or **Open folder** to load flow source.
-The viewer displays the flow's steps, prompts, and tool permissions. The Android
-app and Linux desktop preview execute flows and run local models.
+## Improve flows with run evidence
+
+If a summary drops the meeting time, look at what the model saw. Choose
+**Save extra run details → Measurements and text** before the run. Afterward
+you can read the prompt and reply or rerun that exact request on the phone.
+To test new wording, edit the flow’s prompt and use the same note again.
+For a tool-using flow on 2.1, **Save tool calls and results** also lets you
+try a revision on a workstation against the responses your tools already
+gave. Exact replay stops at an unfamiliar call. [Inspect a saved request](docs/INSTALL-ANDROID.md#try-a-saved-prompt-again) · [Replay recorded tools](docs/RECORDED-TOOL-REPLAY.md)
+
+Compare the answers against the same examples, then take your preferred version
+back to a phone to measure it there. If you use MLflow, Inspect AI or EvalHub,
+the optional integrations accept reviewed evidence and labeled examples.
+[Compare runs](integrations/evidence/README.md) · [Evaluate cases](integrations/evidence/evalhub/README.md) · [Prepare a dataset](integrations/training/README.md)
 
 ## Learn, author and contribute
 
-1. [Learn trollm](docs/LEARN-TROLLM.md) gives a complete product and system picture.
-2. [Anatomy of a flow](docs/ANATOMY-OF-A-FLOW.md) follows a smaller, tool-free source
-   example through its plan, registry, prompt and existing scripted test.
-3. [Authoring a flow](docs/FLOW-AUTHORING.md) starts from intent and task contracts,
-   then connects source construction, model evaluation and human review. Its wider
-   proposed authoring pack is identified separately from today's method.
+Start with the calculator to see how a model choice becomes an exact tool
+call. For a first edit, change one prompt in the summary starter and build a
+bundle you can import. The flow guides also cover adding tools and choosing
+what a later step should do with a saved result.
+[Learn trollm](docs/LEARN-TROLLM.md) · [Anatomy of a flow](docs/ANATOMY-OF-A-FLOW.md) · [Edit a starter prompt](docs/FLOW-AUTHORING.md#make-one-small-change-to-an-existing-starter)
 
-The [documentation tracks](docs/README.md) give ordered prerequisites, cumulative
-reading costs and stopping outcomes. Use the reference map there for specific
-runtime, Android, reliability or security work. Before contributing, read
-[AGENTS.md](AGENTS.md) and [Contributing](CONTRIBUTING.md) for the affected layer.
+<a id="current-evidence-and-limits"></a>
 
-## Current evidence and limits
+## What the example runs show
 
-The bundled examples show how the framework works. For a run you care about,
-review the answer against an independent expectation, inspect which steps and
-tools executed, and measure how the device handled the workload. The diagnostic
-tools report these separately. [Offline comparison](integrations/evidence/README.md) · [Example run archive](examples/run-342/README.md)
+The two Amazon logs show what happened on those phones, with those model files
+and that flow. Use them to inspect a decision or choose something to test on
+your own device. For release-specific device checks, open the notes attached
+to the APK you installed. [Read the two runs](examples/run-342/README.md) · [Release notes](https://github.com/e2llm/trollm/releases)
 
-For the checks performed on a particular Android build, see its release notes.
-[GitHub Releases](https://github.com/e2llm/trollm/releases)
+<a id="repository-and-contribution-boundaries"></a>
 
-## Repository and contribution boundaries
+## Build on trollm
 
-`crates/` contains the executor, model interface, MCP gateway and UniFFI bridge.
-`apps/android/` contains the app. `flows/` and `schemas/` contain current source
-references; scripted examples are development fixtures, and procurement is an
-incomplete design sketch. The separate [flow review companion](apps/flow-review/README.md)
-inspects packages and collects feedback; it does not execute flows.
+The Android app lives in `apps/android/`, the shared runtime in `crates/`, flow
+source in `flows/` and file formats in `schemas/`. Start with the bundled
+starters for runnable examples. The optional Moray connector can supply a flow
+to the same runtime. [Find a guide](docs/README.md) · [Moray connector](docs/MORAY-SOURCE-CONNECTOR.md)
 
-Trollm remains usable with direct authors and other producers. The optional
-[Moray source connector](docs/MORAY-SOURCE-CONNECTOR.md) does not make a Moray
-account or central controller a prerequisite for unrelated flows. Each native
-contract and its current acceptance scope still applies.
-
-For issues and pull requests, see [Contributing](CONTRIBUTING.md). See [Versioning](docs/VERSIONING.md),
-[Security](SECURITY.md) and [Third-party notices](THIRD_PARTY_NOTICES.md) for their
-respective release and reporting boundaries.
+For issues and code changes, follow the contribution guide. Security reports
+have a private channel. [Contributing](CONTRIBUTING.md) · [Working in this repository](AGENTS.md) · [Security](SECURITY.md) · [Versioning](docs/VERSIONING.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)

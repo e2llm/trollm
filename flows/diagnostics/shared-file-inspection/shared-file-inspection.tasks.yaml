@@ -1,0 +1,17 @@
+schemaVersion: ledger.task-registry.v1
+id: shared-file-inspection
+version: 1
+tasks:
+  inspect-shared-files:
+    execution: tool
+    tools: [local.inspect_attachments]
+    completion: tool-result
+    toolArguments:
+      local.inspect_attachments:
+        modelFields: []
+        fromInput: { reference: files }
+        fixed: { inputKey: files, exportOriginal: false }
+    outputContract:
+      requireArtifactComplete: [file-inventory]
+      outputs:
+        inventory: { fromArtifact: file-inventory, format: json, type: object }

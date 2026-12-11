@@ -15,6 +15,7 @@ data class AppNavigation(
     val connectionServer: String? = null,
     val connectionEndpoint: String? = null,
     val returnToFlow: Boolean = false,
+    val sharedDraft: String? = null,
 ) {
     fun connections(server: String? = null, endpoint: String? = null): AppNavigation =
         if (page == AppPage.FLOW) copy(
@@ -36,7 +37,7 @@ data class AppNavigation(
     fun started(id: String): AppNavigation {
         require(page == AppPage.FLOW && flow != null && runScreenKey != null)
         require(RunIdentity.valid(id))
-        return copy(runId = id)
+        return copy(runId = id, sharedDraft = null)
     }
 
     /** A genuine selection recorded after an older draft snapshot takes precedence. */
@@ -49,7 +50,7 @@ data class AppNavigation(
     /** Values supported by Android's saved-instance-state registry; no credentials. */
     fun savedValues(): List<Any?> = listOf(
         page.name, flow?.sha256, flow?.id, flow?.version?.toLong(), runId, runScreenKey,
-        sourceInstallation, sourceAssociation, connectionServer, connectionEndpoint, returnToFlow,
+        sourceInstallation, sourceAssociation, connectionServer, connectionEndpoint, returnToFlow, sharedDraft,
     )
 
     companion object {
@@ -66,7 +67,7 @@ data class AppNavigation(
         )
 
         fun restore(values: List<Any?>): AppNavigation = runCatching {
-            require(values.size == 11)
+            require(values.size in 11..12)
             val page = AppPage.valueOf(values[0] as String)
             val sha = values[1] as String?
             val flow = sha?.let {
@@ -83,7 +84,7 @@ data class AppNavigation(
             }
             require(!returning || page == AppPage.CONNECTIONS || page == AppPage.FROZEN_REPLAY)
             AppNavigation(page, flow, runId, key, values[6] as String?, values[7] as String?,
-                values[8] as String?, values[9] as String?, returning)
+                values[8] as String?, values[9] as String?, returning, values.getOrNull(11) as String?)
         }.getOrDefault(AppNavigation())
     }
 }

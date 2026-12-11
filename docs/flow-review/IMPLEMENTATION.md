@@ -1,111 +1,44 @@
-# Flow review implementation and checks
+# Flow Review implementation and checks
 
-The companion is implemented in [apps/flow-review](../../apps/flow-review/README.md).
-Read the [design](DESIGN.md) and [interface](INTERFACE.md) before changing its
-behavior. These documents cover the review application; they do not change
-trollm's execution-plan format or establish Android product readiness.
+Flow Review opens a flow package on a desktop so you can inspect its graph,
+prompts and tool permissions. Export your comments before closing or reloading
+the page. Load the original and revised packages in one session to compare them. [Open the viewer](../../apps/flow-review/README.md) · [Interface](INTERFACE.md)
 
 ## Implemented scope
 
-- An independent Rust inspection server and React/TypeScript browser application.
-  Android and the executor do not depend on this component. The server reuses
-  current plan, registry, bundle-integrity and setup validation.
-- Read-only mapped packages, uncompressed bundle uploads and source-file/folder
-  imports. Uploads use bounded request-private staging and are removed after
-  inspection. Unsafe paths, symlinks, special files and oversized inputs reject.
-- Authored business purpose and phases, checked against actual node references.
-  Unassigned nodes remain visible; descriptions cannot replace executable facts.
-- Graph and keyboard-accessible list navigation, node/task details, prompts,
-  bindings, tool grants, limits, completion, routing and recovery. Runtime
-  defaults and unresolved dynamic values are identified.
-- Comments anchored to source identities and revisions, downloadable Markdown
-  feedback, and before/after comparisons of executable fields and prompt text.
-- A Podman pod with a non-root distroless image, read-only package/root mounts,
-  transient storage, memory/CPU limits, readiness checks and graceful shutdown.
-- Authoring guidance and a checked business-description example in the
-  [Check a total starter](../../flows/starters/check-total/flow-review.json).
+- The Rust server uses the plan, registry, bundle-integrity and setup readers.
+  It accepts read-only mounted packages, uncompressed tar uploads and source
+  files with relative paths. The server removes transient uploads after
+  inspection. It rejects unsafe paths, special files and oversized imports.
+- Inspection validates the selected entry flow and referenced subflows. Other
+  supplied flows remain visible with warnings. Cycles and subflows reached
+  from multiple parents are rejected before recursive loading. One parent
+  can reference the same subflow more than once.
+- The graph and keyboard-accessible node list expose prompts, limits, task
+  arguments, tool grants, artifact views, result destinations and recovery.
+  The inspector distinguishes authored facts, runtime defaults and values
+  that will become known during a run. An `onItemOutcome` edge identifies a
+  declared child exit. [Flow reliability](../FLOW-RELIABILITY.md)
+- Authored business phases reference actual nodes. Unassigned nodes stay
+  visible. Comments keep their source revision, target and excerpt. Changes
+  to executable fields and prompt text appear in the comparison view.
+  [Check a total presentation](../../flows/starters/check-total/flow-review.json)
 
-Authoring stays with an external LLM. The viewer does not run flows, call models
-or tools, edit executable sources, or install packages on a phone. Proposed
-changes are comments for the authoring LLM to implement and validate.
+The viewer runs separately from Android and the executor. It displays a
+package without executing its tools or sending it to a model. Source files
+stay with the author. The browser keeps the review in page memory until you
+export it.
 
 ## Validation
 
-| Check | Scope |
+| Check | What it exercises |
 | --- | --- |
-| Rust unit/integration tests and Clippy | Canonical validation, invalid/incomplete inputs, bounded imports, safe paths, presentation references, health probes and shutdown. |
-| Browser type/lint/build and unit tests | Graph/inspector data, feedback anchors, comparisons, defaults and dependency notices. |
-| Chromium fixture workflows | Import, navigation, comment/export and revision comparison, including a 1,500-node inspection. |
-| Browser against the real HTTP server | Mounted Check a total inspection, phases/prompts/graph, downloaded feedback, changed-prompt comparison and starter tar import. |
-| Generated large source package | Inspection of a package exceeding 300 KB with 402 nodes. |
-| Actual rootful and rootless Podman smoke | Imports, assets, health, effective non-root UID, real read-only mounts, tmpfs, kernel resource limits, cleanup and graceful shutdown. |
-| Dependency, secret and runtime-image scans | Findings for the dependency set and image tested. |
+| Rust server tests | Invalid and incomplete inputs, bounded imports, safe paths, presentation references and a generated package with 402 nodes and over 300 KB of source. |
+| Browser logic and Chromium fixtures | Graph navigation and viewport behavior, prompts, comments with long excerpts, revision comparisons and a 1,500-node graph. |
+| Browser with the Rust HTTP server | Open a mounted starter or an uploaded tar, inspect phases and prompts, download feedback and compare an edited prompt. |
+| Podman smoke check on a Linux host | Probe an actual image for readiness, non-root execution, read-only mounts, temporary storage, resource limits, import cleanup and shutdown. |
 
-Run the Podman smoke on the target host to verify its actual mounts and limits.
-[Host requirements and smoke command](../../apps/flow-review/deploy/README.md#check-a-local-image)
-
-Package validation checks structure and hashes. Review model prose and business
-descriptions against the executable flow.
-
-## Continuing development
-
-Start from [AGENTS.md](../../AGENTS.md) and the component's
-[development commands](../../apps/flow-review/README.md#development-and-checks).
-Keep server, browser and deployment changes within this component where possible.
-Preserve the versioned inspection/presentation contracts and keep runtime
-semantics authoritative. Coordinate consequential design changes with the
-maintainer.
-
-Run checks for the changed layer. Viewer-only changes need no Android SDK,
-model weights or native inference build. Recheck real HTTP/browser integration
-when the inspection contract changes and actual Podman behavior when image,
-launcher or pod configuration changes.
-
-Reviews live in browser page state; export feedback before leaving or reloading.
-The service has no accounts, shared review database or multi-tenant boundary.
-Use a trusted host and external TLS/access control when exposing it over a
-network. Validation covers the selected entry flow and referenced subflows;
-unused supplied flows stay visible with warnings.
-
-## Source hardening follow-up, 2026-10-24
-
-Inspection now rejects cyclic/shared-descendant subflow imports before recursive
-core loading can duplicate large child plans. Repeated references within one
-parent remain supported. Feedback fences handle many short backtick runs without
-exceeding JavaScript argument limits. Unsaved feedback drafts retain their
-original revision, target and excerpt across reloads and navigation; discard is
-explicit. Focused regression checks cover these cases.
-
-The updated source passed the full host Rust workspace, bridge stub checks and
-strict Clippy, plus 20 frontend logic/component tests, type/lint/build and five
-Chromium fixture workflows. These source checks do not renew the earlier
-container-image acceptance or imply physical-device/real-model validation.
-
-## Desktop workspace revision
-
-The UI uses the full desktop window with phase/node navigation, a persistent
-graph canvas and an independently scrolling right inspector. Node, Package,
-Source, Feedback and Changes tabs retain the review workflow. The graph displays
-labeled arrows, recovery/return lanes and navigable outside-phase boundaries,
-with readable focus, a whole-graph fit control and minimap. Desktop windows of at
-least 1180 pixels are expected. Runtime and package contracts are unchanged.
-
-Validation includes type/lint/build, 29 frontend/component/layout/viewport tests,
-seven Chromium fixture checks and an integration against the real Rust HTTP API.
-Browser checks cover 1440x900 and 2560x1440, independent inspector scrolling,
-keyboard tabs, graph selection, boundary navigation, branches/loops and large
-graphs. Local pod checks used rebuilt browser assets with the unchanged backend;
-they do not identify a newly distributed image or establish model/device acceptance.
-
-## Current runtime contract support, 2026-11-08
-
-Inspection exposes model-owned argument fields, artifact views and task-specific
-result destinations. The graph also displays declared `foreach.onItemOutcome`
-exits. These are authored child-end transitions, not handlers for runtime failures
-or uncertain writes. See [Flow reliability](../FLOW-RELIABILITY.md) and the
-[interface](INTERFACE.md) for the runtime and inspection contracts.
-
-The latest source checks passed the host Rust workspace and 30 frontend tests,
-with type/lint checks. These checks cover the updated source; the earlier browser
-and Podman checks above retain their original scope. They do not certify a newly
-distributed container image or Android build.
+Run the component checks that cover the change. Use the release notes to
+identify which checks were run on a published image. Package validation
+establishes structural integrity. Review whether the executable steps and
+model instructions support the author's description. [Development commands](../../apps/flow-review/README.md#development-and-checks) · [Check a local image](../../apps/flow-review/deploy/README.md#check-a-local-image) · [Published releases](https://github.com/e2llm/trollm/releases)

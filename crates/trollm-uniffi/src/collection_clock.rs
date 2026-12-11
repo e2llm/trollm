@@ -581,6 +581,9 @@ pub(crate) mod controls {
         PathBuf,
     ) {
         use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+        // Give a contended test runner time to finish TLS and deliver the
+        // request. The fixture holds the response past this same deadline.
+        const LATE_ACQUISITION_MS: u64 = 2_000;
         let boot = BootSample::read().unwrap();
         let expiry = "2099-01-01T00:00:00.000Z";
         let assurance = if mode == "binding" {
@@ -652,7 +655,7 @@ pub(crate) mod controls {
             ) {
                 30000
             } else if mode == "late" {
-                100
+                LATE_ACQUISITION_MS
             } else if mode == "late-refresh" {
                 4000
             } else if matches!(mode, "refresh" | "stop-held") {
@@ -789,7 +792,7 @@ pub(crate) mod controls {
                         value["sample"]["association"]["selectionRef"]["sha256"] =
                             serde_json::json!("0".repeat(64))
                     }
-                    "late" => std::thread::sleep(Duration::from_millis(200)),
+                    "late" => std::thread::sleep(Duration::from_millis(LATE_ACQUISITION_MS + 200)),
                     "refresh" | "refresh-positive" if response_index > 0 => {
                         std::thread::sleep(Duration::from_millis(150))
                     }

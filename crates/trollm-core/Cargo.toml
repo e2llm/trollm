@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+llama = ["trollm-models/llama"]
+
 [dependencies]
 anyhow = "1"
 thiserror = "2"
@@ -15,6 +18,13 @@ sha2 = "0.10"
 trollm-models = { path = "../trollm-models" }
 trollm-mcp = { path = "../trollm-mcp" }
 
+[target.'cfg(any(target_os = "android", target_os = "linux"))'.dependencies]
+libc = "=0.2.190"
+
 [[example]]
 name = "coder_replay_reply"
 test = true
+
+[[bin]]
+name = "trollm-recorded-flow"
+path = "src/bin/recorded_flow.rs"

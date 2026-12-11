@@ -27,6 +27,7 @@ DIAGNOSTIC_APPLICATION_LABEL = 'trollm Diagnostics RC'
 ORDINARY_APPLICATION_ID = 'com.trollm.app'
 # Public production certificate, independently pinned in the ordinary CI lane.
 ORDINARY_CERTIFICATE_SHA256 = 'e34115258267beec63ff83eaf2b8cb51767a3f3b71f42cfcd3570c99ce2dc7a8'
+HANDSET_PREVIEW_CERTIFICATE_SHA256 = '9876bcaaee2ed2cf792f15f2b7f98dd45277fbddd9e1bc07eea9b5a32669e233'
 DIAGNOSTIC_ABI = 'arm64-v8a'
 DIAGNOSTIC_LIBRARY = f'lib/{DIAGNOSTIC_ABI}/libtrollm_uniffi.so'
 ANDROID_TRACE_IMPORTS = {'ATrace_isEnabled', 'ATrace_beginSection', 'ATrace_endSection'}
@@ -90,6 +91,8 @@ def validate_release_profileability(xmltree, diagnostic):
         raise ValueError('Release manifest has invalid application or profileable elements')
     if flag(applications[0], '0x0101000f', False):  # android:debuggable
         raise ValueError('Release APK must not be debuggable')
+    if flag(applications[0], '0x01010272', False):  # android:testOnly
+        raise ValueError('Handset-installable APK must not require a test-only install')
     profile = profiles[0] if profiles else {}
     shell = flag(profile, '0x01010594', False)  # android:shell
     enabled = flag(profile, '0x0101000e', True)  # android:enabled
@@ -100,10 +103,15 @@ def validate_release_profileability(xmltree, diagnostic):
     return shell
 
 
-def validate_release_manifest(apk, aapt, identity, diagnostic, *, tool_env=None, ordinary_product=False):
+def validate_release_manifest(apk, aapt, identity, diagnostic, *, tool_env=None, ordinary_product=False,
+                              expected_target_sdk=None, handset_preview=False):
     if not aapt:
         raise ValueError('Release requires aapt')
     application_id = DIAGNOSTIC_APPLICATION_ID if diagnostic else ORDINARY_APPLICATION_ID
+    if handset_preview:
+        if diagnostic or ordinary_product:
+            raise ValueError('The handset preview has a separate package identity')
+        application_id = 'com.trollm.app.preview'
     badging = run_tool([aapt, 'dump', 'badging', apk], 'Release manifest badging validation', base_env=tool_env)
     package = next((line for line in badging.splitlines() if line.startswith('package: ')), '')
     attributes = dict(re.findall(r"([A-Za-z]+)='([^']*)'", package))
@@ -117,6 +125,12 @@ def validate_release_manifest(apk, aapt, identity, diagnostic, *, tool_env=None,
         raise ValueError(f'Diagnostic APK requires launcher label {DIAGNOSTIC_APPLICATION_LABEL}')
     if ordinary_product and not {"sdkVersion:'33'", "application-label:'trollm'"} <= set(badging.splitlines()):
         raise ValueError('Ordinary product APK requires Android API 33 minimum and launcher label trollm')
+    if handset_preview and "application-label:'trollm Preview'" not in badging.splitlines():
+        raise ValueError('Handset preview requires launcher label trollm Preview')
+    if expected_target_sdk is not None and not {
+        "sdkVersion:'33'", f"targetSdkVersion:'{expected_target_sdk}'",
+    } <= set(badging.splitlines()):
+        raise ValueError(f'Release APK must have minimum API 33 and target API {expected_target_sdk}')
     if any(line.strip() == 'application-debuggable' for line in badging.splitlines()):
         raise ValueError('Release APK must not be debuggable')
     xmltree = run_tool([aapt, 'dump', 'xmltree', apk, 'AndroidManifest.xml'],
@@ -147,22 +161,40 @@ def validate_release_signature(apk, apksigner, expected_signer, *, require_v2_v3
     return signers[0].lower()
 
 
+def validate_handset_preview(apk, aapt, apksigner, signer, iteration, target_sdk):
+    if not 1 <= iteration <= 99 or signer != HANDSET_PREVIEW_CERTIFICATE_SHA256:
+        raise ValueError('Expected a private preview iteration and the pinned handset signing certificate')
+    product = read_version()
+    identity = {'versionCode': product['versionCode'] * 100 + iteration,
+                'versionName': f"{product['versionName']}-preview.{iteration}"}
+    info = validate_release_manifest(apk, aapt, identity, False, handset_preview=True,
+                                     expected_target_sdk=target_sdk)
+    info['targetSdk'] = target_sdk
+    info['certificateSha256'] = validate_release_signature(apk, apksigner, signer, require_v2_v3=True)
+    info['signingIdentity'] = 'private-handset-preview'
+    return info
+
+
 def validate_unsigned_apk(apk):
     with ZipFile(apk) as archive, apk.open('rb') as raw:
         if archive.start_dir >= 16:
             raw.seek(archive.start_dir - 16)
             if raw.read(16) == b'APK Sig Block 42':
-                raise ValueError('Unsigned diagnostic APK contains an APK Signing Block')
+                raise ValueError('Unsigned Android archive contains an APK Signing Block')
         for name in archive.namelist():
             if re.fullmatch(r'META-INF/(?:[^/]+\.(?:RSA|DSA|EC|SF)|SIG-[^/]+)', name, re.I):
-                raise ValueError('Unsigned diagnostic APK contains a JAR signature entry')
+                raise ValueError('Unsigned Android archive contains a JAR signature entry')
 
 
-def validate_release(apk, aapt, apksigner, expected_signer, diagnostic_signing=None, *, ordinary_unsigned=False):
+def validate_release(apk, aapt, apksigner, expected_signer, diagnostic_signing=None, *,
+                     ordinary_unsigned=False, expected_target_sdk=None):
     if diagnostic_signing and expected_signer == ORDINARY_CERTIFICATE_SHA256:
         raise ValueError('Diagnostic APK requires an independent signing identity')
     result = validate_release_manifest(apk, aapt, read_version(), bool(diagnostic_signing),
-                                       ordinary_product=ordinary_unsigned)
+                                       ordinary_product=ordinary_unsigned,
+                                       expected_target_sdk=expected_target_sdk)
+    if expected_target_sdk is not None:
+        result['targetSdk'] = expected_target_sdk
     if ordinary_unsigned:
         if expected_signer or diagnostic_signing:
             raise ValueError('Unsigned ordinary release must not specify signing inputs')
@@ -238,6 +270,21 @@ def validate_notices(apk, notices):
         if manifest.get('noticesSha256') != digest or not manifest.get('files'):
             raise ValueError('Packaged notice manifest does not match')
     return digest
+
+
+def verify_source_revision(archive, revision, *, dex_prefix=''):
+    if not re.fullmatch(r'[0-9a-f]{40}', revision):
+        raise ValueError('Expected one exact embedded source revision')
+    with ZipFile(archive) as file:
+        for info in file.infolist():
+            if not re.fullmatch(re.escape(dex_prefix) + r'classes[0-9]*\.dex', info.filename):
+                continue
+            if info.file_size > 32 * 1024 * 1024:
+                raise ValueError('APK DEX source identity entry exceeds the verification bound')
+            with file.open(info) as dex:
+                if contains_native_marker(dex, revision.encode('ascii') + b'\0'):
+                    return revision
+    raise ValueError('Expected source revision missing from APK DEX strings')
 
 
 def sha256_file(path):
@@ -400,10 +447,14 @@ if __name__ == '__main__':
     parser.add_argument('--backend', choices=('stub', 'llama', 'bitnet'), default='stub')
     parser.add_argument('--build-type', choices=('debug', 'release'), default='debug')
     parser.add_argument('--aapt', type=Path)
+    parser.add_argument('--expected-target-sdk', type=int)
+    parser.add_argument('--expected-source-revision')
     parser.add_argument('--apksigner', type=Path)
     parser.add_argument('--expected-signer-sha256')
     parser.add_argument('--diagnostic-signing', choices=('test', 'dedicated', 'unsigned'))
     parser.add_argument('--ordinary-unsigned', action='store_true')
+    parser.add_argument('--handset-preview-iteration', type=int,
+                        help='Verify a signed, non-debuggable native design preview for direct installation')
     parser.add_argument('--native-symbols-from', type=Path, help='Unstripped diagnostic JNI library')
     parser.add_argument('--native-symbols-output', type=Path, help='Private diagnostic symbol ZIP')
     parser.add_argument('--ndk-bin', type=Path, help='NDK LLVM tools for diagnostic symbol packaging')
@@ -429,11 +480,22 @@ if __name__ == '__main__':
         raise ValueError('Unsigned ordinary release requires the full ordinary llama ABI set')
     if args.build_type == 'release' and not args.notices:
         raise ValueError('Release APK requires packaged third-party notices')
+    if args.handset_preview_iteration is not None and (
+            args.build_type != 'debug' or args.backend != 'llama' or args.abi or args.diagnostic_signing
+            or args.ordinary_unsigned or not args.notices or not args.expected_target_sdk
+            or not args.expected_source_revision):
+        raise ValueError('Handset preview requires the ordinary native ABI set, source pin, target SDK and notices')
     validated_abis = validate(args.apk, args.backend, args.abi)
     notices_sha256 = validate_notices(args.apk, args.notices) if args.notices else None
     release = (validate_release(args.apk, args.aapt, args.apksigner, args.expected_signer_sha256,
-                                args.diagnostic_signing, ordinary_unsigned=args.ordinary_unsigned)
+                                args.diagnostic_signing, ordinary_unsigned=args.ordinary_unsigned,
+                                expected_target_sdk=args.expected_target_sdk)
                if args.build_type == 'release' else {})
+    if args.handset_preview_iteration is not None:
+        release = validate_handset_preview(args.apk, args.aapt, args.apksigner, args.expected_signer_sha256,
+                                          args.handset_preview_iteration, args.expected_target_sdk)
+    if args.expected_source_revision is not None:
+        release['embeddedSourceRevision'] = verify_source_revision(args.apk, args.expected_source_revision)
     if args.build_info:
         commit = os.environ['CI_COMMIT_SHA']
         if (args.diagnostic_signing or args.ordinary_unsigned) and not re.fullmatch('[0-9a-f]{40}', commit):

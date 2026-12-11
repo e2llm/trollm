@@ -1,6 +1,7 @@
 package com.trollm.app
 
 import java.io.InputStream
+import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import org.json.JSONObject
@@ -169,12 +170,23 @@ internal fun <T : Any> deliverFrozenReplayStart(
 internal class FrozenReplayExport private constructor(
     val runId: String,
     val includeContent: Boolean,
-    val bytes: ByteArray,
-    val preview: String,
-    val previewClipped: Boolean,
+    private val bytes: ByteArray,
+    private val json: String,
+    private val pageEnds: List<Int>,
     val hardwareSampleCount: Int,
     val capturedSource: Boolean,
+    val includesFirmwareBuild: Boolean,
 ) {
+    val byteCount: Int get() = bytes.size
+    val pageCount: Int get() = pageEnds.size
+
+    fun page(index: Int): String = json.substring(
+        if (index == 0) 0 else pageEnds[index - 1],
+        pageEnds[index],
+    )
+
+    fun writeTo(output: OutputStream) = output.write(bytes)
+
     companion object {
         fun parse(runId: String, includeContent: Boolean, json: String): FrozenReplayExport {
             val bytes = json.toByteArray(Charsets.UTF_8)
@@ -186,12 +198,20 @@ internal class FrozenReplayExport private constructor(
             if (!includeContent) {
                 check((0 until cases.length()).none { cases.getJSONObject(it).has("responseText") })
             }
-            val pretty = doc.toString(2)
-            val preview = pretty.take(12 * 1024)
+            val pageEnds = buildList {
+                var start = 0
+                while (start < json.length) {
+                    var end = (start + 12 * 1024).coerceAtMost(json.length)
+                    if (end < json.length && json[end - 1].isHighSurrogate() && json[end].isLowSurrogate()) end--
+                    add(end)
+                    start = end
+                }
+            }
             return FrozenReplayExport(
-                runId, includeContent, bytes, preview, preview.length < pretty.length,
+                runId, includeContent, bytes, json, pageEnds,
                 doc.getJSONArray("deviceSamples").length(),
                 doc.optJSONObject("capturedSource") != null,
+                doc.optJSONObject("device")?.opt("firmwareBuild").let { it is String && it.isNotBlank() },
             )
         }
     }
@@ -199,6 +219,7 @@ internal class FrozenReplayExport private constructor(
 
 internal enum class FrozenReplayStartRejection(val nextStep: String) {
     SERVICE_DELIVERY("Keep the app open and try again."),
+    START_NOT_RETAINED("No saved rerun was found for this start. Check the verified model and try again."),
     PREPARATION("Reopen the app and try again."),
     ACTIVE_WORKER("Finish or cancel the current run first."),
     SAVED_SESSIONS_FULL("Delete a rerun before starting another."),
@@ -211,6 +232,7 @@ internal fun frozenReplayNativeRejection(error: Throwable): FrozenReplayLaunchSt
     // These exact native admission messages are closed choices. Never display the error text.
     val reason = when (error) {
         is TrollmException.Run -> when (error.v1) {
+            "frozen replay start ID already exists" -> return FrozenReplayLaunchState.Unconfirmed
             "finish the active worker before starting frozen replay" -> FrozenReplayStartRejection.ACTIVE_WORKER
             "delete a saved frozen replay before starting another" -> FrozenReplayStartRejection.SAVED_SESSIONS_FULL
             else -> FrozenReplayStartRejection.REPLAY_PREFLIGHT

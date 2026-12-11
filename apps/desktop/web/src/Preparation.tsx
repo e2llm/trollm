@@ -275,13 +275,14 @@ export function Prepare({
   updateDraft: (draft: Draft) => void;
   pending: boolean;
   starting: boolean;
-  start: (input: string) => Promise<string>;
+  start: (input: string, recordToolCalls: boolean) => Promise<string>;
 }) {
   const load = useCallback((signal: AbortSignal) => api<Preparation>(flowPath(sha), { signal }), [api, sha]);
   const resource = useResource(load, pollPreparation);
   const [changing, setChanging] = useState(0);
   const [error, setError] = useState("");
   const [validation, setValidation] = useState(false);
+  const [recordToolCalls, setRecordToolCalls] = useState(false);
   const markChanging = (change: boolean) => setChanging((count) => count + (change ? 1 : -1));
 
   useEffect(() => {
@@ -316,7 +317,7 @@ export function Prepare({
       setError("Shorten the input to at most 64 KiB.");
       return;
     }
-    setError(await start(raw));
+    setError(await start(raw, recordToolCalls));
   }
 
   return <>
@@ -364,6 +365,15 @@ export function Prepare({
               <p>Before starting</p>
               <ul className="blockers">{preparation.blockers.map((blocker, index) => <li key={index}>{blocker}</li>)}</ul>
             </div>}
+            <label className="recording-choice">
+              <input type="checkbox" checked={recordToolCalls} disabled={starting || pending}
+                aria-describedby="recording-storage" onChange={(event) => setRecordToolCalls(event.target.checked)}
+              />
+              <span>Save tool calls for replay</span>
+            </label>
+            <p className="muted" id="recording-storage">
+              Keeps tool arguments, results and artifacts in this run’s local files. They can contain private data.
+            </p>
             <div className="actions">
               <button disabled={!ready || pending || starting}>{starting ? "Starting…" : "Start run"}</button>
               {ready && !starting && !pending && <span className="muted">Ready to run</span>}

@@ -1,10 +1,11 @@
 """Read-only exact-response check for an explicitly selected observation run.
 
-The operator must identify the cache generation belonging to the selected run.
-Raw evidence stays in memory; reports contain only status and the checked count.
+Current probe bundles retain their original response in the run itself.
+Raw evidence stays in memory. Reports contain only status and the checked count.
 """
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -38,8 +39,8 @@ def valid_run_id(run_id):
         return False
 
 
-def verify_probe(run_id, snapshot, events, cache_jsonl):
-    """Verify decoded run evidence and one raw whole-payload cache JSONL value."""
+def verify_probe(run_id, snapshot, events, response, *, legacy_cache=False):
+    """Bind the response to this completed probe before checking the model's answer."""
     require(valid_run_id(run_id), "invalid run identity")
     require(isinstance(snapshot, dict) and snapshot.get("runId") == run_id,
             "snapshot run identity mismatch")
@@ -76,14 +77,28 @@ def verify_probe(run_id, snapshot, events, cache_jsonl):
             and calls[0].get("provenance") == "Live",
             "missing expected live tool call")
     require(models[0]["seq"] < calls[0]["seq"] < models[1]["seq"], "unexpected call ordering")
+    if not legacy_cache:
+        suffix = f"trollm/runs/{run_id}/artifacts/probe-tabs.json"
+        paths = calls[0].get("artifacts")
+        require(calls[0].get("argsHash") == EMPTY_ARGS_HASH and isinstance(paths, list)
+                and len(paths) == 1 and isinstance(paths[0], str)
+                and (paths[0] == suffix or paths[0].endswith("/" + suffix)),
+                "run result does not identify the expected artifact")
+        writes = [event for event in events if event.get("type") == "artifact_written"
+                  and event.get("path") == paths[0]]
+        data = response.encode("utf-8")
+        require(len(writes) == 1 and calls[0]["seq"] < writes[0]["seq"] < models[1]["seq"]
+                and writes[0].get("bytes") == len(data)
+                and writes[0].get("sha256") == hashlib.sha256(data).hexdigest(),
+                "run artifact does not match its journal")
     try:
-        lines = cache_jsonl.splitlines()
-        require(len(lines) == 1, "invalid cached payload")
-        payload = json.loads(lines[0])
+        if legacy_cache:
+            require(len(response.splitlines()) == 1, "invalid cached payload")
+        payload = json.loads(response)
     except (ValueError, TypeError, AttributeError):
-        raise ProbeCheckError("invalid cached payload") from None
+        raise ProbeCheckError("invalid tool payload") from None
     require(isinstance(payload, dict) and isinstance(payload.get("tabs"), list),
-            "invalid cached tabs array")
+            "invalid returned tabs array")
     outputs = frame.get("nodeOutputs")
     require(isinstance(outputs, dict) and isinstance(outputs.get("probe"), dict),
             "missing probe output")
@@ -104,8 +119,8 @@ def main(argv=None):
     parser.add_argument("--serial", required=True)
     parser.add_argument("--socket", required=True)
     parser.add_argument("--run-id", required=True)
-    parser.add_argument("--cache-entry", required=True,
-                        help="Explicit app-private gateway JSONL path observed for this run")
+    parser.add_argument("--cache-entry",
+                        help="Older probe bundles only: explicit app-private cache path from this run")
     parser.add_argument("--adb", default="adb")
     parser.add_argument("--report", type=Path)
     args = parser.parse_args(argv)
@@ -114,14 +129,17 @@ def main(argv=None):
         require(args.socket.startswith(("tcp:", "localfilesystem:", "localabstract:"))
                 and not any(char.isspace() for char in args.socket), "invalid ADB socket")
         require(valid_run_id(args.run_id), "invalid run identity")
-        require(bool(CACHE_PATTERN.fullmatch(args.cache_entry)), "invalid cache selection")
+        if args.cache_entry is not None:
+            require(bool(CACHE_PATTERN.fullmatch(args.cache_entry)), "invalid cache selection")
         prefix = f"trollm/runs/{args.run_id}"
         snapshot_text = read_private(args.adb, args.serial, args.socket, prefix + "/state.snapshot.json")
         events_text = read_private(args.adb, args.serial, args.socket, prefix + "/events.jsonl")
-        cache_text = read_private(args.adb, args.serial, args.socket, args.cache_entry)
+        path = args.cache_entry or prefix + "/artifacts/probe-tabs.json"
+        response = read_private(args.adb, args.serial, args.socket, path)
         snapshot = json.loads(snapshot_text)
         events = [json.loads(line) for line in events_text.splitlines()]
-        result = verify_probe(args.run_id, snapshot, events, cache_text)
+        result = verify_probe(args.run_id, snapshot, events, response,
+                              legacy_cache=args.cache_entry is not None)
     except ProbeCheckError as error:
         result = {"status": "failed", "error": str(error)}
     except (SmokeError, ValueError, TypeError, KeyError, OSError, UnicodeError):

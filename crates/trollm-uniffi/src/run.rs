@@ -355,6 +355,10 @@ pub struct ControlledModel {
 }
 
 impl ModelSlot for ControlledModel {
+    fn verified_weight_sha256(&self) -> Option<&str> {
+        self.inner.verified_weight_sha256()
+    }
+
     fn limit_output_to_remaining_tokens(&self) -> bool {
         self.inner.limit_output_to_remaining_tokens()
     }
@@ -587,6 +591,7 @@ impl RunHandle {
 
 /// Everything needed to (re)build an executor for a run.
 struct RunPlan {
+    record_tool_calls: bool,
     installation_sha256: String,
     plan: ExecutionPlan,
     registry: TaskRegistry,
@@ -703,6 +708,7 @@ fn load_run_plan(
         .collect();
     Ok((
         RunPlan {
+            record_tool_calls: false,
             installation_sha256,
             plan,
             registry,
@@ -713,6 +719,86 @@ fn load_run_plan(
         },
         setup,
     ))
+}
+
+pub(crate) fn verified_installation(
+    base: &Path,
+    flow: &str,
+) -> Result<(String, Option<crate::setup::FlowSetup>)> {
+    anyhow::ensure!(
+        trollm_mcp::local::shared_files::valid_digest(flow),
+        "invalid flow identity"
+    );
+    let (plan, setup) = load_run_plan(base, flow, None)?;
+    Ok((plan.installation_sha256, setup))
+}
+
+pub(crate) fn verified_flow_uses_remote_tools(base: &Path, flow: &str) -> Result<bool> {
+    fn declared_remote(plan: &ExecutionPlan) -> bool {
+        !plan.mcp.servers.is_empty() || plan.subflows.values().any(declared_remote)
+    }
+    anyhow::ensure!(
+        trollm_mcp::local::shared_files::valid_digest(flow),
+        "invalid flow identity"
+    );
+    let (run, _) = load_run_plan(base, flow, None)?;
+    Ok(declared_remote(&run.plan))
+}
+
+fn has_recordable_tools(plan: &ExecutionPlan, registry: &TaskRegistry) -> bool {
+    plan.nodes.values().any(|node| {
+        node.task_ref
+            .as_ref()
+            .and_then(|task| registry.tasks.get(task))
+            .is_some_and(|task| task.tools.iter().any(|tool| !tool.starts_with("flow.")))
+    }) || plan
+        .subflows
+        .values()
+        .any(|child| has_recordable_tools(child, registry))
+}
+
+pub(crate) fn verified_flow_has_recordable_tools(base: &Path, flow: &str) -> Result<bool> {
+    anyhow::ensure!(
+        trollm_mcp::local::shared_files::valid_digest(flow),
+        "invalid flow identity"
+    );
+    let (run, _) = load_run_plan(base, flow, None)?;
+    Ok(has_recordable_tools(&run.plan, &run.registry))
+}
+
+pub(crate) fn read_verified_share_artifact(
+    base: &Path,
+    run_id: &str,
+    flow: &str,
+    installation: &str,
+    declaration: &crate::sharing::Send,
+) -> Result<Vec<u8>> {
+    use crate::sharing::{read_artifact, Send};
+    anyhow::ensure!(
+        trollm_mcp::local::shared_files::valid_digest(flow),
+        "invalid flow identity"
+    );
+    let (run, setup) = load_run_plan(base, flow, None)?;
+    anyhow::ensure!(
+        run.installation_sha256 == installation,
+        "the saved run has no current Android flow identity"
+    );
+    let sharing = setup
+        .and_then(|setup| setup.sharing)
+        .filter(|sharing| sharing.send.contains(declaration))
+        .context("the installed flow does not declare this share result")?;
+    let Send::Artifact { artifact, .. } = declaration else {
+        bail!("invalid artifact share");
+    };
+    let producers = sharing.artifact_producers(&run.plan, &run.registry, artifact);
+    read_artifact(
+        &base.join("runs").join(run_id),
+        declaration,
+        flow,
+        installation,
+        &run.plan.id,
+        &producers,
+    )
 }
 
 /// Verify the installed registry and the task selected by the source event.
@@ -1036,6 +1122,7 @@ impl WeightFingerprint {
 pub(crate) struct VerifiedWeights {
     path: PathBuf,
     fingerprint: WeightFingerprint,
+    sha256: String,
 }
 
 #[cfg(any(feature = "llama", test))]
@@ -1130,6 +1217,7 @@ pub(crate) fn verify_weights_with_checkpoint(
     Ok(VerifiedWeights {
         path: path.to_owned(),
         fingerprint,
+        sha256: actual,
     })
 }
 
@@ -1147,10 +1235,57 @@ struct LazyModel {
     loaded: Option<Box<dyn ModelSlot>>,
     ctl: Arc<RunControl>,
     trace_consent: bool,
+    timeline: Option<trollm_core::hardware_timeline::Sink>,
+    verified_weight_sha256: Option<String>,
+}
+
+#[cfg(any(feature = "llama", test))]
+impl LazyModel {
+    fn preparation_span(
+        &self,
+        kind: trollm_core::hardware_timeline::Kind,
+    ) -> Option<trollm_core::hardware_timeline::Span> {
+        use trollm_core::hardware_timeline::{authored_id, Details, Identity, Span};
+        Span::begin(
+            self.timeline.clone()?,
+            kind,
+            Identity {
+                slot: Some(authored_id(&self.slot)),
+                ..Identity::default()
+            },
+            Details::default(),
+        )
+    }
+}
+
+#[cfg(any(feature = "llama", test))]
+fn finish_preparation_span(
+    span: Option<trollm_core::hardware_timeline::Span>,
+    trace: &trollm_models::android_trace::Operation,
+    digest: Option<&str>,
+    returned: bool,
+) {
+    use trollm_core::hardware_timeline::{self, Details};
+    if let Some(span) = span {
+        let end = hardware_timeline::boottime_ns();
+        span.finish(
+            end,
+            Details {
+                trace_preparation_id: hardware_timeline::hex_identity(trace.id(), 32),
+                verified_weight_sha256: hardware_timeline::hex_identity(digest, 64),
+                returned: Some(returned),
+                ..Details::default()
+            },
+        );
+    }
 }
 
 #[cfg(any(feature = "llama", test))]
 impl ModelSlot for LazyModel {
+    fn verified_weight_sha256(&self) -> Option<&str> {
+        self.verified_weight_sha256.as_deref()
+    }
+
     fn generate(&mut self, req: GenerateRequest) -> Result<GenerateResponse> {
         self.generate_with_timing(req, None)
     }
@@ -1175,6 +1310,8 @@ impl ModelSlot for LazyModel {
                     slot: self.slot.clone(),
                 }));
                 let verify_started = Instant::now();
+                let verify_span =
+                    self.preparation_span(trollm_core::hardware_timeline::Kind::Verify);
                 trace.begin(Phase::Verify);
                 let verification = match &self.weights {
                     Some((path, expected)) => {
@@ -1183,6 +1320,12 @@ impl ModelSlot for LazyModel {
                     None => verify_model_weights(&self.base, &self.slot, &self.ctl, &budget),
                 };
                 trace.end();
+                finish_preparation_span(
+                    verify_span,
+                    &trace,
+                    verification.as_ref().ok().map(|weights| &*weights.sha256),
+                    verification.is_ok(),
+                );
                 loading_diagnostics.trace_preparation_id = trace.id().map(str::to_owned);
                 loading_diagnostics.weight_verify_ms =
                     Some(verify_started.elapsed().as_millis() as u64);
@@ -1204,12 +1347,15 @@ impl ModelSlot for LazyModel {
                     Err(error) => return Err(error),
                 };
                 let load_started = Instant::now();
+                let load_span = self.preparation_span(trollm_core::hardware_timeline::Kind::Load);
                 trace.begin(Phase::Load);
                 let loaded = (self.loader)(&weights.path);
                 trace.end();
+                finish_preparation_span(load_span, &trace, Some(&weights.sha256), loaded.is_ok());
                 loading_diagnostics.trace_preparation_id = trace.id().map(str::to_owned);
                 loading_diagnostics.load_ms = Some(load_started.elapsed().as_millis() as u64);
                 self.loaded = Some(loaded?);
+                self.verified_weight_sha256 = Some(weights.sha256);
             }
             self.ctl.before_boundary()?;
             if budget.expired() {
@@ -1336,6 +1482,7 @@ fn build_slots(
     configuration: Option<&RunConfiguration>,
     ctl: Arc<RunControl>,
     trace_consent: bool,
+    timeline: Option<trollm_core::hardware_timeline::Sink>,
 ) -> Result<(SlotMap<ControlledModel>, Preparations)> {
     let mut decls = Vec::new();
     slot_decls(plan, &mut decls);
@@ -1382,6 +1529,8 @@ fn build_slots(
             loaded: None,
             ctl: ctl.clone(),
             trace_consent,
+            timeline: timeline.clone(),
+            verified_weight_sha256: None,
         };
         let inner: Box<dyn ModelSlot> = if selected.contains(&name) {
             preparations.add(lazy)
@@ -1408,6 +1557,7 @@ fn build_slots(
     configuration: Option<&RunConfiguration>,
     ctl: Arc<RunControl>,
     _trace_consent: bool,
+    _timeline: Option<trollm_core::hardware_timeline::Sink>,
 ) -> Result<(SlotMap<ControlledModel>, Preparations)> {
     let mut decls = Vec::new();
     slot_decls(plan, &mut decls);
@@ -1442,6 +1592,7 @@ fn build_slots(
     configuration: Option<&RunConfiguration>,
     ctl: Arc<RunControl>,
     _trace_consent: bool,
+    _timeline: Option<trollm_core::hardware_timeline::Sink>,
 ) -> Result<(SlotMap<ControlledModel>, Preparations)> {
     #[cfg(feature = "hosted")]
     let map = build_hosted_slots(plan, configuration, &ctl)?;
@@ -1489,6 +1640,16 @@ pub struct SpawnedRun {
     pub run_id: String,
 }
 
+pub(super) fn collect_disposable_cache(base: &Path) {
+    let report = trollm_mcp::cache_housekeeping::before_run(&base.join("cache").join("mcp"));
+    if report != Default::default() {
+        use std::io::Write;
+        if let Ok(counts) = serde_json::to_string(&report) {
+            let _ = writeln!(std::io::stderr().lock(), "trollm MCP housekeeping {counts}");
+        }
+    }
+}
+
 /// Spawn a worker thread for a new run (fresh RunDir) or, when
 /// `resume_run_id` is set, over the existing run dir (core's resume/crash
 /// path: `Executor::new` restores from `state.snapshot.json`).
@@ -1507,6 +1668,28 @@ pub fn spawn_run(
         token_provider,
         resume_run_id,
         configuration,
+        None,
+    )
+}
+
+pub(crate) fn spawn_tool_recording_run(
+    base: PathBuf,
+    flow_sha: String,
+    user_input: String,
+    token_provider: Option<SharedTokenProvider>,
+    configuration: Option<RunConfiguration>,
+) -> Result<SpawnedRun> {
+    spawn_with_diagnostic(
+        base,
+        flow_sha,
+        user_input,
+        token_provider,
+        None,
+        configuration,
+        None,
+        None,
+        None,
+        StartMode::RecordToolCalls,
         None,
     )
 }
@@ -1555,7 +1738,8 @@ pub fn spawn_installed_source_run(
         source,
         selected_installation,
         None,
-        false,
+        StartMode::Normal,
+        None,
     )
 }
 
@@ -1580,7 +1764,8 @@ pub(crate) fn spawn_diagnostic_run(
         source,
         None,
         Some(consent),
-        false,
+        StartMode::Normal,
+        None,
     )
 }
 
@@ -1600,8 +1785,45 @@ pub(crate) fn spawn_hardware_model_check(
         None,
         None,
         Some(consent),
-        true,
+        StartMode::ModelCheck,
+        None,
     )
+}
+
+pub(crate) fn spawn_verified_android_run(
+    base: PathBuf,
+    flow_sha: String,
+    user_input: String,
+    token_provider: Option<SharedTokenProvider>,
+    configuration: Option<RunConfiguration>,
+    admission: crate::sharing::AndroidFlowAdmission,
+    consent: Option<crate::diagnostic::Consent>,
+) -> Result<SpawnedRun> {
+    let mode = if admission.record_tool_calls {
+        StartMode::RecordToolCalls
+    } else {
+        StartMode::Normal
+    };
+    spawn_with_diagnostic(
+        base,
+        flow_sha,
+        user_input,
+        token_provider,
+        None,
+        configuration,
+        None,
+        None,
+        consent,
+        mode,
+        Some(admission),
+    )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StartMode {
+    Normal,
+    ModelCheck,
+    RecordToolCalls,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1615,8 +1837,11 @@ fn spawn_with_diagnostic(
     source: Option<(String, Value)>,
     selected_installation: Option<crate::collection_provider::SelectedRunInstallation>,
     consent: Option<crate::diagnostic::Consent>,
-    start_model_check: bool,
+    mode: StartMode,
+    android_admission: Option<crate::sharing::AndroidFlowAdmission>,
 ) -> Result<SpawnedRun> {
+    collect_disposable_cache(&base);
+    let start_model_check = mode == StartMode::ModelCheck;
     let saved_check = resume_run_id
         .as_ref()
         .map(|id| crate::model_check::Disposition::read(&base.join("runs").join(id)))
@@ -1688,6 +1913,28 @@ fn spawn_with_diagnostic(
         base.clone()
     };
     let (mut run_plan, setup) = load_run_plan(&bundle_base, &flow_sha, installation.as_deref())?;
+    if let Some(admission) = &android_admission {
+        if admission.record_tool_calls {
+            anyhow::ensure!(
+                has_recordable_tools(&run_plan.plan, &run_plan.registry),
+                "the installed flow has no tool calls eligible for recording"
+            );
+        }
+        anyhow::ensure!(
+            admission.installation == run_plan.installation_sha256,
+            "the installed flow differs from the reviewed bundle"
+        );
+    }
+    if let Some(id) = &resume_run_id {
+        match fs::read_to_string(base.join("runs").join(id).join("android-flow-identity")) {
+            Ok(saved) => anyhow::ensure!(
+                saved == run_plan.installation_sha256,
+                "the installed flow differs from the original Android bundle"
+            ),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            Err(error) => return Err(error.into()),
+        }
+    }
     if let Some((_, manifest)) = expected_check {
         anyhow::ensure!(
             run_plan.installation_sha256 == manifest,
@@ -1785,13 +2032,13 @@ fn spawn_with_diagnostic(
         user_input.clone()
     };
     let mut admitted_input = None;
-    let user_input = match setup.and_then(|setup| setup.input) {
+    let user_input = match setup.as_ref().and_then(|setup| setup.input.as_ref()) {
         Some(input) => {
             if let Some(supplied) = supplied_admission {
                 let apk = supplied["apkNormalized"]
                     .as_str()
                     .context("missing APK input agreement")?;
-                let admitted = crate::setup::admit_source_input(&input, &original_input, apk)?;
+                let admitted = crate::setup::admit_source_input(input, &original_input, apk)?;
                 if &admitted != supplied {
                     bail!("source input admission identity mismatch");
                 }
@@ -1841,6 +2088,17 @@ fn spawn_with_diagnostic(
     } else if selected_installation.is_some() {
         bail!("selected installation requires inspected collection source");
     }
+    let shared_files = crate::sharing::validate_run_files(
+        &base,
+        resume_run_id.as_deref(),
+        android_admission
+            .as_ref()
+            .and_then(|admission| admission.draft.as_deref()),
+        &flow_sha,
+        &run_plan.installation_sha256,
+        setup.as_ref(),
+        &user_input,
+    )?;
     let run_dir = match &resume_run_id {
         Some(id) => {
             let dir = RunDir::new(base.join("runs").join(id));
@@ -1941,6 +2199,23 @@ fn spawn_with_diagnostic(
 
     let retain_initial_inputs = || -> Result<()> {
         run_dir.create_dirs()?;
+        if let Some(admission) = &android_admission {
+            trollm_core::artifacts::write_private_atomic(
+                run_dir.path(),
+                "android-flow-identity",
+                admission.installation.as_bytes(),
+            )?;
+            if let Some(attempt) = &admission.attempt {
+                trollm_core::artifacts::write_private_atomic(
+                    run_dir.path(),
+                    "android-flow-attempt",
+                    attempt.as_bytes(),
+                )?;
+            }
+        }
+        if let Some(shared_files) = &shared_files {
+            shared_files.adopt(run_dir.path())?;
+        }
         if model_check {
             crate::model_check::Disposition::canonical(run_id.clone()).save(run_dir.path())?;
         }
@@ -2014,6 +2289,7 @@ fn spawn_with_diagnostic(
             view.report_error = Some(format!("observation seed failed: {error:#}"));
             view
         });
+    run_plan.record_tool_calls = mode == StartMode::RecordToolCalls;
     let status = Arc::new(Mutex::new(RunPhase::Running));
     let control = Arc::new(RunControl {
         hold_ns: AtomicU64::new(0),
@@ -2075,6 +2351,7 @@ fn spawn_with_diagnostic(
         .name(format!("trollm-run-{run_id}"))
         .spawn(move || {
             let _worker = WorkerGuard(thread_control.clone());
+            let timeline = TimelineGuard(diagnostic.clone());
             let result = drive(
                 run_plan,
                 base.clone(),
@@ -2085,6 +2362,7 @@ fn spawn_with_diagnostic(
                 resume_existing,
                 diagnostic.as_ref(),
             );
+            drop(timeline);
             if let Err(e) = result {
                 if let Some(diagnostic) = diagnostic {
                     let _ = diagnostic.save_initial_error(&base);
@@ -2100,6 +2378,16 @@ fn spawn_with_diagnostic(
         .context("spawning run worker")?;
 
     Ok(SpawnedRun { handle, run_id })
+}
+
+struct TimelineGuard(Option<Arc<crate::diagnostic::WorkerDiagnostic>>);
+
+impl Drop for TimelineGuard {
+    fn drop(&mut self) {
+        if let Some(worker) = &self.0 {
+            worker.finish_timeline(!std::thread::panicking());
+        }
+    }
 }
 
 fn retain_cancellation_cause(directory: &Path, control: &RunControl) -> Result<()> {
@@ -2186,6 +2474,7 @@ fn drive(
         }),
         ctl: ctl.clone(),
     };
+    let timeline = diagnostic.and_then(|worker| worker.start_timeline(run_dir.path()));
     let (slots, mut preparations) = build_slots(
         &run_plan.plan,
         &run_plan.registry,
@@ -2198,6 +2487,7 @@ fn drive(
                 crate::setup::DiagnosticLevel::Receipts | crate::setup::DiagnosticLevel::Content
             )
         }),
+        timeline.clone(),
     )?;
     let mut exec = Executor::new(
         run_plan.plan,
@@ -2208,6 +2498,12 @@ fn drive(
         run_dir,
     )?;
     exec.set_control(ctl.clone());
+    if let Some(timeline) = timeline {
+        exec.set_hardware_timeline(timeline);
+    }
+    if run_plan.record_tool_calls {
+        exec.enable_tool_recording()?;
+    }
     if let Some(diagnostic) = diagnostic {
         // Fresh-start custody and executor opening have both succeeded. A
         // failure before the run is addressable cannot reserve archive storage.
@@ -3207,6 +3503,7 @@ mod regression_tests {
         let run_dir = RunDir::under(&base.0);
         fs::create_dir_all(run_dir.path()).unwrap();
         let run_plan = |plan_source: &str| RunPlan {
+            record_tool_calls: false,
             installation_sha256: String::new(),
             anonymous_connections: Default::default(),
             configuration: None,
@@ -3247,6 +3544,7 @@ mod regression_tests {
                 "    onVerified: done\n    onError: { retry: 1, backoffS: 300, then: done }",
             );
         let run_plan = RunPlan {
+            record_tool_calls: false,
             installation_sha256: String::new(),
             anonymous_connections: Default::default(),
             configuration: None,
@@ -3366,6 +3664,7 @@ mod regression_tests {
         let run_id = run_dir.run_id().to_string();
         let run_path = run_dir.path().to_path_buf();
         let run_plan = RunPlan {
+            record_tool_calls: false,
             installation_sha256: String::new(),
             anonymous_connections: Default::default(),
             configuration: None,
@@ -4186,6 +4485,8 @@ mod regression_tests {
             loaded: None,
             ctl,
             trace_consent: false,
+            timeline: None,
+            verified_weight_sha256: None,
         }
     }
 
@@ -4377,6 +4678,9 @@ mod regression_tests {
         let requests = Arc::new(Mutex::new(Vec::new()));
         let mut preparations = Preparations::default();
         let mut models = Vec::new();
+        let timeline = Arc::new(Mutex::new(
+            Vec::<trollm_core::hardware_timeline::Boundary>::new(),
+        ));
         for slot in ["reasoner", "coder"] {
             let mut lazy = lazy_fixture(
                 path.clone(),
@@ -4385,6 +4689,10 @@ mod regression_tests {
                 Arc::new(AtomicU64::new(0)),
             );
             lazy.slot = slot.into();
+            let sink = timeline.clone();
+            lazy.timeline = Some(Arc::new(move |boundary| {
+                sink.lock().unwrap().push(boundary)
+            }));
             let entered = entered_tx.clone();
             let release = release.clone();
             let requests = requests.clone();
@@ -4425,10 +4733,29 @@ mod regression_tests {
         }
         preparations.finish_for_test();
         drop(preparations); // Removes only background activity.
+        if trollm_core::hardware_timeline::boottime_ns().is_some() {
+            use trollm_core::hardware_timeline::Kind;
+            let timeline = timeline.lock().unwrap();
+            let loads: Vec<_> = timeline
+                .iter()
+                .filter(|edge| matches!(edge.kind, Kind::Load))
+                .collect();
+            assert_eq!(loads.len(), 4);
+            assert_eq!(loads[0].edge, "start");
+            assert_eq!(loads[1].edge, "start");
+            assert_ne!(loads[0].identity.slot, loads[1].identity.slot);
+            assert!(loads[1].timestamp_ns <= loads[2].timestamp_ns);
+            assert_eq!(
+                loads[2].details.verified_weight_sha256.as_deref(),
+                Some(ABC_DIGEST)
+            );
+        }
         assert_eq!(handle.control.activity(), foreground);
         fs::write(&path, b"changed after verification").unwrap();
         for mut model in models {
+            assert!(model.verified_weight_sha256().is_none());
             let first = model.generate(request()).unwrap().diagnostics.unwrap();
+            assert_eq!(model.verified_weight_sha256(), Some(ABC_DIGEST));
             assert_eq!(first.preparation_async, Some(true));
             assert!(first.preparation_wait_ms.is_some());
             assert!(first.weight_verify_ms.is_some());

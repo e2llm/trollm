@@ -89,6 +89,10 @@ templates remove duplicated source, not the cost of executing those templates.
 
 ## Replay one observation before repeating the mission
 
+To run a revised full flow with new model decisions against the recorded tool
+results of a previous run, see [Recorded-tool replay](RECORDED-TOOL-REPLAY.md).
+The selection probe below isolates one saved observation.
+
 `scripts/android/make_selection_replay.py` builds an ordinary installable probe
 from a JSON array of saved original records. It grants only local read tools and
 `flow.choose`; there are no browser tools or external effects.

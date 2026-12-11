@@ -730,6 +730,7 @@ mod tests {
     fn setup(bytes: &[u8]) -> FlowSetup {
         FlowSetup {
             format: "trollm.flow-setup.v1".into(),
+            sharing: None,
             title: "Test".into(),
             description: None,
             diagnostic_capture: None,

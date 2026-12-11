@@ -73,8 +73,6 @@ the actual bridge and service. None establishes phone memory pressure, speedup
 or a complete browser workflow. Two simultaneous loads can compete for CPU and
 storage bandwidth; the phone comparison must measure those effects.
 
-The initial delivery checklist is: focused Rust/JVM/Python checks, native Android
-build and security gate, then the phone owner's single bounded diagnostic with
-the exact new APK and flow package. Source changes alone do not update an
-installed APK. Prefer reaching and verifying the complete intended result before
-optimizing call count; keep mutation, evidence and recovery checks intact.
+To compare preparation on two devices, use the same APK, flow and model files.
+Record the timings and memory observations for each run.
+[Android hardware measurements](../integrations/evidence/ANDROID-HARDWARE-PROFILING.md)

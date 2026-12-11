@@ -315,6 +315,7 @@ internal fun RunDiagnosticPanel(
         }
     }
     val report = remember(receipts) { receipts?.let { JSONObject(it) } }
+    HardwareTimelineExport(runtime, runId, active, refresh)
     val hasText = report?.optString("level") == "content"
     val modelCheck = report?.optJSONObject("modelCheck")
         ?.takeIf { it.optString("format") == "trollm.android-model-check.v1" }

@@ -46,6 +46,7 @@ import com.trollm.app.FrozenReplayLaunchState
 import com.trollm.app.FrozenReplaySaved
 import com.trollm.app.FrozenReplayState
 import com.trollm.app.FrozenReplayViewModel
+import com.trollm.app.RunObservationBackoff
 import com.trollm.app.StatusTone
 import kotlinx.coroutines.delay
 
@@ -68,10 +69,11 @@ internal fun FrozenReplayScreen(viewModel: FrozenReplayViewModel, onBack: () -> 
 
     LaunchedEffect(viewModel, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            viewModel.refresh()
+            val backoff = RunObservationBackoff()
+            var success = viewModel.refresh()
             while (true) {
-                delay(1_000)
-                viewModel.refresh(discover = false)
+                delay(backoff.afterRead(success))
+                success = viewModel.refresh(discover = false)
             }
         }
     }
@@ -82,27 +84,39 @@ internal fun FrozenReplayScreen(viewModel: FrozenReplayViewModel, onBack: () -> 
     }
 
     val report = state.export
+    var reportPage by remember(report) { mutableStateOf(0) }
+    val scroll = rememberScrollState()
+    LaunchedEffect(report, reportPage) {
+        if (report != null) scroll.scrollTo(0)
+    }
     val back = if (report == null) onBack else viewModel::closeReview
     BackHandler(report != null, onBack = back)
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        Modifier.fillMaxSize().verticalScroll(scroll).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (report != null) {
             ScreenHeader("Rerun report", onBack = back)
             if (report.capturedSource) Text("From one saved prompt. No score was assigned.")
             Text(if (report.includeContent) "Measurements and new replies" else "Measurements only")
-            Text("${report.bytes.size} bytes · ${report.hardwareSampleCount} hardware samples")
+            Text("${report.byteCount} bytes · ${report.hardwareSampleCount} hardware samples")
+            if (report.includesFirmwareBuild) Text("This report includes the device’s firmware build identifier.")
             if (report.includeContent) Text("New replies may contain private information.")
-            if (report.previewClipped) Text("The preview shows the beginning of the report. The saved JSON contains the full report.")
             state.message?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
             PrimaryAction(
                 if (report.includeContent) "Save with replies" else "Save measurements",
                 enabled = !state.busy && !state.exportPending,
                 onClick = { viewModel.prepareSave()?.let(save::launch) },
             )
+            if (report.pageCount > 1) {
+                Text("Page ${reportPage + 1} of ${report.pageCount}")
+                Row {
+                    TextButton(onClick = { reportPage-- }, enabled = reportPage > 0) { Text("Previous page") }
+                    TextButton(onClick = { reportPage++ }, enabled = reportPage + 1 < report.pageCount) { Text("Next page") }
+                }
+            }
             SelectionContainer {
-                Text(report.preview, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                Text(report.page(reportPage), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
             }
             return@Column
         }
@@ -118,7 +132,7 @@ internal fun FrozenReplayScreen(viewModel: FrozenReplayViewModel, onBack: () -> 
         )
         if (settingUpRerun) {
             ContentCard {
-                val pending = launchState is FrozenReplayLaunchState.Pending
+                val pending = launchState is FrozenReplayLaunchState.Pending || FrozenReplayLaunch.startInFlight
                 state.selection?.let { selection ->
                     SectionHeading(selection.label)
                     Text(selection.model.engine.displayName)
@@ -209,6 +223,7 @@ internal fun FrozenReplayScreen(viewModel: FrozenReplayViewModel, onBack: () -> 
             val status = entry.status
             ContentCard {
                 SectionHeading(status?.state?.label ?: "Status unknown")
+                if (entry.stale) Text("Last known status. Checking again…")
                 Text(entry.id, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                 status?.let {
                     if (it.capturedSource) Text("From one saved prompt")

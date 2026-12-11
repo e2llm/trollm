@@ -16,6 +16,8 @@ object RuntimeHolder {
     @Volatile
     private var instance: TrollmRuntime? = null
 
+    internal fun current(): TrollmRuntime? = instance
+
     fun get(context: Context): TrollmRuntime =
         instance ?: synchronized(this) {
             instance ?: run {

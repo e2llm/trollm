@@ -17,10 +17,11 @@ use uuid::Uuid;
 use crate::artifacts;
 use crate::error::{ErrorClass, TaskFailure};
 use crate::events::{now_ms, EventLog, EventType};
+use crate::hardware_timeline::{self, Details, Identity, Kind, Span};
 use crate::plan::*;
 use crate::registry::*;
 use crate::state::*;
-use crate::{fence, template, validate};
+use crate::{fence, recorded_tools, template, validate};
 
 /// Model-choice projection only; never replace the gateway's wire schema.
 /// Simple objects preserve their openness while exposing known required fields.
@@ -180,6 +181,13 @@ fn hash_json(value: &Value) -> serde_json::Result<String> {
     let mut writer = HashWriter(Sha256::new());
     serde_json::to_writer(&mut writer, value)?;
     Ok(hex(&writer.0.finalize()))
+}
+
+fn gateway_failure(error: anyhow::Error, class: ErrorClass, prefix: &str) -> TaskFailure {
+    if let Some(stop) = error.downcast_ref::<trollm_mcp::ReplayStop>() {
+        return TaskFailure::new(ErrorClass::RecordedToolReplay, stop.to_string());
+    }
+    TaskFailure::new(class, format!("{prefix}{error:#}"))
 }
 
 /// Slot name → model instance (§9 leaves supporting types to core).
@@ -394,6 +402,8 @@ fn elapsed_ns(start: Instant) -> u64 {
 }
 
 pub struct Executor<M: ModelSlot, G: ToolGateway> {
+    timeline: Option<hardware_timeline::Sink>,
+    timeline_position: Identity,
     model_call_receipts: bool,
     model_call_capture: Option<crate::evidence::ModelCallCapture>,
     model_call_sink: Option<crate::evidence::CommittedModelCallSink>,
@@ -428,6 +438,7 @@ pub struct Executor<M: ModelSlot, G: ToolGateway> {
     cancel_requested: bool,
     verified_binding_sizes: Option<(String, Value)>,
     mutation_outcome: crate::state::MutationOutcome,
+    tool_capture: Option<recorded_tools::Capture>,
     control: Option<Arc<dyn ExecutionControl>>,
 }
 
@@ -444,6 +455,15 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         gateway: G,
         run_dir: RunDir,
     ) -> anyhow::Result<Self> {
+        if let Some(replay) = gateway.replay_run() {
+            anyhow::ensure!(
+                replay.source_id != run_dir.run_id()
+                    && replay.output == run_dir.path()
+                    && !run_dir.events_path().exists()
+                    && !run_dir.snapshot_path().exists(),
+                "recorded-tool gateway requires its bound, fresh output run folder"
+            );
+        }
         validate::validate_plan(&plan).map_err(|e| anyhow!(e.to_string()))?;
         registry.validate_completion()?;
         validate::validate_with_registry(&plan, &registry).map_err(|e| anyhow!(e.to_string()))?;
@@ -564,12 +584,18 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         };
 
         let mut selected_pending = std::collections::BTreeSet::new();
+        let mut tool_recording_enabled = false;
+        let mut replay_run = false;
         EventLog::visit(
             &run_dir.events_path(),
             Some(run_dir.run_id()),
             |event, _| {
                 let key = serde_json::to_string(&event["callContext"]).unwrap_or_default();
                 match event["type"].as_str() {
+                    Some("run_started") => {
+                        tool_recording_enabled = event["toolRecording"] == recorded_tools::FORMAT;
+                        replay_run = event["recordedReplay"].is_string();
+                    }
                     Some("tool_call_prepared") => {
                         selected_pending.insert(key);
                     }
@@ -580,11 +606,20 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                 }
             },
         )?;
+        anyhow::ensure!(
+            !replay_run,
+            "recorded-tool runs must start in a fresh run folder"
+        );
         let fail_reason = state
             .terminal_reason
             .clone()
             .unwrap_or_else(|| "run already failed".to_string());
+        let tool_capture = tool_recording_enabled
+            .then(|| recorded_tools::Capture::open(&run_dir))
+            .transpose()?;
         Ok(Self {
+            timeline: None,
+            timeline_position: Identity::default(),
             model_call_receipts: false,
             model_call_capture: None,
             model_call_sink: None,
@@ -615,6 +650,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             cancel_requested: false,
             verified_binding_sizes: None,
             mutation_outcome: crate::state::MutationOutcome::None,
+            tool_capture,
             control: None,
         })
     }
@@ -630,6 +666,45 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
 
     pub fn run_id(&self) -> &str {
         self.run_dir.run_id()
+    }
+
+    /// Retain private tool evidence for a fresh run, independently of model
+    /// diagnostics. A later recovery continues a run's existing opt-in.
+    pub fn enable_tool_recording(&mut self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.log.last_seq() == 0
+                && !self.restored
+                && !self.start_events_emitted
+                && self.gateway.replay_run().is_none(),
+            "tool recording must be enabled before the run starts"
+        );
+        self.tool_capture = Some(recorded_tools::Capture::open(&self.run_dir)?);
+        Ok(())
+    }
+
+    /// Observe opted-in execution boundaries separately from the run journal.
+    pub fn set_hardware_timeline(&mut self, sink: hardware_timeline::Sink) {
+        self.timeline = Some(sink);
+    }
+
+    fn timeline_span(&self, kind: Kind, ordinal: Option<u32>, label: Option<&str>) -> Option<Span> {
+        let sink = self.timeline.as_ref()?;
+        let mut identity = self.timeline_position.clone();
+        identity.ordinal = ordinal;
+        match kind {
+            Kind::Model => identity.slot = label.map(hardware_timeline::authored_id),
+            Kind::Tool => identity.tool = label.map(hardware_timeline::authored_id),
+            _ => {}
+        }
+        Span::begin(
+            sink.clone(),
+            kind,
+            identity,
+            Details {
+                journal_seq: Some(self.log.last_seq()),
+                ..Details::default()
+            },
+        )
     }
 
     /// Observe events only after their journal record is committed.
@@ -694,10 +769,15 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         if !self.start_events_emitted {
             self.start_events_emitted = true;
             if !self.restored {
-                self.emit(
-                    EventType::RunStarted,
-                    json!({ "plan": self.plan.id, "sha256": self.plan.sha256 }),
-                )?;
+                let mut started = json!({ "plan": self.plan.id, "sha256": self.plan.sha256 });
+                if self.tool_capture.is_some() {
+                    started["toolRecording"] = json!(recorded_tools::FORMAT);
+                }
+                if let Some(replay) = self.gateway.replay_run() {
+                    started["recordedReplay"] = json!(replay.source_id);
+                    started["sourceJournalSha256"] = json!(replay.journal_sha256);
+                }
+                self.emit(EventType::RunStarted, started)?;
                 let mut pins = Vec::new();
                 collect_pins(&self.plan, &mut pins);
                 for (id, sha) in pins {
@@ -741,6 +821,10 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
 
     /// §9: resume a paused run (same process or after crash — identical path).
     pub fn resume(&mut self) -> anyhow::Result<RunStatus> {
+        anyhow::ensure!(
+            self.gateway.replay_run().is_none(),
+            "recorded-tool runs must start in a fresh run folder"
+        );
         match self.state.status {
             StateStatus::Succeeded => return Ok(RunStatus::Succeeded),
             StateStatus::Failed => {
@@ -839,11 +923,33 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                 hold: dispatch_hold_before,
                 retry: self.retry_wait_ns,
             });
+            if self.timeline.is_some() {
+                let depth = self.state.stack.len();
+                let position = &mut self.timeline_position;
+                position.frames.truncate(depth);
+                position.frames.resize(depth, self.observation_attempt);
+                position.epoch = Some(self.observation_epoch.clone());
+                position.attempt = Some(self.observation_attempt);
+                position.plan = Some(hardware_timeline::authored_id(&plan_id));
+                position.node = Some(hardware_timeline::authored_id(&node_id));
+                position.task = node.task_ref.as_deref().map(hardware_timeline::authored_id);
+            }
+            let node_span = self.timeline_span(Kind::Node, None, None);
             let result = match node.kind {
                 NodeKind::Task => self.step_task(&node_id, &node, &fp),
                 NodeKind::Foreach => self.step_foreach(&node_id, &node, &fp),
                 NodeKind::End => self.step_end(&node_id, &node, &fp),
             };
+            if let Some(span) = node_span {
+                span.finish(
+                    hardware_timeline::boottime_ns(),
+                    Details {
+                        returned: Some(result.is_ok()),
+                        journal_seq: Some(self.log.last_seq()),
+                        ..Details::default()
+                    },
+                );
+            }
             // Preserve run_ended/paused as the final lifecycle record. Their
             // existing event carries the available pre-snapshot measurements.
             if self.state.status == StateStatus::Running {
@@ -899,6 +1005,12 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
     }
 
     fn emit(&mut self, ty: EventType, mut fields: Value) -> std::io::Result<u64> {
+        if matches!(ty, EventType::RunEnded)
+            && self.tool_capture.is_some()
+            && self.selected_call_pending
+        {
+            fields["selectedOutcomeUnresolved"] = json!(true);
+        }
         if let (Some(context), Some(fields)) = (&self.observation_context, fields.as_object_mut()) {
             fields.insert("attemptContext".into(), context.clone());
             if matches!(ty, EventType::RunEnded | EventType::Paused) {
@@ -916,7 +1028,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         task_ref: Option<&str>,
         timing: &trollm_models::ModelCallTiming,
         mut fields: Value,
-    ) -> std::io::Result<()> {
+    ) -> std::io::Result<u64> {
         let observe = self.model_call_receipts
             || self.model_call_capture.is_some()
             || self.model_call_sink.is_some();
@@ -948,7 +1060,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                 sink(seq, request, response);
             }));
         }
-        Ok(())
+        Ok(seq)
     }
 
     fn attempt_measurement(&self, returned: Option<bool>, complete: bool) -> Value {
@@ -1870,8 +1982,9 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             let observe = self.model_call_receipts
                 || self.model_call_capture.is_some()
                 || self.model_call_sink.is_some();
+            let model_span = self.timeline_span(Kind::Model, Some(model_ordinal), Some(slot_name));
             let t0 = Instant::now();
-            let resp = {
+            let (resp, model_end, verified_weight_sha256) = {
                 let slot = self.models.get_mut(slot_name).ok_or_else(|| {
                     TaskFailure::new(
                         ErrorClass::ModelError,
@@ -1881,11 +1994,16 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                         ),
                     )
                 })?;
-                if observe {
+                let response = if observe {
                     slot.generate_with_timing(req.clone(), Some(&mut timing))
                 } else {
                     slot.generate(req.clone())
-                }
+                };
+                let end = hardware_timeline::end_timestamp(&model_span);
+                let digest = end.and_then(|_| {
+                    hardware_timeline::hex_identity(slot.verified_weight_sha256(), 64)
+                });
+                (response, end, digest)
             };
             let mut resp = match resp {
                 Ok(resp) => resp,
@@ -1897,13 +2015,25 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                     if let Some(diagnostics) = diagnostics.as_mut() {
                         diagnostics.total_ms = Some(ms);
                     }
-                    self.emit_model_call(&req, None, diagnostics.as_ref(), node.task_ref.as_deref(), &timing, json!({
+                    let receipt = self.emit_model_call(&req, None, diagnostics.as_ref(), node.task_ref.as_deref(), &timing, json!({
                         "slot":task.model,"node":node_id,"modelCallOrdinal":model_ordinal,
                         "tokensIn":null,"tokensOut":null,"ms":ms,
                         "finishReason":null,"failed":true,
                         "promptAssemblyNs":if model_ordinal == 1 { Some(prompt_assembly_ns) } else { None },
                         "promptRenderNs":if model_ordinal == 1 { Some(prompt_render_ns) } else { None },
-                    })).map_err(|e| TaskFailure::new(ErrorClass::ArtifactIo, e.to_string()))?;
+                    }));
+                    if let Some(span) = model_span {
+                        span.finish(
+                            model_end,
+                            model_timeline_details(
+                                &receipt,
+                                diagnostics.as_ref(),
+                                verified_weight_sha256,
+                                None,
+                            ),
+                        );
+                    }
+                    receipt.map_err(|e| TaskFailure::new(ErrorClass::ArtifactIo, e.to_string()))?;
                     self.save_model_diagnostic(
                         node_id,
                         node,
@@ -1955,15 +2085,27 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                     call["capacity"] = json!(capacity);
                 }
             }
-            self.emit_model_call(
+            let receipt = self.emit_model_call(
                 &req,
                 Some(&resp.text),
                 resp.diagnostics.as_ref(),
                 node.task_ref.as_deref(),
                 &timing,
                 call,
-            )
-            .map_err(|e| TaskFailure::new(ErrorClass::ArtifactIo, format!("event log: {e}")))?;
+            );
+            if let Some(span) = model_span {
+                span.finish(
+                    model_end,
+                    model_timeline_details(
+                        &receipt,
+                        resp.diagnostics.as_ref(),
+                        verified_weight_sha256,
+                        Some(&resp),
+                    ),
+                );
+            }
+            receipt
+                .map_err(|e| TaskFailure::new(ErrorClass::ArtifactIo, format!("event log: {e}")))?;
 
             if matches!(resp.finish, FinishReason::Length | FinishReason::Timeout)
                 || self.remaining_duration().is_zero()
@@ -2065,6 +2207,11 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                         "unauthorized flow control tool",
                     ));
                 }
+                let tool_span = self.timeline_span(
+                    Kind::Tool,
+                    Some(self.observation_call.saturating_add(1)),
+                    Some("flow.choose"),
+                );
                 let route = call
                     .args
                     .as_object()
@@ -2089,8 +2236,18 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                             ErrorClass::ToolCallParse,
                             "flow.choose requires exactly one declared string route",
                         )
-                    })?;
-                // Control calls have no response payload or appended tool result.
+                    });
+                if let Some(span) = tool_span {
+                    span.finish(
+                        hardware_timeline::boottime_ns(),
+                        Details {
+                            returned: Some(route.is_ok()),
+                            ..Details::default()
+                        },
+                    );
+                }
+                let route = route?;
+                // Control calls have no response payload.
                 let call_context = self.next_call_context();
                 self.emit(
                     EventType::ToolCallResult,
@@ -2396,7 +2553,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         if direct {
             self.gateway
                 .validate_direct_call(call)
-                .map_err(|error| TaskFailure::new(ErrorClass::McpError, error.to_string()))?;
+                .map_err(|error| gateway_failure(error, ErrorClass::McpError, ""))?;
         }
 
         // Recheck the actual dispatch policy; plan/gateway composition
@@ -2498,7 +2655,10 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         if let Some(prepared) = self
             .gateway
             .prepare_call(call, &preparation_context)
-            .map_err(|e| TaskFailure::new(ErrorClass::McpError, format!("preparation: {e:#}")))?
+            .map_err(|e| {
+                let failure = gateway_failure(e, ErrorClass::McpError, "preparation: ");
+                self.replay_preflight_error(call, &preparation_context, "prepare", failure)
+            })?
         {
             // Preparation may already have issued a remote guard. Track
             // it before any local validation, cancellation or journal
@@ -2536,8 +2696,11 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             if let Some((req, resp)) = diagnostic {
                 self.save_model_failure_diagnostic(node_id, node, task, fp, req, Some(resp));
             }
-            TaskFailure::new(ErrorClass::ToolCallParse, format!("{fqn}: {e:#}"))
+            let failure = gateway_failure(e, ErrorClass::ToolCallParse, &format!("{fqn}: "));
+            self.replay_preflight_error(call, &preparation_context, "validate", failure)
         })?;
+        let replay = self.gateway.replay_dispatch().cloned();
+        let simulated = matches!(replay, Some(trollm_mcp::ReplayDispatch::Recorded { .. }));
 
         self.check_deadline(node_id)?;
 
@@ -2545,17 +2708,40 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             return Ok(ToolDispatchOutcome::Cancelled);
         }
 
+        let recorded_request_seq = if !selected_prepared && replay.is_none() {
+            self.capture_tool_request(
+                &fqn,
+                call,
+                &call_context,
+                node_id,
+                &task_ref,
+                task.result_artifact.as_deref(),
+                is_mutation,
+            )?
+        } else {
+            None
+        };
+        if recorded_request_seq.is_some() {
+            self.check_deadline(node_id)?;
+            if self.control_cancelled() {
+                return Ok(ToolDispatchOutcome::Cancelled);
+            }
+        }
+
         // Mutation journaling (§6): intent BEFORE the call for tasks
         // with mutations.idempotency = intent-log.
-        let intent_seq = if journaled {
+        let intent_seq = if journaled && !simulated {
             let args_sha256 = hash_json(&call.args)
                 .map_err(|e| TaskFailure::new(ErrorClass::ArtifactIo, e.to_string()))?;
-            let fields = json!({
+            let mut fields = json!({
                 "node": node_id, "taskRef": task_ref,
                 "server": call.server, "tool": call.tool,
                 "args": call.args, "argsSha256": args_sha256,
                 "callContext":call_context,
             });
+            if let Some(replay) = &replay {
+                fields["replay"] = json!(replay);
+            }
             let seq = self
                 .emit(EventType::ToolCallIntent, fields)
                 .map_err(|e| TaskFailure::new(ErrorClass::ArtifactIo, e.to_string()))?;
@@ -2580,7 +2766,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             ));
         }
 
-        if is_mutation {
+        if is_mutation && !simulated {
             self.mutation_outcome = crate::state::MutationOutcome::Unknown;
         }
         self.gateway
@@ -2592,28 +2778,44 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                 )
             })?;
         self.selected_call_pending |= selected_prepared;
+        let tool_span = self.timeline_span(Kind::Tool, Some(call_context.call), Some(&fqn));
         let t0 = Instant::now();
-        let result = match self
+        let result = self
             .gateway
-            .call_with_result_artifact(call, task.result_artifact.as_deref())
-        {
+            .call_with_result_artifact(call, task.result_artifact.as_deref());
+        if let Some(span) = tool_span {
+            span.finish(
+                hardware_timeline::boottime_ns(),
+                Details {
+                    returned: Some(result.is_ok()),
+                    ..Details::default()
+                },
+            );
+        }
+        let result = match result {
             Ok(result) => result,
             Err(error) => {
-                let failure = TaskFailure::new(ErrorClass::McpError, format!("{fqn}: {error}"));
-                self.emit(
-                    EventType::Error,
-                    json!({
-                        "phase":"tool_call","node":node_id,"callContext":call_context,
-                        "class":failure.class.as_str(),"detail":failure.detail,"plan":fp.id,
-                        "ms":t0.elapsed().as_millis() as u64,"failed":true,
-                    }),
-                )
-                .map_err(|e| TaskFailure::new(ErrorClass::ArtifactIo, e.to_string()))?;
+                let failure = gateway_failure(error, ErrorClass::McpError, &format!("{fqn}: "));
+                let mut fields = json!({
+                    "phase":"tool_call","node":node_id,"callContext":call_context,
+                    "class":failure.class.as_str(),"detail":failure.detail,"plan":fp.id,
+                    "ms":t0.elapsed().as_millis() as u64,"failed":true,
+                });
+                if let Some(replay) = &replay {
+                    fields["replay"] = json!(replay);
+                    if is_mutation && !simulated {
+                        fields["mutationOutcome"] = json!("unknown");
+                    }
+                }
+                self.emit(EventType::Error, fields)
+                    .map_err(|e| TaskFailure::new(ErrorClass::ArtifactIo, e.to_string()))?;
                 self.tool_failure_observed = true;
                 // A late failed mutation can already have taken effect.
                 // Retain its original uncertainty before a run deadline
                 // finalizes the run, including respond_partial limits.
-                if self.remaining_duration().is_zero() {
+                if self.remaining_duration().is_zero()
+                    && failure.class != ErrorClass::RecordedToolReplay
+                {
                     self.record_task_failure(node_id, &failure);
                     self.check_deadline(node_id)?;
                 }
@@ -2638,9 +2840,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                 json!(call.tool),
             )
         });
-        let retained_result_seq = self.emit(
-            EventType::ToolCallResult,
-            json!({
+        let mut fields = json!({
                 "taskRef": task_ref, "callContext":call_context,
                 "resultArtifact": task.result_artifact,
                 "argsHash": trollm_mcp::CacheStore::hash_args(&call.args, None, None),
@@ -2650,15 +2850,34 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                 "intentSeq": intent_seq, "node": node_id,
                 "server": call.server, "tool": call.tool,
                 "provenance": format!("{:?}", result.provenance), "ms": call_ms,
-            }),
-        )
-        .map_err(|e| TaskFailure::new(ErrorClass::ArtifactIo, e.to_string()))?;
+        });
+        if let Some(request_seq) = recorded_request_seq {
+            let result_seq = self.log.last_seq() + 1;
+            let capture = self.tool_capture.as_mut().expect("capture enabled");
+            fields["recordedRequestSeq"] = json!(request_seq);
+            fields["recording"] = json!(capture
+                .response(result_seq, &self.run_dir.artifacts_dir(), &result)
+                .ok());
+        }
+        if let Some(replay) = &replay {
+            fields["replay"] = json!(replay);
+            if is_mutation {
+                fields["mutationOutcome"] = json!(if simulated { "simulated" } else { "returned" });
+            }
+        }
+        let retained_result_seq = self
+            .emit(EventType::ToolCallResult, fields)
+            .map_err(|e| TaskFailure::new(ErrorClass::ArtifactIo, e.to_string()))?;
         if let Some(seq) = intent_seq.filter(|_| is_mutation) {
             self.pending_uncertain.retain(|intent| intent.seq != seq);
             self.unsafe_completed_replay = true;
         }
         if is_mutation && !selected_prepared {
-            self.mutation_outcome = crate::state::MutationOutcome::Returned;
+            self.mutation_outcome = if simulated {
+                crate::state::MutationOutcome::Simulated
+            } else {
+                crate::state::MutationOutcome::Returned
+            };
         }
 
         for art in &result.artifacts {
@@ -2713,6 +2932,56 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             return Ok(ToolDispatchOutcome::Cancelled);
         }
         Ok(ToolDispatchOutcome::Returned(tool_context))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn capture_tool_request(
+        &mut self,
+        fqn: &str,
+        call: &trollm_mcp::ToolCall,
+        call_context: &trollm_mcp::CallContext,
+        node: &str,
+        task_ref: &str,
+        result_artifact: Option<&str>,
+        is_mutation: bool,
+    ) -> Result<Option<u64>, TaskFailure> {
+        let Some(capture) = self.tool_capture.as_mut() else {
+            return Ok(None);
+        };
+        let seq = self.log.last_seq() + 1;
+        let pin = self
+            .gateway
+            .available_tools(&[fqn.to_owned()])
+            .into_iter()
+            .find(|descriptor| descriptor.server == call.server && descriptor.name == call.tool)
+            .and_then(|descriptor| {
+                capture
+                    .request(
+                        seq,
+                        &recorded_tools::Request {
+                            call: call.clone(),
+                            descriptor,
+                            class: if is_mutation {
+                                trollm_mcp::policy::ToolClass::Mutation
+                            } else {
+                                trollm_mcp::policy::ToolClass::Read
+                            },
+                            policy: self.plan.mcp.policies.get(fqn).cloned(),
+                            constraints: self
+                                .gateway
+                                .argument_constraints(&call.server, &call.tool),
+                            result_artifact: result_artifact.map(str::to_owned),
+                        },
+                    )
+                    .ok()
+            });
+        self.emit(EventType::ToolCallRecordedRequest, json!({
+            "node": node, "taskRef": task_ref, "server": call.server, "tool": call.tool,
+            "callContext": call_context, "argsSha256": recorded_tools::arguments_sha256(&call.args),
+            "recording": pin,
+        }))
+        .map(Some)
+        .map_err(|e| TaskFailure::new(ErrorClass::ArtifactIo, e.to_string()))
     }
 
     /// Best effort, private evidence only: a diagnostic must never replace the model failure.
@@ -2933,6 +3202,30 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         }
     }
 
+    fn replay_preflight_error(
+        &mut self,
+        call: &trollm_mcp::ToolCall,
+        context: &trollm_mcp::preparation::PreparationContext,
+        stage: &str,
+        failure: TaskFailure,
+    ) -> TaskFailure {
+        if let Some(replay @ trollm_mcp::ReplayDispatch::LiveFallback { .. }) =
+            self.gateway.replay_dispatch()
+        {
+            let event = json!({
+                "node": context.node, "taskRef": context.task_ref, "callContext": context.call_context,
+                "server": call.server, "tool": call.tool, "class": failure.class.as_str(),
+                "detail": failure.detail, "phase": "tool_preflight", "stage": stage,
+                "toolDispatched": false, "replay": replay
+            });
+            if let Err(e) = self.emit(EventType::Error, event) {
+                return TaskFailure::new(ErrorClass::ArtifactIo, e.to_string());
+            }
+            self.tool_failure_observed = true;
+        }
+        failure
+    }
+
     fn record_task_failure(&mut self, node_id: &str, failure: &TaskFailure) {
         self.state
             .stack
@@ -2978,6 +3271,9 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                     "plan": fp.id,
                 }),
             )?;
+        }
+        if failure.class == ErrorClass::RecordedToolReplay {
+            return self.finish_failed(&failure.to_string());
         }
         let policy = node.on_error.clone().unwrap_or(OnError {
             retry: 0,
@@ -3882,6 +4178,46 @@ pub fn plan_id_of_pin(pin: &str) -> String {
     pin.split('@').next().unwrap_or(pin).to_string()
 }
 
+fn model_timeline_details(
+    receipt: &std::io::Result<u64>,
+    diagnostics: Option<&trollm_models::GenerationDiagnostics>,
+    verified_weight_sha256: Option<String>,
+    response: Option<&trollm_models::GenerateResponse>,
+) -> Details {
+    // Some adapters return zero placeholders when usage is unavailable.
+    let measured = response.filter(|r| {
+        !r.finish.eq(&FinishReason::Timeout)
+            || diagnostics.is_some_and(|d| d.prepare_ms.is_some() || d.prefill_ms.is_some())
+    });
+    let measured = measured.filter(|_| {
+        diagnostics
+            .and_then(|d| d.hosted.as_ref())
+            .is_none_or(|hosted| hosted.provider_reported_usage)
+    });
+    Details {
+        journal_seq: receipt.as_ref().ok().copied(),
+        returned: Some(response.is_some()),
+        finish: Some(match response.map(|r| r.finish) {
+            Some(FinishReason::Stop) => "stop",
+            Some(FinishReason::Length) => "length",
+            Some(FinishReason::GrammarReject) => "grammar_reject",
+            Some(FinishReason::Timeout) => "timeout",
+            None => "error",
+        }),
+        verified_weight_sha256,
+        trace_call_id: hardware_timeline::hex_identity(
+            diagnostics.and_then(|d| d.trace_call_id.as_deref()),
+            32,
+        ),
+        trace_preparation_id: hardware_timeline::hex_identity(
+            diagnostics.and_then(|d| d.trace_preparation_id.as_deref()),
+            32,
+        ),
+        tokens_in: measured.map(|r| r.tokens_in),
+        tokens_out: measured.map(|r| r.tokens_out),
+    }
+}
+
 fn fp_node<'a>(root: &'a ExecutionPlan, plan_id: &str, node_id: &str) -> anyhow::Result<&'a Node> {
     root.find_plan(plan_id)
         .and_then(|p| p.nodes.get(node_id))
@@ -4327,6 +4663,7 @@ mod recovery_regressions {
             )
             .unwrap();
             exec.set_control(Arc::new(Control(cancel)));
+            exec.enable_tool_recording().unwrap();
             if mode >= 8 {
                 exec.state.stack[0].vars =
                     json!({"items":[{"id":1,"children":[]},{"id":2,"children":[]}]});
@@ -4342,6 +4679,13 @@ mod recovery_regressions {
             );
             assert_eq!(exec.selected_call_pending, mode >= 2 && mode != 8);
             let events = EventLog::read_all(&run.events_path()).unwrap();
+            let pin = recorded_tools::Recording::journal_sha256(run.path()).unwrap();
+            let recorded = recorded_tools::Recording::load(run.path(), &pin).unwrap();
+            assert_eq!(
+                recorded.summary()["uncertainMutation"],
+                json!(exec.selected_call_pending),
+                "selected preparation is fenced through its exact acknowledgement (mode {mode})"
+            );
             assert_eq!(
                 events
                     .iter()
@@ -4723,12 +5067,36 @@ mod recovery_regressions {
             run.clone(),
         )
         .unwrap();
+        let timeline = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = timeline.clone();
+        exec.set_hardware_timeline(Arc::new(move |boundary| {
+            sink.lock().unwrap().push(boundary)
+        }));
         assert_eq!(exec.run_until_blocked().unwrap(), RunStatus::Succeeded);
         let calls = calls.lock().unwrap();
         assert_eq!(calls.len(), 2);
         assert_eq!(calls[0].epoch, calls[1].epoch);
         assert_ne!(calls[0].attempt, calls[1].attempt);
         assert_eq!((calls[0].call, calls[1].call), (1, 1));
+        if hardware_timeline::boottime_ns().is_some() {
+            let owned = timeline.lock().unwrap();
+            let tools: Vec<_> = owned
+                .iter()
+                .filter(|edge| matches!(edge.kind, Kind::Tool))
+                .collect();
+            assert_eq!(tools.len(), 4);
+            for (pair, call) in tools.chunks_exact(2).zip(calls.iter()) {
+                assert_eq!(pair[0].identity.epoch.as_deref(), Some(call.epoch.as_str()));
+                assert_eq!(pair[0].identity.attempt, Some(call.attempt));
+                assert_eq!(pair[0].identity.ordinal, Some(call.call));
+                assert_eq!((pair[0].edge, pair[1].edge), ("start", "end"));
+                assert!(pair[1].timestamp_ns >= pair[0].timestamp_ns);
+                assert_eq!(
+                    pair[1].details.returned,
+                    Some(call.attempt == calls[1].attempt)
+                );
+            }
+        }
         let events = EventLog::read_all(&run.events_path()).unwrap();
         let failure = events
             .iter()
@@ -5667,11 +6035,32 @@ nodes:
             {"id":1,"children":[{"id":11,"children":[]}]},
             {"id":2,"children":[{"id":21,"children":[]},{"id":22,"children":[]}]}
         ]});
+        let timeline = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = timeline.clone();
+        exec.set_hardware_timeline(Arc::new(move |boundary| {
+            sink.lock().unwrap().push(boundary)
+        }));
         assert_eq!(exec.resume().unwrap(), RunStatus::Succeeded);
         let results = &exec.state.stack[0].vars["outer"]["outputs"]["results"];
         assert_eq!(results[0]["outputs"]["children"][0]["id"], 11);
         assert_eq!(results[1]["outputs"]["children"][0]["id"], 21);
         assert_eq!(results[1]["outputs"]["children"][1]["id"], 22);
+        if hardware_timeline::boottime_ns().is_some() {
+            let owned = timeline.lock().unwrap();
+            let leaves: Vec<_> = owned
+                .iter()
+                .filter(|edge| {
+                    edge.edge == "start" && edge.identity.plan.as_deref() == Some("leaf")
+                })
+                .map(|edge| &edge.identity.frames)
+                .collect();
+            assert_eq!(leaves.len(), 3);
+            assert_eq!(leaves[0].len(), 3);
+            assert_eq!(leaves[0][0], leaves[1][0]);
+            assert_ne!(leaves[0][1], leaves[1][1]);
+            assert_eq!(leaves[1][1], leaves[2][1]);
+            assert_ne!(leaves[1][2], leaves[2][2]);
+        }
         drop(exec);
         std::fs::remove_dir_all(base).unwrap();
     }

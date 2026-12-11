@@ -135,7 +135,7 @@ select newer compatible transitive versions.
 | Project / artifact | Declared version | Attribution and license source |
 | --- | --- | --- |
 | OpenID Foundation AppAuth (`net.openid:appauth`) | 0.11.1 | OAuth authorization; [Apache-2.0 license at 0.11.1](https://github.com/openid/AppAuth-Android/blob/0.11.1/LICENSE) |
-| Java Native Access (`net.java.dev.jna:jna`, AAR) | 5.14.0 | Native bridge used by generated Kotlin bindings; [license at 5.14.0](https://github.com/java-native-access/jna/blob/5.14.0/LICENSE), [source](https://github.com/java-native-access/jna/tree/5.14.0) |
+| Java Native Access (`net.java.dev.jna:jna`, AAR) | 5.17.0 | Native bridge used by generated Kotlin bindings; [license at 5.17.0](https://github.com/java-native-access/jna/blob/5.17.0/LICENSE), [source](https://github.com/java-native-access/jna/tree/5.17.0) |
 | AndroidX Core KTX | 1.16.0 | [AndroidX source and licensing](https://android.googlesource.com/platform/frameworks/support/) |
 | AndroidX Activity Compose | 1.10.1 | AndroidX, Apache-2.0 |
 | AndroidX Lifecycle Runtime Compose | 2.8.7 | AndroidX, Apache-2.0 |
@@ -219,7 +219,7 @@ GGML and enabled bundled backend/third-party code must also be inspected for
 additional notices when preparing the APK's complete notice bundle.
 
 The Android build explicitly copies **`libc++_shared.so`** into each llama ABI
-package from **NDK 27.2.12479018 (r27c)**. LLVM libc++ and its incorporated runtime
+package from **NDK 28.2.13676358 (r28c)**. LLVM libc++ and its incorporated runtime
 components require their own notices. Collect the installed NDK's license/NOTICE
 material for the actual library and preserve its applicable LLVM and third-party
 license texts. See the [NDK license guidance](https://developer.android.com/ndk/guides)

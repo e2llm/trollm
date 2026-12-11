@@ -1,10 +1,10 @@
 //! Serde model for the per-tool policy map (§6), keyed `<server>.<tool>`.
 
 use anyhow::{bail, Context, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ToolClass {
     Read,
@@ -163,6 +163,7 @@ pub fn validate_task_result_artifact_name(name: &str) -> Result<()> {
                 | "filtered-records"
                 | "matched-record"
                 | "ordered-records"
+                | "shared-original"
         )
     {
         bail!("task resultArtifact must be a safe, non-reserved basename (1..64 ASCII letters/digits, '_' or '-')");

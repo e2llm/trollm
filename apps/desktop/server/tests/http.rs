@@ -274,6 +274,59 @@ async fn rejects_cross_origin_and_requires_an_active_local_session() {
 }
 
 #[tokio::test]
+async fn legacy_adoption_requires_the_offline_desktop_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("desktop");
+    let app = open(&path);
+    let cache = path.join("trollm/cache/mcp");
+    let name = "gateway-5-7-3";
+    let legacy = trollm_mcp::CacheStore::new(cache.join(name));
+    legacy
+        .write_single(
+            "server",
+            "tool",
+            &"a".repeat(64),
+            &json!(42),
+            100,
+            &json!({}),
+        )
+        .unwrap();
+    let ids = [name.to_owned()];
+    let active = Host::adopt_legacy_cache(&path, &ids).unwrap_err();
+    assert!(active
+        .to_string()
+        .contains("desktop data directory ownership"));
+    assert!(!cache.join(name).join(".trollm-cache-owner-v1").exists());
+    drop(app);
+
+    let adopted = Host::adopt_legacy_cache(&path, &ids).unwrap();
+    assert_eq!(adopted.adopted, 1);
+    let app = open(&path);
+    assert!(
+        cache.join(name).is_dir(),
+        "opening the app does not collect"
+    );
+    let token = login(&app).await;
+    let (sha, archive) = bundle(false, false);
+    let (status, imported) = send(&app, import_request(&token, archive)).await;
+    assert_eq!(status, StatusCode::OK, "{imported}");
+    let input = r#"{"left":"39.99","right":"40.10","budget":"80"}"#;
+    let start = json!({"requestId":START_ID,"flowSha256":sha,"input":input});
+    let (status, started) = send(
+        &app,
+        request("POST", "/api/runs", Some(&token), Some(start)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    let result = wait_for_run(&app, &token, &started["id"]).await;
+    assert_eq!(result["run"]["phase"], "succeeded");
+    assert!(
+        !cache.join(name).exists(),
+        "the next Start reclaims adopted scratch"
+    );
+}
+
+#[tokio::test]
 async fn starts_verified_direct_flow_once_and_fences_pending_receipts_after_restart() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("desktop");
@@ -323,9 +376,11 @@ async fn starts_verified_direct_flow_once_and_fences_pending_receipts_after_rest
         &app,
         request("POST", "/api/runs", Some(&token), Some(start.clone())),
     );
+    let mut explicit_off = start.clone();
+    explicit_off["recordToolCalls"] = json!(false);
     let duplicate = send(
         &app,
-        request("POST", "/api/runs", Some(&token), Some(start.clone())),
+        request("POST", "/api/runs", Some(&token), Some(explicit_off)),
     );
     let ((first_status, first), (second_status, duplicate)) = tokio::join!(first, duplicate);
     assert_eq!(first_status, StatusCode::OK, "{first}");
@@ -347,6 +402,24 @@ async fn starts_verified_direct_flow_once_and_fences_pending_receipts_after_rest
     let (status, value) = send(
         &app,
         request("POST", "/api/runs", Some(&token), Some(conflict)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(value["error"]["code"], "REQUEST_ID_CONFLICT");
+    let run_dir = path.join("trollm/runs").join(first["id"].as_str().unwrap());
+    let unrecorded = fs::read_to_string(run_dir.join("events.jsonl")).unwrap();
+    assert!(!unrecorded.contains("toolRecording"));
+    assert!(!run_dir.join("tool-recording").exists());
+    let mut request_with_consent = start.clone();
+    request_with_consent["recordToolCalls"] = json!(true);
+    let (status, value) = send(
+        &app,
+        request(
+            "POST",
+            "/api/runs",
+            Some(&token),
+            Some(request_with_consent),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT);
@@ -389,6 +462,94 @@ async fn starts_verified_direct_flow_once_and_fences_pending_receipts_after_rest
     let (_, history) = send(&app, request("GET", "/api/runs", Some(&token), None)).await;
     assert_eq!(history["runs"].as_array().unwrap().len(), 1);
     assert_eq!(history["runs"][0]["id"], first["id"]);
+}
+
+#[tokio::test]
+async fn start_consent_records_verified_calls_and_is_restored_on_cold_resume() {
+    use trollm_core::recorded_tools::Recording;
+
+    let dir = tempfile::tempdir().unwrap();
+    let live = dir.path().join("live");
+    let restart = dir.path().join("restart");
+    let app = open(&live);
+    let token = login(&app).await;
+    let (sha, archive) = bundle(false, true);
+    let (status, imported) = send(&app, import_request(&token, archive)).await;
+    assert_eq!(status, StatusCode::OK, "{imported}");
+    let input = json!({"left":"39.99","right":"40.10","budget":"80"}).to_string();
+    let start = json!({"requestId":START_ID,"flowSha256":sha,"input":input,"recordToolCalls":true});
+    let (status, started) = send(
+        &app,
+        request("POST", "/api/runs", Some(&token), Some(start.clone())),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    let id = started["id"].as_str().unwrap();
+    let uri = format!("/api/runs/{id}");
+    let action = format!("{uri}/action");
+    let (status, duplicate) = send(
+        &app,
+        request("POST", "/api/runs", Some(&token), Some(start.clone())),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{duplicate}");
+    assert_eq!(duplicate["id"], id);
+    let mut changed = start.clone();
+    changed["recordToolCalls"] = json!(false);
+    let (status, value) = send(
+        &app,
+        request("POST", "/api/runs", Some(&token), Some(changed)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(value["error"]["code"], "REQUEST_ID_CONFLICT");
+    wait_for_pause(&app, &token, &uri).await;
+
+    // Copy the parked run to reproduce a cold worker without killing the test host.
+    copy_tree(&live, &restart);
+    let (status, value) = send(
+        &app,
+        request(
+            "POST",
+            &action,
+            Some(&token),
+            Some(json!({"action":"cancel"})),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    wait_for_run(&app, &token, &started["id"]).await;
+    drop(app);
+
+    let app = open(&restart);
+    let token = login(&app).await;
+    let (status, duplicate) = send(
+        &app,
+        request("POST", "/api/runs", Some(&token), Some(start)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{duplicate}");
+    assert_eq!(duplicate["id"], id);
+    let (status, value) = send(
+        &app,
+        request(
+            "POST",
+            &action,
+            Some(&token),
+            Some(json!({"action":"resume"})),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let finished = wait_for_run(&app, &token, &started["id"]).await;
+    assert_eq!(finished["run"]["phase"], "succeeded", "{finished}");
+    assert!(!finished.to_string().contains("tool-recording"));
+    let source = restart.join("trollm/runs").join(id);
+    let digest = Recording::journal_sha256(&source).unwrap();
+    let summary = Recording::load(&source, &digest).unwrap().summary();
+    assert_eq!(summary["capturedCalls"], 2);
+    assert_eq!(summary["completeResults"], 2);
+    assert_eq!(summary["uncertainMutation"], false);
 }
 
 #[tokio::test]

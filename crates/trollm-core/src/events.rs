@@ -30,6 +30,7 @@ pub enum EventType {
     ToolCallPrepared,
     ToolCallOutcomeAcknowledged,
     ToolCallIntent,
+    ToolCallRecordedRequest,
     ToolCallResult,
     CacheHit,
     ServedFromFile,
@@ -55,6 +56,7 @@ impl EventType {
             Self::ToolCallPrepared => "tool_call_prepared",
             Self::ToolCallOutcomeAcknowledged => "tool_call_outcome_acknowledged",
             Self::ToolCallIntent => "tool_call_intent",
+            Self::ToolCallRecordedRequest => "tool_call_recorded_request",
             Self::ToolCallResult => "tool_call_result",
             Self::CacheHit => "cache_hit",
             Self::ServedFromFile => "served_from_file",
@@ -258,6 +260,12 @@ impl EventLog {
         Self::visit(path, None, |event, _| out.push(event.clone()))?;
         Ok(out)
     }
+
+    pub(crate) fn read_verified_bytes(bytes: &[u8], path: &Path) -> std::io::Result<Vec<Value>> {
+        let mut events = Vec::new();
+        scan_records(bytes, path, None, |event, _| events.push(event.clone()))?;
+        Ok(events)
+    }
 }
 
 /// Exact retained JSON record text (without JSONL delimiters), not regenerated
@@ -411,7 +419,7 @@ impl Write for RecordBuffer {
 fn scan(
     path: &Path,
     expected_run_id: Option<&str>,
-    mut event: impl FnMut(&Value, &str),
+    event: impl FnMut(&Value, &str),
 ) -> std::io::Result<(u64, bool, u64)> {
     let file = match File::open(path) {
         Ok(file) => file,
@@ -424,7 +432,15 @@ fn scan(
             format!("{}: event log exceeds byte limit", path.display()),
         ));
     }
-    let mut reader = BufReader::new(file);
+    scan_records(BufReader::new(file), path, expected_run_id, event)
+}
+
+fn scan_records(
+    mut reader: impl BufRead,
+    path: &Path,
+    expected_run_id: Option<&str>,
+    mut event: impl FnMut(&Value, &str),
+) -> std::io::Result<(u64, bool, u64)> {
     let mut buffer = Vec::with_capacity(MAX_EVENT_RECORD_BYTES + 1);
     let mut bytes = 0u64;
     let mut line_number = 0;

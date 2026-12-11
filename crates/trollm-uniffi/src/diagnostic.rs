@@ -3,6 +3,7 @@
 use crate::{
     diagnostic_segments::{self, Archive, DiagnosticArchiveBudget, Stream},
     hardware_profile::{DiagnosticHardwareSample, HardwareProfile},
+    hardware_timeline::{self, HardwareReading, Timeline},
     history, run,
     setup::{DiagnosticEvaluation, DiagnosticLevel},
     TrollmError, TrollmRuntime,
@@ -16,13 +17,18 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Mutex,
+        Arc, Mutex, OnceLock,
     },
     time::Instant,
 };
 use trollm_core::{evidence::ModelCallCapture, plan::hex_sha256};
 
-const ANDROID_APPLICATIONS: [&str; 2] = ["com.trollm.app", "com.trollm.app.diagnostic.rc"];
+const ANDROID_APPLICATIONS: &[&str] = &[
+    "com.trollm.app",
+    "com.trollm.app.diagnostic.rc",
+    #[cfg(feature = "handset-preview")]
+    "com.trollm.app.preview",
+];
 
 pub(crate) struct AndroidStorage {
     application_id: &'static str,
@@ -41,7 +47,8 @@ impl AndroidStorage {
     pub(crate) fn new(files_dir: &Path, external_models: Option<&Path>) -> Result<Self> {
         let application_id = files_dir.parent().and_then(Path::file_name);
         let application_id = ANDROID_APPLICATIONS
-            .into_iter()
+            .iter()
+            .copied()
             .find(|id| application_id == Some(std::ffi::OsStr::new(id)))
             .filter(|_| files_dir.ends_with("files"))
             .context("invalid Android private files directory")?;
@@ -159,6 +166,7 @@ pub(crate) struct WorkerDiagnostic {
     device: DiagnosticDevice,
     resumed: bool,
     start: Instant,
+    timeline: OnceLock<Timeline>,
     checkpointed: AtomicBool,
     checkpoint_failed: AtomicBool,
     evaluation: Option<DiagnosticEvaluation>,
@@ -218,6 +226,7 @@ impl WorkerDiagnostic {
             device: consent.device,
             resumed,
             start: Instant::now(),
+            timeline: OnceLock::new(),
             checkpointed: AtomicBool::new(false),
             checkpoint_failed: AtomicBool::new(false),
             evaluation,
@@ -227,6 +236,26 @@ impl WorkerDiagnostic {
             archive_budget: consent.budget,
             archive: Mutex::new(None),
             archive_failed: AtomicBool::new(false),
+        }
+    }
+
+    pub(crate) fn start_timeline(
+        self: &Arc<Self>,
+        run_dir: &Path,
+    ) -> Option<trollm_core::hardware_timeline::Sink> {
+        let timeline = Timeline::create(run_dir, &self.run_id, &self.id).ok()?;
+        self.timeline.set(timeline).ok()?;
+        let worker = self.clone();
+        Some(Arc::new(move |boundary| {
+            if let Some(timeline) = worker.timeline.get() {
+                timeline.boundary(boundary);
+            }
+        }))
+    }
+
+    pub(crate) fn finish_timeline(&self, complete: bool) {
+        if let Some(timeline) = self.timeline.get() {
+            timeline.close(complete);
         }
     }
 
@@ -1034,6 +1063,15 @@ impl TrollmRuntime {
         (!limit_reached).then(|| worker.id.clone())
     }
 
+    pub fn hardware_timeline_sampling_worker(&self, run_id: String) -> Option<String> {
+        let worker = self.diagnostic_worker(&run_id)?;
+        worker
+            .timeline
+            .get()?
+            .wants_poll()
+            .then(|| worker.id.clone())
+    }
+
     pub fn diagnostic_checkpoint_failed(&self, run_id: String) -> bool {
         self.runs
             .get(&run_id)
@@ -1075,6 +1113,48 @@ impl TrollmRuntime {
         } else {
             self.record_frozen_sample(&run_id, &worker_id, sample);
         }
+    }
+
+    /// Accept a single Android poll only from the worker that authorized it.
+    pub fn record_hardware_timeline_poll(
+        &self,
+        run_id: String,
+        worker_id: String,
+        started_ns: u64,
+        readings: Vec<HardwareReading>,
+    ) {
+        if let Some(worker) = self
+            .diagnostic_worker(&run_id)
+            .filter(|worker| worker.id == worker_id)
+        {
+            if let Some(timeline) = worker.timeline.get() {
+                timeline.poll(started_ns, readings);
+            }
+        }
+    }
+
+    pub fn list_run_hardware_timelines(&self, run_id: String) -> Result<Vec<String>, TrollmError> {
+        history::validate_run_id(&run_id)?;
+        let _resume = self.resume_lock.lock().unwrap();
+        if self.run_worker_active(&run_id) {
+            return Ok(Vec::new());
+        }
+        hardware_timeline::worker_ids(&self.base.join("runs").join(run_id))
+            .map_err(|_| TrollmError::Run("hardware timeline unavailable".into()))
+    }
+
+    pub fn read_run_hardware_timeline(
+        &self,
+        run_id: String,
+        worker_id: String,
+    ) -> Result<Vec<u8>, TrollmError> {
+        history::validate_run_id(&run_id)?;
+        let _resume = self.resume_lock.lock().unwrap();
+        if self.run_worker_active(&run_id) {
+            return Err(TrollmError::Run("diagnostic worker still active".into()));
+        }
+        hardware_timeline::read(&self.base.join("runs").join(run_id), &worker_id)
+            .map_err(|_| TrollmError::Run("hardware timeline unavailable".into()))
     }
 
     /// The caller previews the requested projection before explicit export.
@@ -1188,6 +1268,8 @@ impl TrollmRuntime {
         }
         diagnostic_segments::delete(&self.base, &run_id)
             .map_err(|_| TrollmError::Run("unable to delete diagnostic archive".into()))?;
+        hardware_timeline::delete(&self.base.join("runs").join(&run_id))
+            .map_err(|_| TrollmError::Run("unable to delete hardware timeline".into()))?;
         let dir = directory(&self.base);
         for name in [format!("{run_id}.json"), format!(".{run_id}.json.tmp")] {
             match fs::remove_file(dir.join(name)) {
@@ -1216,5 +1298,23 @@ impl Evidence {
         }
         self.omitted_samples = self.omitted_samples.saturating_add(1);
         true
+    }
+}
+
+#[cfg(test)]
+mod handset_identity_tests {
+    use super::AndroidStorage;
+    use std::path::Path;
+
+    #[test]
+    fn handset_preview_owns_only_its_exact_package_directory_when_built_in() {
+        let preview =
+            AndroidStorage::new(Path::new("/data/user/0/com.trollm.app.preview/files"), None);
+        assert_eq!(preview.is_ok(), cfg!(feature = "handset-preview"));
+        assert!(AndroidStorage::new(
+            Path::new("/data/user/0/com.trollm.app.preview.extra/files"),
+            None
+        )
+        .is_err());
     }
 }

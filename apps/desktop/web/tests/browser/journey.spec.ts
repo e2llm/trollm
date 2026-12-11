@@ -225,6 +225,29 @@ test("simulated library, inspected source, explicit run, pause, resume and saved
   await expect(page.getByRole("heading", { name: "Unlock trollm" })).toBeVisible();
 });
 
+test("tool recording is a fresh explicit choice on Start", async ({ page }) => {
+  const state = await simulate(page);
+  state.connection = { ...state.connection, connected: true };
+  await setup(page);
+  await page.getByRole("link", { name: "Open Browse and summarize" }).click();
+  const recording = page.getByRole("checkbox", { name: "Save tool calls for replay" });
+  await expect(recording).not.toBeChecked();
+  await expect(recording).toHaveAccessibleDescription(/can contain private data/);
+  await recording.check();
+  await page.getByRole("link", { name: "Inspect flow" }).click();
+  await page.getByRole("link", { name: "Prepare flow" }).click();
+  await expect(recording).not.toBeChecked();
+  expect(state.starts).toHaveLength(0);
+  await page.getByLabel("Page URL").fill("https://example.org/public-page");
+  await recording.check();
+  await page.getByRole("button", { name: "Start run" }).click();
+  await expect.poll(() => state.starts).toHaveLength(1);
+  expect(state.starts[0]).toMatchObject({
+    flowSha256: browserFlow.sha256,
+    recordToolCalls: true,
+  });
+});
+
 test("simulated inspection marks omitted tool grants and child plans as unavailable", async ({ page }) => {
   const state = await simulate(page);
   await setup(page);

@@ -1,5 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="channel_runs">Runs</string>
+    <string name="library_starter">Starter flow</string>
+    <string name="library_current_run">Current run</string>
+    <string name="color_theme">Color theme</string>
+    <string name="theme_system">Use system theme</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
     <string name="notification_run_active">trollm run in progress</string>
+    <string name="notification_run_status_unavailable">Run status unavailable. Checking again.</string>
+    <string name="data_info_title">Your data</string>
+    <string name="data_info_storage">Your phone saves the input, progress and results so you can reopen a run. Shared files become part of the run when you start it. Extra measurements, prompts, replies and tool recordings are choices you make for each run.</string>
+    <string name="data_info_connections">Summarize text and Check a total run locally once their models are ready. Downloading a model contacts its host. A connected flow sends tool arguments to the services you configure. Review its connections before starting it.</string>
+    <string name="data_info_export">Review the contents before saving or sharing a file. A diagnostic export can identify the device build. A tool recording can contain the original private data. Saved files and copies a recipient keeps have their own lifetime.</string>
 </resources>

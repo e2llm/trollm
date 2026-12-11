@@ -1,128 +1,142 @@
 # Install trollm on Android
 
-Open the [latest release](https://github.com/e2llm/trollm/releases/latest) and
-download `app-release.apk` from **Assets**. If that release has no APK, choose an
-Android release with the APK in its assets. [All releases](https://github.com/e2llm/trollm/releases)
+Start with **Summarize text** on an Android 13 or newer phone. Download the
+model once, then try a short note offline. Sharing from another Android app
+and recording tool results for replay require trollm 2.1 or later.
 
-Open the APK on an Android 13/API 33 or newer device. Allow your browser or file
-manager to install it when Android asks. Download the checksum and build
-metadata from the same release. Model weights are downloaded separately.
+## Choose your APK
 
-The ordinary app is **trollm**, package `com.trollm.app`. An existing release
-with the maintained certificate can update in place and keep its run history.
-**trollm Diagnostics RC** is a separate private test app with its own storage.
+Open an Android release on GitHub, check its version, expand **Assets** and
+download `app-release.apk`. Open the file and tap **Install**, or **Update**
+over an earlier signed public release to keep your models and history.
+If Android asks, allow the browser or file manager you used to install the
+app. Keep Play Protect enabled. [Latest release](https://github.com/e2llm/trollm/releases/latest) · [All releases](https://github.com/e2llm/trollm/releases)
+
+Open **trollm** from the launcher. In 2.1, look for the pink, furry mascot
+with two lime eyes. Android can tint it when themed icons are enabled.
+Long-press the app and open **App info** to check it. Some file browsers
+show their own badge for downloaded APKs.
+
+## First run
+
+1. Open **trollm**. In **Flow library**, tap **Open flow**
+   on **Summarize text**. The card tells you the size of the first model
+   download and whether the flow needs an account.
+2. Tap **Use editable example**, paste a passage you know, or use this reminder.
+   “The library workshop is on Saturday at 10 AM. Bring a sketchbook. The
+   room has moved from the lobby to Studio 2.”
+3. Tap **Download model**. The starter offers a 533 MB Qwen model and shows
+   how much room it needs to finish the download. Wi-Fi is a good choice.
+   **Allow metered data** lets you use a metered connection if you choose.
+   Wait for the app to verify the file.
+4. Tap **Start run**. Follow the current step, then read the answer. For the
+   workshop note, check that the summary kept the time and the new room.
+   **Copy answer** puts the result on your clipboard. Open **Run history**
+   from the library whenever you want to read it again.
+
+<p>
+  <a href="screenshots/android/02-prepare-flow.png"><img src="screenshots/android/02-prepare-flow.png" width="185" alt="The workshop note on the setup screen"></a>
+  <a href="screenshots/android/04-completed-report.png"><img src="screenshots/android/04-completed-report.png" width="185" alt="The resulting local Qwen summary, ready to copy or share"></a>
+</p>
+
+In 2.1, try the same flow from a notes app. Select a passage, tap **Share**,
+choose trollm, then **Summarize text**. You can edit the imported passage
+before tapping **Start run**. At the end, **Share result** opens Android’s
+chooser. The **Color theme** icon beside **Manage flows** lets you choose
+**Light**, **Dark** or **Use system theme**.
+[See the theme picker](screenshots/android/06-theme-picker.png) · [Share from another app](ANDROID-FLOW-SHARING.md) · [Try a different model](SUPPORTED-MODELS.md)
+
+For a second example, choose **Check a total**. Enter “Two items cost 39.99
+and 40.10” and a separate budget of `80`. The model picks the two prices.
+The phone’s calculator adds them and compares the saved total with your budget.
+Look for `80.09` in the report. [Follow the calculation](LEARN-TROLLM.md)
+
+## Browser workflows
+
+Choose the bundled **Browse and summarize** flow to ask about a web page. In
+its connection setup, tap **Sign in with browser**. Open the E2LLM extension
+in the browser that should visit the page and connect it to **the same
+account**. That browser can be on your computer. Enter its name or ID, the
+page URL and an optional question on the phone, then start the flow.
+[Connect the browser extension](https://e2llm.com/start/)
+
+To use the Amazon example, download its `.tar` bundle, open **Manage flows
+→ Import flow file**, choose the file and tap **Open this flow**. Use the
+example’s instructions for the intended tab and cart. The bundle, its model
+settings and both recorded runs are available together.
+[Amazon example and run logs](../examples/run-342/README.md)
+
+<a id="try-a-saved-prompt-again-in-v2"></a>
+
+## Try a saved prompt again
+
+Before starting a summary, open **Save extra run details** and choose
+**Measurements and text**. It keeps the model’s input and reply for that
+worker. Leaving the setting **Off** still gives you the usual result and
+run history.
+
+Open the completed run and choose **Saved run data → View prompts and
+replies → Prompt 1**. Tap **Run this prompt again…**, review its settings
+and tap **Run again**. Compare the new answer with the original. Find the
+rerun later under **Manage flows → Prompt reruns**.
+
+To save or share evidence, choose **Export run data…**, select the details
+you need, then tap **Preview export**. Read that preview before choosing
+**Save file** or **Share…**. Tool arguments, replies and device measurements
+can contain private information. To try a changed flow against its earlier
+tool results, turn on **Save tool calls and results** before the source run.
+[Your data on Android](ANDROID-DATA.md) · [Replay recorded tools](RECORDED-TOOL-REPLAY.md)
+
+## Updates and diagnostics
+
+**Android says “App not installed.”** Check the file you opened. A handset
+needs a signed APK. An AAB or a file ending in `-unsigned.apk` is a publisher
+input. For an update, use the same app channel and signing certificate as the
+installed copy. The public Android package is `com.trollm.app`. Keep any
+installation that holds runs or models you still need while you check the
+download and its signing certificate.
+
+**A download is waiting.** Reconnect to unmetered Wi-Fi or choose **Allow
+metered data** for this download. The app blocks roaming transfers. Compare
+the free-space figure on the setup screen with the space on your device.
+
+**Android stopped a run.** Open it in **Run history**. If it shows
+**Interrupted**, tap **Resume saved run**. A new worker starts with extra
+capture off. If a tool may already have changed a remote cart or record,
+check that destination before trying the write again. **Troubleshooting**
+shows the recent activity and identifiers you can include in a report.
+[Report a problem](../CONTRIBUTING.md) · [Report a security issue privately](../SECURITY.md)
 
 ## Verify the download
 
-Put `app-release.apk`, `build-info.json` and `SHA256SUMS` from the same release
-in one directory. On a computer with `sha256sum`, run this command in that
-directory.
+For the public release, put `app-release.apk`, `build-info.json` and
+`SHA256SUMS` from the same release in one directory. Run the check in that directory.
 
 ```sh
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 
-Check that it reports `OK` for both `app-release.apk` and `build-info.json`.
-The option skips entries for any other release assets you did not download.
-If an older release supplies only `app-release.apk.sha256`, put it beside the
-APK and run `sha256sum -c app-release.apk.sha256`. Check that it reports
-`app-release.apk: OK`.
+Look for `OK` beside both the APK and the build identity. Older releases
+may supply `app-release.apk.sha256` instead. In that case, run
+`sha256sum -c app-release.apk.sha256`.
 
-The release's `build-info.json` records the APK hash, source commit, version and
-signing certificate under `certificateSha256`.
-
-With Android SDK Build Tools installed, inspect the APK signature with:
+With Android SDK Build Tools installed, check the public APK’s signing
+certificate as well.
 
 ```sh
 apksigner verify --verbose --print-certs app-release.apk
 ```
 
-The signer certificate SHA-256 must match the maintained release certificate:
-
-```text
-e34115258267beec63ff83eaf2b8cb51767a3f3b71f42cfcd3570c99ce2dc7a8
-```
-
-The checksum checks the downloaded bytes; comparing the signing certificate
-checks continuity with this release identity.
+The public release certificate SHA-256 is
+`e34115258267beec63ff83eaf2b8cb51767a3f3b71f42cfcd3570c99ce2dc7a8`.
+The checksum identifies the bytes you downloaded. The certificate identifies
+the key that signed them. [Android app signing](https://developer.android.com/studio/publish/app-signing)
 
 ## Read the APK notices
 
-The full third-party notice text and its manifest are inside the APK. On a
-computer with `unzip`, extract both from the downloaded APK without installing it.
+The APK includes the licenses and dependency manifest. To read them on a
+computer, extract these two files.
 
 ```sh
 unzip app-release.apk assets/THIRD_PARTY_NOTICES.txt assets/third-party-manifest.json
 ```
-
-Some releases also provide separate copies of these files.
-
-## First run
-
-1. Open trollm and choose **Summarize text** or **Check a total**.
-2. Enter the flow's input, or choose its editable example. Download the required
-   model files shown on the same screen. Leave enough device storage for the
-   displayed files and headroom, and wait for verification.
-   Downloads use an unmetered network by default; the screen offers a metered
-   network choice. Model preparation starts after an explicit Start or Resume.
-3. Tap **Start run** when the prerequisites are ready. Check a total expects exactly two
-   item amounts in the text plus a separate budget, for example “Two items cost
-   39.99 and 40.10” and budget `80`.
-4. Follow progress and read or copy the final report. The calculator evaluates
-   the selected amounts exactly; selecting the intended amounts remains model
-   work. The starter's budget comparison is an ordinary direct tool call.
-
-These two starters need no browser or MCP account once their model files are
-available. Local inference speed and available memory depend on the phone and
-selected models. **Troubleshooting** shows recent activity and run identifiers.
-Use **Manage flows** in the library for **Import flow file**, **Connections** and
-**Moray source**. Returning from connection setup keeps the current flow draft;
-opening a saved run observes it. **Resume saved run** is an explicit action.
-
-## Try a saved prompt again in v2
-
-1. Open **Summarize text**, enter a short note and prepare the model shown
-   in the app. Under **Save extra run details**, choose **Measurements and
-   text** for this run. The default, **Off**, keeps the usual answer and run
-   history. Tap **Start run**.
-2. Open the completed run from **Run history**. Tap **Copy answer** if you
-   want the result on your clipboard. To see what the model received, open
-   **Saved run data → View prompts and replies** and choose **Prompt 1**.
-3. Tap **Run this prompt again…**, review the settings, then tap **Run
-   again**. This generates a new reply on the phone. Find past reruns in
-   **Manage flows → Prompt reruns**.
-
-For a file, choose **Export run data…**, select what to include, and tap
-**Preview export**. **Save file** opens the file picker. **Share…** lets you
-choose a recipient. [Run data and device measurements](../apps/android/README.md#run-evidence-on-android)
-
-## Browser workflows
-
-**Browse and summarize** and the separately supplied
-[Amazon v342 bundle](../examples/run-342/amazon-cart-v342.tar) use E2LLM to reach
-a connected browser, which may run on another computer. Configure the browser
-service and sign in through the connection setup before starting the flow.
-Local inference does not make remote browser tools work offline.
-
-Use **Manage flows → Import flow file** to import the v342 `.tar` file. Its source, model pins,
-mission description and historical run evidence are in
-[the example directory](../examples/run-342/README.md). Installing the app does
-not install model weights or establish an E2LLM account/session.
-Historical run instructions use the earlier **Install bundle** label for this
-picker. The archived evidence and its checksums retain the original instructions.
-
-## Updates and diagnostics
-
-An ordinary Android update requires the same application ID and signing
-certificate, plus a larger Android version code. The experimental APK68 used
-for the archived v342 runs has a different recorded certificate and cannot be
-updated in place by an APK signed with the maintained release certificate.
-Do not remove an existing installation merely to bypass a signature mismatch:
-that can discard its models, credentials and run data.
-
-If Android stops the worker, reopen the same run from **Run history**. When
-it shows **Interrupted**, tap **Resume saved run** to restore saved progress.
-A new worker begins with capture Off. Check the destination of any uncertain
-external write before taking further action. Report problems with the app version, flow identity and relevant reviewed
-diagnostics, excluding credentials and account data. See [SECURITY.md](../SECURITY.md)
-for private vulnerability reporting.

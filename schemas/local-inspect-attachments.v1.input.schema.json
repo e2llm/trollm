@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "inputKey": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,31}$"},
+    "reference": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "exportOriginal": {"type": "boolean"}
+  },
+  "required": ["inputKey", "reference", "exportOriginal"]
+}

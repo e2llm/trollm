@@ -74,12 +74,6 @@ already present in private app storage. Treat that hash as private: disclosure
 can let another caller consume or trigger the pending request. The hash alone
 cannot create an arbitrary request or bypass the installed association checks.
 
-The launcher has one worker and at most eight queued requests. Overflow is
-rejected before claiming a request. Missing, malformed, non-private or
-hash-mismatched request files do not create claim or result files. Once a valid
-request is claimed, a failure does not make it replayable. Ordinary release
-installations refuse this debug channel.
-
-These source and fixture checks do not establish device, deployment or model
-qualification. The installation and exact build used for any observation must
-be recorded separately.
+Once a request has been claimed, a failed attempt stays claimed. Ordinary
+release installations refuse this debug channel. Record the installation and
+build when reporting a device observation.

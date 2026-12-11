@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use axum::http::{header, HeaderMap, StatusCode};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use ring::digest;
+use ring::hmac;
 use ring::rand::{SecureRandom, SystemRandom};
 
 use crate::error::{ApiError, Result};
@@ -15,18 +15,28 @@ const SESSION_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 const MAX_ATTEMPTS: usize = 8;
 const LOGIN_WINDOW: Duration = Duration::from_secs(60);
 
-#[derive(Default)]
 pub(crate) struct Sessions {
+    key: hmac::Key,
     tokens: Mutex<VecDeque<Session>>,
     attempts: Mutex<VecDeque<Instant>>,
 }
 
 struct Session {
-    hash: digest::Digest,
+    tag: hmac::Tag,
     created: Instant,
 }
 
 impl Sessions {
+    pub(crate) fn new() -> anyhow::Result<Self> {
+        let key = hmac::Key::generate(hmac::HMAC_SHA256, &SystemRandom::new())
+            .map_err(|_| anyhow::anyhow!("could not initialize desktop session authentication"))?;
+        Ok(Self {
+            key,
+            tokens: Mutex::default(),
+            attempts: Mutex::default(),
+        })
+    }
+
     pub(crate) fn admit_unlock(&self) -> Result<()> {
         let mut attempts = self.attempts.lock().map_err(|_| ApiError::storage())?;
         attempts.retain(|attempt| attempt.elapsed() < LOGIN_WINDOW);
@@ -53,7 +63,7 @@ impl Sessions {
             tokens.pop_front();
         }
         tokens.push_back(Session {
-            hash: digest::digest(&digest::SHA256, token.as_bytes()),
+            tag: hmac::sign(&self.key, token.as_bytes()),
             created: Instant::now(),
         });
         Ok(token)
@@ -78,12 +88,11 @@ impl Sessions {
         if authorization.next().is_some() {
             return Err(ApiError::session_required());
         }
-        let hash = digest::digest(&digest::SHA256, token.as_bytes());
         let mut tokens = self.tokens.lock().map_err(|_| ApiError::storage())?;
         tokens.retain(|session| session.created.elapsed() < SESSION_TTL);
-        let index = tokens
-            .iter()
-            .position(|session| session.hash.as_ref() == hash.as_ref());
+        let index = tokens.iter().position(|session| {
+            hmac::verify(&self.key, token.as_bytes(), session.tag.as_ref()).is_ok()
+        });
         if let Some(index) = index {
             if revoke {
                 tokens.remove(index);
@@ -92,5 +101,29 @@ impl Sessions {
         } else {
             Err(ApiError::session_required())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn session_tags_verify_the_exact_bearer_and_preserve_revocation() {
+        let sessions = Sessions::new().unwrap();
+        let token = sessions.issue().unwrap();
+        let other = sessions.issue().unwrap();
+        let mut headers = HeaderMap::new();
+        let bearer = |token: &str| format!("Bearer {token}").parse().unwrap();
+        headers.insert(header::AUTHORIZATION, bearer(&token));
+        assert!(sessions.require(&headers).is_ok());
+        assert!(sessions.revoke(&headers).is_ok());
+        assert!(sessions.require(&headers).is_err());
+        headers.insert(header::AUTHORIZATION, bearer(&other));
+        assert!(sessions.require(&headers).is_ok());
+        let last = if other.ends_with('A') { 'B' } else { 'A' };
+        let altered = format!("{}{last}", &other[..42]);
+        headers.insert(header::AUTHORIZATION, bearer(&altered));
+        assert!(sessions.require(&headers).is_err());
     }
 }

@@ -20,6 +20,24 @@ pub(crate) struct ToolSchema {
     validator: Validator,
 }
 
+/// Compile and apply the same bounded offline schema as ordinary tool dispatch.
+pub struct ToolArgumentSchema(ToolSchema);
+
+impl ToolArgumentSchema {
+    pub fn compile(schema: &Value) -> Result<Self> {
+        Ok(Self(ToolSchema::compile(schema)?))
+    }
+
+    pub fn validate(&self, args: &Value) -> Result<()> {
+        self.0.validate(args)
+    }
+
+    /// Apply the same input limit the gateway gives this tool during a live run.
+    pub fn validate_for_tool(&self, server: &str, tool: &str, args: &Value) -> Result<()> {
+        self.0.validate_for_tool(server, tool, args)
+    }
+}
+
 /// Offline, bounded JSON Schema validation for full artifact output values.
 /// Callers supply their artifact-byte budget rather than a tool-argument limit.
 pub struct ArtifactSchema(ToolSchema);
@@ -80,6 +98,18 @@ impl ToolSchema {
 
     pub(crate) fn validate(&self, args: &Value) -> Result<()> {
         self.validate_with_byte_limit(args, ARG_BYTES)
+    }
+
+    pub(crate) fn validate_for_tool(&self, server: &str, tool: &str, args: &Value) -> Result<()> {
+        use crate::local;
+        let limit = if server == local::SERVER
+            && (tool == local::SELECT_TOOL || local::record_tool(tool))
+        {
+            local::SELECT_ARGUMENT_BYTES
+        } else {
+            ARG_BYTES
+        };
+        self.validate_with_byte_limit(args, limit)
     }
 
     pub(crate) fn validate_with_byte_limit(&self, args: &Value, max_bytes: usize) -> Result<()> {

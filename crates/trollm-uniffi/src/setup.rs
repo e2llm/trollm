@@ -15,6 +15,7 @@ use trollm_core::ExecutionPlan;
 use trollm_models::ModelEngine;
 
 pub const SETUP_FORMAT: &str = "trollm.flow-setup.v1";
+pub const SETUP_FORMAT_V2: &str = "trollm.flow-setup.v2";
 
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, uniffi::Enum,
@@ -39,6 +40,12 @@ pub struct FlowSetup {
     pub diagnostic_evaluation: Option<DiagnosticEvaluation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<SetupInput>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "sharing"
+    )]
+    pub sharing: Option<crate::sharing::Sharing>,
     pub models: BTreeMap<String, ModelSetup>,
     #[serde(default)]
     pub connections: BTreeMap<String, ConnectionSetup>,
@@ -90,6 +97,13 @@ pub enum InputKind {
     #[default]
     Text,
     Url,
+    Attachment,
+}
+
+fn sharing<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<crate::sharing::Sharing>, D::Error> {
+    crate::sharing::Sharing::deserialize(deserializer).map(Some)
 }
 
 fn input_fields<'de, D: serde::Deserializer<'de>>(
@@ -467,8 +481,24 @@ fn declarations(
 
 impl FlowSetup {
     pub fn validate(&self, plan: &ExecutionPlan) -> Result<()> {
-        if self.format != SETUP_FORMAT {
-            bail!("unsupported setup format; expected {SETUP_FORMAT}");
+        match self.format.as_str() {
+            SETUP_FORMAT if self.sharing.is_none() => {}
+            SETUP_FORMAT_V2 => {}
+            _ => bail!("unsupported setup format or sharing declaration"),
+        }
+        if let Some(sharing) = &self.sharing {
+            sharing.validate_input(self.input.as_ref())?;
+        } else if self
+            .input
+            .as_ref()
+            .and_then(|input| input.fields.as_ref())
+            .is_some_and(|fields| {
+                fields
+                    .iter()
+                    .any(|field| field.kind == InputKind::Attachment)
+            })
+        {
+            bail!("attachment fields require a sharing declaration");
         }
         if self.title.trim().is_empty()
             || self
@@ -1011,7 +1041,7 @@ tasks:
     #[test]
     fn invalid_fields_types_sources_and_sampling_reject() {
         for (pointer, invalid) in [
-            ("/format", json!("trollm.flow-setup.v2")),
+            ("/format", json!("trollm.flow-setup.v3")),
             ("/title", json!("  ")),
             ("/models/coder/label", json!("")),
             ("/models/coder/url", json!("http://example.org/model")),

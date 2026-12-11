@@ -1,9 +1,10 @@
 # Improve a flow on Linux and on a phone
 
-Start with a flow you can run locally and one change you want to evaluate.
-The v2 Android app lets the device owner choose which parts of
-a run to keep. The Linux CPU preview uses the same executor, so an author
-can work through a change on a workstation before trying it on the phone.
+Pick a result you can judge. If a workshop note says **Saturday at 10 AM,
+Studio 2**, a useful summary should keep both details. Save the note and
+that expectation before editing the prompt. You can compare answers on a
+workstation and take the better revision back to the phone to see how it
+feels in use.
 [Run on Android](INSTALL-ANDROID.md) · [Start the Linux desktop](../apps/desktop/README.md#install-and-start)
 
 ## From a run to a flow revision
@@ -21,16 +22,21 @@ can work through a change on a workstation before trying it on the phone.
 2. **Compare one change on Linux.** Inspect the original request and tool
    results. For a prompt edit, rerun that model call with the same upstream
    evidence and model settings. For a binding or graph edit, start the
-   revised flow on the same inputs. Use an independent label or observable
-   result to assess the answer. Check the recorded steps and tool calls to
-   see what the executor actually did.
+   revised flow on the same inputs. In 2.1, you can use a consenting run's
+   recorded tool responses to try a revised graph without repeating the
+   original operations. Start with exact matching and inspect the first
+   divergence. [Replay a flow with recorded tools](RECORDED-TOOL-REPLAY.md)
+
+   Compare the answers with the detail you marked in advance. If the flow
+   uses tools, also check which arguments it actually sent and which
+   results came back.
    [Flow authoring](FLOW-AUTHORING.md) · [Replay and scoring](../integrations/evidence/replay/README.md#compare-flow-revisions-with-fixed-weights)
 3. **Try the revision on the phone.** Save the author's installable flow
    bundle (`.tar`) to **Downloads** on the phone. In **Manage flows → Import
    flow file**, select that file. Open the flow and use its download button
    to get any missing models. Wait for **Models verified and saved**.
-   If the author supplied a `.gguf` file for private testing, **trollm
-   Diagnostics RC** also offers **Use local GGUF** in setup. Tap **Start run** and
+   A source-built diagnostic variant also offers **Use local GGUF** for a
+   matching test file. Tap **Start run** and
    review the result, elapsed time and observed memory use. To check
    recovery, interrupt a disposable read-only run and explicitly resume it
    from History. [Candidate handoff](../integrations/evidence/README.md) · [Android run history and recovery](../apps/android/README.md#run-history-and-recovery)

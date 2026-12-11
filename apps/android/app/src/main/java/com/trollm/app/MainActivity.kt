@@ -1,19 +1,38 @@
 package com.trollm.app
 
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
+import android.app.Activity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.trollm.app.ui.ConnectionsScreen
@@ -23,9 +42,17 @@ import com.trollm.app.ui.GenieProfileScreen
 import com.trollm.app.ui.InstallBundleScreen
 import com.trollm.app.ui.MoraySourceScreen
 import com.trollm.app.ui.RunScreen
+import com.trollm.app.ui.ShareIntakeDialog
+import com.trollm.app.ui.SingleFlowOption
+import com.trollm.app.ui.SingleFlowSetupDialog
+import com.trollm.app.ui.ThemeMode
 import com.trollm.app.ui.TrollmTheme
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import uniffi.trollm_uniffi.FlowInfo
+import uniffi.trollm_uniffi.RunPhaseApi
 
 private val NavigationSaver = listSaver<AppNavigation, Any?>(
     save = { it.savedValues() }, restore = { AppNavigation.restore(it) },
@@ -33,31 +60,55 @@ private val NavigationSaver = listSaver<AppNavigation, Any?>(
 
 class MainActivity : ComponentActivity() {
     private var notificationRun by mutableStateOf<String?>(null)
+    private lateinit var incomingShares: IncomingShareViewModel
     private var notificationFrozen by mutableStateOf(false)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        SelectedNativeLauncher.accept(this, intent)
-        readNotification(intent)
+        readEntryIntent(intent, acceptShare = true)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        SelectedNativeLauncher.accept(this, intent)
         enableEdgeToEdge()
         val runtime = RuntimeHolder.get(this)
         val history = RunHistory(this)
         val viewModels = ViewModelProvider(this)
         val runStarts = viewModels[RunStartViewModel::class.java]
         val frozenReplay = viewModels[FrozenReplayViewModel::class.java]
-        readNotification(intent)
+        incomingShares = viewModels[IncomingShareViewModel::class.java]
+        readEntryIntent(intent, acceptShare = savedInstanceState == null)
+        val modeStore = SingleFlowStore(this)
         val selectedAtCreation = notificationRun ?: history.selected()
+        val appearance = getSharedPreferences("appearance", MODE_PRIVATE)
         setContent {
-            TrollmTheme {
+            var themeMode by remember { mutableStateOf(ThemeMode.fromKey(appearance.getString("theme", null))) }
+            val darkTheme = themeMode.isDark(isSystemInDarkTheme())
+            LaunchedEffect(darkTheme) {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !darkTheme
+                    isAppearanceLightNavigationBars = !darkTheme
+                }
+            }
+            TrollmTheme(darkTheme = darkTheme) {
                 val keyboard = LocalSoftwareKeyboardController.current
                 val runStates = rememberSaveableStateHolder()
+                val scope = rememberCoroutineScope()
+                var modeActive by remember { mutableStateOf(modeStore.configured()) }
+                var modeSelection by remember { mutableStateOf(runCatching { modeStore.read() }.getOrNull()) }
+                var modeReady by remember { mutableStateOf(false) }
+                var modeError by remember { mutableStateOf<String?>(null) }
+                var showModeSetup by remember { mutableStateOf(false) }
+                var modeOptions by remember { mutableStateOf<List<SingleFlowOption>?>(null) }
+                var checkingMode by remember { mutableStateOf(false) }
+                var ownerExitRequested by rememberSaveable { mutableStateOf(false) }
                 val startRecord by runStarts.record.collectAsStateWithLifecycle()
+                val incoming by incomingShares.notice.collectAsStateWithLifecycle()
+                val staging by incomingShares.stage.collectAsStateWithLifecycle()
+                val startInFlight = startRecord?.phase.let {
+                    it == RunStartPhase.Pending || (it is RunStartPhase.Started && !it.acknowledged)
+                }
                 var navigation by rememberSaveable(stateSaver = NavigationSaver) {
                     mutableStateOf(selectedAtCreation?.let { AppNavigation.savedRun(it) }
                         ?: AppNavigation())
@@ -75,27 +126,158 @@ class MainActivity : ComponentActivity() {
                     if (next.page == AppPage.LIBRARY) history.select(null)
                     else next.runId?.let(history::select)
                 }
-                val back = { navigate(navigation.back()) }
+                val back = { if (!modeActive) navigate(navigation.back()) }
+                val auth = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+                    if (ownerExitRequested && result.resultCode == Activity.RESULT_OK && modeActive) {
+                        catchingOperation {
+                            modeStore.clear()
+                            modeReady = false
+                            modeActive = false
+                            modeSelection = null
+                            modeError = null
+                            navigate(AppNavigation())
+                        }.onFailure { modeError = "Single-flow mode could not be closed." }
+                    }
+                    ownerExitRequested = false
+                }
+                LaunchedEffect(showModeSetup) {
+                    if (!showModeSetup) return@LaunchedEffect
+                    StarterFlows.ensureInstalled(applicationContext, runtime)
+                    modeOptions = withContext(Dispatchers.IO) {
+                        runtime.listFlows().mapNotNull { flow ->
+                            catchingOperation {
+                                SingleFlowOption(flow, runtime.flowInstallationSha256(flow.sha256),
+                                    runtime.flowSetup(flow.sha256)?.let(FlowSetup::parse),
+                                    runtime.flowUsesRemoteTools(flow.sha256))
+                            }.getOrNull()
+                        }
+                    }
+                }
+                LaunchedEffect(modeActive, modeSelection?.installation) {
+                    if (!modeActive) return@LaunchedEffect
+                    modeReady = false
+                    catchingOperation {
+                        val selected = checkNotNull(modeSelection)
+                        val recovered = withContext(Dispatchers.IO) {
+                            check(runtime.flowInstallationSha256(selected.flow.sha256) == selected.installation)
+                            check(selected.allowRemote || !runtime.flowUsesRemoteTools(selected.flow.sha256))
+                            val candidate = if (selected.attempt == null) null else {
+                                val candidates = selected.runId?.let(::listOf) ?: history.ids()
+                                val matches = candidates.filter { id ->
+                                    catchingOperation {
+                                        runtime.androidRunAttempt(id) == selected.attempt &&
+                                            runtime.androidRunInstallation(id) == selected.installation
+                                    }.getOrDefault(false)
+                                }
+                                check(matches.size == 1) { "The last start is still unconfirmed." }
+                                matches.single()
+                            }
+                            candidate
+                        }
+                        if (recovered != null && recovered != selected.runId && modeActive) {
+                            modeStore.save(selected.copy(runId = recovered))
+                        }
+                        val restoreDraft = selected.attempt == null && navigation.page == AppPage.FLOW &&
+                            navigation.flow == selected.flow && navigation.runId == null &&
+                            navigation.sourceInstallation == null && navigation.runScreenKey?.startsWith("flow:") == true
+                        if (!restoreDraft) {
+                            val key = "flow:${selected.attempt ?: UUID.randomUUID()}"
+                            navigate(AppNavigation.flow(selected.flow, key).copy(runId = recovered))
+                        }
+                        modeReady = true
+                    }.onFailure {
+                        modeError = "The selected bundle or last run could not be verified. Use Owner exit to review it."
+                    }
+                }
                 fun openFrozen(selection: ModelCheckSelection?) {
+                    if (modeActive) return
                     if (selection != null || navigation.page != AppPage.FROZEN_REPLAY) {
                         frozenReplay.open(selection)
                     }
                     navigate(navigation.frozenReplay(fromFlow = selection != null))
                 }
                 fun openCapturedReplay(runId: String, eventSeq: ULong) {
+                    if (modeActive) return
                     frozenReplay.openCaptured(runId, eventSeq)
                     navigate(navigation.frozenReplay(fromFlow = true))
                 }
-                fun openFlow(flow: FlowInfo, installation: String? = null, association: String? = null) {
-                    navigate(AppNavigation.flow(flow, "flow:${UUID.randomUUID()}", installation, association))
+                fun openFlow(
+                    flow: FlowInfo, installation: String? = null, association: String? = null,
+                    sharedDraft: ShareDraft? = null,
+                ) {
+                    if (modeActive && (modeSelection?.flow != flow || installation != null ||
+                            navigation.runId != null || startInFlight)) return
+                    navigate(AppNavigation.flow(flow, "flow:${UUID.randomUUID()}", installation, association)
+                        .copy(sharedDraft = sharedDraft?.save()))
+                }
+                val notice = incoming
+                var shareTargets by remember(notice) { mutableStateOf<List<ShareTarget>?>(null) }
+                LaunchedEffect(navigation.page, modeActive, modeReady) {
+                    if (navigation.page == AppPage.IMPORT) return@LaunchedEffect
+                    catchingOperation {
+                        withContext(Dispatchers.IO) {
+                            val enabled = (!modeActive || modeReady && modeSelection?.allowIncoming == true) &&
+                                runtime.listFlows().any { flow ->
+                                if (modeActive && flow != modeSelection?.flow) return@any false
+                                catchingOperation {
+                                    runtime.flowSetup(flow.sha256)?.let(FlowSetup::parse)
+                                        ?.sharing?.receive?.any { "*/*" in it.mimeTypes } == true
+                                }.getOrDefault(false)
+                            }
+                            val generic = ComponentName(applicationContext, "com.trollm.app.GenericFlowShare")
+                            val typed = ComponentName(applicationContext, "com.trollm.app.TypedFlowShare")
+                            val enabledState = PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                            val disabledState = PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                            val flags = PackageManager.DONT_KILL_APP
+                            val genericState = if (enabled) enabledState else disabledState
+                            val typedState = if (enabled) disabledState else enabledState
+                            if (packageManager.getComponentEnabledSetting(generic) != genericState ||
+                                packageManager.getComponentEnabledSetting(typed) != typedState) {
+                                packageManager.setComponentEnabledSettings(listOf(
+                                    PackageManager.ComponentEnabledSetting(generic, genericState, flags),
+                                    PackageManager.ComponentEnabledSetting(typed, typedState, flags),
+                                ))
+                            }
+                        }
+                    }
+                }
+                LaunchedEffect(notice, modeActive, modeReady, navigation.runId) {
+                    val share = notice?.share ?: return@LaunchedEffect
+                    if (modeActive && (!modeReady || modeSelection?.allowIncoming != true || navigation.runId != null ||
+                            runCatching { modeStore.read()?.attempt != null }.getOrDefault(true))) {
+                        shareTargets = emptyList()
+                        return@LaunchedEffect
+                    }
+                    catchingOperation {
+                        StarterFlows.ensureInstalled(applicationContext, runtime)
+                        withContext(Dispatchers.IO) {
+                            runtime.listFlows().mapNotNull { flow ->
+                                if (modeActive && flow != modeSelection?.flow) return@mapNotNull null
+                                catchingOperation {
+                                    runtime.flowSetup(flow.sha256)?.let { FlowSetup.parse(it).matchShare(flow, share) }
+                                        ?.copy(installation = runtime.flowInstallationSha256(flow.sha256),
+                                            usesRemote = runtime.flowUsesRemoteTools(flow.sha256))
+                                }.getOrNull()
+                            }
+                        }
+                    }.onSuccess { shareTargets = it }.onFailure { shareTargets = emptyList() }
+                }
+                val visibleShare = navigation.sharedDraft?.let { runCatching { ShareDraft.restore(it) }.getOrNull() }
+                LaunchedEffect(visibleShare?.filesId) {
+                    incomingShares.keepVisibleDraft(applicationContext, visibleShare?.filesId)
+                }
+                LaunchedEffect(staging) {
+                    val ready = staging as? IncomingShareViewModel.Stage.Ready ?: return@LaunchedEffect
+                    incomingShares.openStaged(ready)?.let { openFlow(ready.flow, sharedDraft = it) }
                 }
                 LaunchedEffect(Unit) {
+                    if (modeActive) return@LaunchedEffect
                     val restored = navigation.reconcileSelectedRun(selectedAtCreation)
                     if (restored != navigation) navigate(restored)
                 }
                 LaunchedEffect(notificationRun) {
                     notificationRun?.let {
-                        navigate(AppNavigation.savedRun(it))
+                        if (!modeActive) navigate(AppNavigation.savedRun(it))
                         notificationRun = null
                     }
                 }
@@ -112,8 +294,24 @@ class MainActivity : ComponentActivity() {
                         runStarts.acknowledge(record.screenKey, checkNotNull(navigation.runId))
                     }
                 }
-                BackHandler(navigation.page != AppPage.LIBRARY) { back() }
-                when (navigation.page) {
+                BackHandler(modeActive || navigation.page != AppPage.LIBRARY) { back() }
+                Column(Modifier.fillMaxSize()) {
+                    if (modeActive) {
+                        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp)) {
+                            TextButton(
+                                enabled = !startInFlight && !checkingMode,
+                                onClick = {
+                                    ownerExitRequested = catchingOperation {
+                                        requestOwnerCredential(this@MainActivity, auth)
+                                    }.getOrDefault(false)
+                                    if (!ownerExitRequested) modeError = "Set a device screen lock in Android settings to confirm Owner exit."
+                                },
+                            ) { Text("Owner exit") }
+                        }
+                        if (modeError != null) Text(checkNotNull(modeError), Modifier.padding(horizontal = 20.dp))
+                    }
+                    if (!modeActive || modeReady && navigation.page == AppPage.FLOW &&
+                        navigation.flow == modeSelection?.flow && navigation.sourceInstallation == null) when (navigation.page) {
                     AppPage.MORAY -> MoraySourceScreen(runtime, onOpen = { saved ->
                         val installed = saved.getJSONObject("installation")
                         openFlow(
@@ -143,6 +341,36 @@ class MainActivity : ComponentActivity() {
                                 runStartViewModel = runStarts,
                                 sourceInstallation = screen.sourceInstallation,
                                 sourceAssociation = screen.sourceAssociation,
+                                sharedDraft = visibleShare,
+                                operatorInstallation = modeSelection?.installation.takeIf { modeActive },
+                                operatorShare = modeActive && modeSelection?.allowOutgoing == true,
+                                onStartAnother = if (modeActive) {
+                                    {
+                                        if (!checkingMode) {
+                                            checkingMode = true
+                                            scope.launch {
+                                                try {
+                                                    val selected = withContext(Dispatchers.IO) {
+                                                        val current = checkNotNull(modeStore.read())
+                                                        val id = checkNotNull(screen.runId)
+                                                        val status = runtime.pollStatus(id)
+                                                        check(!status.workerActive && (status.phase is RunPhaseApi.Succeeded ||
+                                                            status.phase is RunPhaseApi.Failed))
+                                                        check(runtime.androidRunAttempt(id) == current.attempt)
+                                                        check(runtime.flowInstallationSha256(current.flow.sha256) == current.installation)
+                                                        current.copy(attempt = null, runId = null).also(modeStore::save)
+                                                    }
+                                                    modeSelection = selected
+                                                    modeError = null
+                                                    history.select(null)
+                                                    navigate(AppNavigation.flow(selected.flow, "flow:${UUID.randomUUID()}"))
+                                                } catch (failure: Exception) {
+                                                    modeError = "Could not prepare a fresh session. Ask the owner to review the saved run."
+                                                } finally { checkingMode = false }
+                                            }
+                                        }
+                                    }
+                                } else null,
                                 onRunStarted = { id ->
                                     // Keep the composition key and startup diagnostics. A
                                     // later notification must not be replaced by an old callback.
@@ -155,16 +383,25 @@ class MainActivity : ComponentActivity() {
                                 onFrozenReplay = ::openFrozen,
                                 onCapturedReplay = ::openCapturedReplay,
                                 onOpenConnection = { server, endpoint ->
-                                    navigate(navigation.connections(server, endpoint))
+                                    if (!modeActive) navigate(navigation.connections(server, endpoint))
                                 },
                             )
                         }
                     }
                     AppPage.LIBRARY -> FlowListScreen(
                         runtime = runtime,
+                        themeMode = themeMode,
+                        onChooseTheme = { selected ->
+                            themeMode = selected
+                            appearance.edit().putString("theme", selected.key).apply()
+                        },
                         runIds = history.ids(),
                         onOpenRun = { navigate(AppNavigation.savedRun(it)) },
                         onRunFlow = { openFlow(it) },
+                        onSingleFlow = {
+                            modeError = null
+                            showModeSetup = true
+                        },
                         onInstall = { navigate(AppNavigation(page = AppPage.IMPORT)) },
                         onMoray = { navigate(AppNavigation(page = AppPage.MORAY)) },
                         onConnections = { navigate(navigation.connections()) },
@@ -174,7 +411,81 @@ class MainActivity : ComponentActivity() {
                         } else null,
                     )
                 }
+                }
+                if (showModeSetup && !modeActive) {
+                    SingleFlowSetupDialog(modeOptions, deviceCredentialReady(this@MainActivity),
+                        modeError,
+                        onSelect = { selected ->
+                            if (!checkingMode) {
+                                checkingMode = true
+                                scope.launch {
+                                    catchingOperation {
+                                        check(!startInFlight && startRecord?.phase !is RunStartPhase.Unconfirmed)
+                                        check(staging == null)
+                                        check(!FrozenReplayLaunch.startInFlight)
+                                        withContext(Dispatchers.IO) {
+                                            check(runtime.flowInstallationSha256(selected.flow.sha256) == selected.installation)
+                                            check(selected.allowRemote || !runtime.flowUsesRemoteTools(selected.flow.sha256))
+                                            SelectedNativeLauncher.withIdleLauncher {
+                                                check(!runtime.hasActiveRun())
+                                                modeStore.save(selected)
+                                            }
+                                        }
+                                        showModeSetup = false
+                                        modeSelection = selected
+                                        modeReady = false
+                                        modeActive = true
+                                        modeError = null
+                                        notice?.let(incomingShares::dismiss)
+                                    }.onFailure {
+                                        modeError = "Finish or review the previous run and verify this bundle before enabling single-flow mode."
+                                    }
+                                    checkingMode = false
+                                }
+                            }
+                        },
+                        onDismiss = { if (!checkingMode) { showModeSetup = false; modeError = null } },
+                    )
+                }
+                if (notice != null && !startInFlight && !showModeSetup &&
+                    (!modeActive || modeReady && modeSelection?.allowIncoming == true)) {
+                    ShareIntakeDialog(
+                        incoming = notice.share,
+                        matches = shareTargets,
+                        busy = staging == IncomingShareViewModel.Stage.Copying,
+                        error = (staging as? IncomingShareViewModel.Stage.Failed)?.message,
+                        onSelect = { target ->
+                            val text = target.text
+                            if (text != null) {
+                                openFlow(target.flow, sharedDraft = ShareDraft(target.mapping.input, text,
+                                    installation = target.installation))
+                                incomingShares.dismiss(notice)
+                            } else {
+                                incomingShares.stageFiles(applicationContext, runtime, notice, target)
+                            }
+                        },
+                        onDismiss = { incomingShares.dismiss(notice) },
+                    )
+                }
+
             }
+        }
+    }
+
+    private fun readEntryIntent(intent: Intent, acceptShare: Boolean) {
+        val store = SingleFlowStore(this)
+        val restricted = store.configured()
+        if (!restricted) {
+            SelectedNativeLauncher.accept(this, intent)
+            readNotification(intent)
+        } else {
+            notificationRun = null
+            notificationFrozen = false
+            intent.removeExtra(RunService.EXTRA_RUN_ID)
+            intent.removeExtra(RunService.EXTRA_FROZEN_REPLAY)
+        }
+        if (acceptShare && (!restricted || runCatching { store.read()?.allowIncoming == true }.getOrDefault(false))) {
+            incomingShares.receive(this, intent)
         }
     }
 

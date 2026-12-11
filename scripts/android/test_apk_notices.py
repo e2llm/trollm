@@ -78,6 +78,7 @@ class ApkNoticesTest(unittest.TestCase):
             ndk = root / 'ndk'
             ndk.mkdir()
             (ndk / 'NOTICE').write_text('Synthetic NDK notice\n')
+            (ndk / 'source.properties').write_text('Pkg.Revision = 28.2.13676358\n')
             android = {'components': [{'coordinate': 'fixture:android:1',
                 'licenses': [{'name': 'Apache-2.0', 'url': 'https://example.org/license'}],
                 'notices': []}]}

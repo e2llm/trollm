@@ -39,16 +39,31 @@ internal object SelectedNativeLauncher {
     private val handles = mutableMapOf<String, SelectedNativeRun>()
     private val hashPattern = Regex("[a-f0-9]{64}")
 
+    private var outstandingRequests = 0
+
+    /** Serialize mode admission with acceptance of the private launcher entry. */
+    @Synchronized
+    fun withIdleLauncher(save: () -> Unit) {
+        check(outstandingRequests == 0) { "Finish the private launcher request first." }
+        save()
+    }
+
+    @Synchronized
     fun accept(context: Context, intent: Intent) {
-        if (intent.action != ACTION) return
+        if (intent.action != ACTION || SingleFlowStore(context).configured()) return
         val key = intent.getStringExtra(EXTRA)
         intent.removeExtra(EXTRA)
         if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0 ||
             key == null || !hashPattern.matches(key)) return
         val app = context.applicationContext
+        outstandingRequests++
         try {
-            executor.execute { process(app, key) }
+            executor.execute {
+                try { process(app, key) }
+                finally { synchronized(this) { outstandingRequests-- } }
+            }
         } catch (_: RejectedExecutionException) {
+            outstandingRequests--
             // No claim is created for a request that never enters the queue.
         }
     }
@@ -113,6 +128,7 @@ internal object SelectedNativeLauncher {
     }
 
     private fun process(context: Context, key: String) {
+        if (SingleFlowStore(context).configured()) return
         val directory = File(context.filesDir, "trollm/selected-launcher")
         val parent = runCatching { Os.lstat(directory.path) }.getOrNull() ?: return
         if (!OsConstants.S_ISDIR(parent.st_mode) || parent.st_uid != android.os.Process.myUid() ||

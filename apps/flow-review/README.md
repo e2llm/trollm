@@ -2,24 +2,19 @@
 
 ![A flow graph with the selected step's instructions open in the inspector](../../docs/screenshots/flow-review.png)
 
-A self-hostable browser companion for reviewing LLM-authored flow packages.
-Open a package, read its purpose and business phases, inspect the graph and
-instructions, comment, and export feedback for the authoring LLM. Load a revised
-package to compare changes. The application does not execute or edit flows.
+Open a flow in your browser to see what will happen when you run it. Try
+**Check a total** and click the comparison step. Its inspector shows where
+the two numbers come from and which calculator operation the runtime will
+call. You can explore a package and leave comments without downloading a
+model, signing in to MCP or starting any of its tools.
 
-The UI targets desktop monitors. It uses the full window: navigation on the left,
-a graph canvas in the center and a separately scrolling inspector on the right.
-Open the phase containing the entry step, or choose another phase or All nodes.
-The default view keeps labels readable; use **Fit graph** for the whole path,
-**Read selected node** to return to readable detail, and the minimap or drag to
-move around. Arrows show branches and recovery; outside-phase cards navigate to
-their actual source nodes. The inspector has Node, Package, Source, Feedback and
-Changes tabs. A window at least 1180 pixels wide is expected.
-
-The [design and implementation record](../../docs/flow-review/README.md) explains
-the contracts and exact validation status. This component is separate from the
-Android app. Its server reuses trollm's Rust readers and validators; it needs no
-models, Android SDK, MCP accounts or LLM API key.
+Use a desktop window at least 1180 pixels wide. Pick a phase on the left,
+follow the arrows in the graph, and read the selected step on the right.
+**Fit graph** shows the whole route. **Read selected node** brings the
+instructions back into view. For a review, use **Feedback** to collect
+comments for the author, then load the next package and open **Changes**
+to compare revisions. Run the flow in the Android or desktop app when
+you're ready. [Viewer design and package contracts](../../docs/flow-review/README.md)
 
 ## Get the public image
 

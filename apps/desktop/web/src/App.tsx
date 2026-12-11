@@ -168,7 +168,7 @@ function Desktop({
     setPending(next);
   }
 
-  async function start(flowSha256: string, input: string) {
+  async function start(flowSha256: string, input: string, recordToolCalls: boolean) {
     if (pendingRef.current) return "Review the earlier start in run history.";
     let newRequest: PendingStart;
     try {
@@ -180,7 +180,7 @@ function Desktop({
     setStarting(true);
     try {
       const run = await api<Pick<Run, "id" | "phase">>("/runs", {
-        ...json("POST", { ...newRequest, input }),
+        ...json("POST", { ...newRequest, input, ...(recordToolCalls ? { recordToolCalls } : {}) }),
         signal: AbortSignal.timeout(30_000),
       });
       if (!run?.id) throw new Error("No run ID");
@@ -212,7 +212,7 @@ function Desktop({
   } else if (route.kind === "flow" && route.id) {
     body = <Prepare key={route.id} api={api} sha={route.id} draft={drafts.get(route.id) ?? emptyDraft}
       updateDraft={(draft) => setDrafts((old) => new Map(old).set(route.id, draft))}
-      pending={!!pending} starting={starting} start={(input) => start(route.id, input)} />;
+      pending={!!pending} starting={starting} start={(input, recordToolCalls) => start(route.id, input, recordToolCalls)} />;
   } else if (route.kind === "inspect" && route.id) {
     body = <Inspect key={route.id} api={api} sha={route.id} title={title(route.id)} />;
   } else if (route.kind === "run" && route.id) {

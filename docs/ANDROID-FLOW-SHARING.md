@@ -1,0 +1,161 @@
+# Share into a flow on Android
+
+Have a note open in another app? In trollm 2.1 you can send it straight to
+the summary starter. Select the passage, tap Android’s **Share**, then choose
+**trollm**.
+
+1. In **Open shared input**, choose **Summarize text**. trollm offers the
+   installed flows that accept what you shared.
+2. Read the passage on the setup screen. You can edit it, prepare the model
+   and tap **Start run** when it looks right. You can also return to the
+   library before starting the worker.
+3. Read the answer. **Share result** opens Android’s chooser so you can send
+   it to another app. **Copy answer** is also available in the ordinary run
+   screen.
+
+<a href="screenshots/android/07-shared-text.png"><img src="screenshots/android/07-shared-text.png" width="225" alt="Choosing a flow for a shared note on Android"></a>
+
+To ask about a page, share one HTTP or HTTPS address to **Browse and
+summarize**. Check **Page URL**, the browser name and its E2LLM connection,
+then start the flow. If an app sends more than the address, paste the URL
+into the field yourself. [Set up a connected browser](INSTALL-ANDROID.md#browser-workflows)
+
+## Try sharing a file
+
+The **Inspect shared files** example shows a file’s MIME type, byte count
+and SHA-256 entirely on your device. It needs no model download. Open the
+bundle’s repository file page, use its download button, then choose
+**Manage flows → Import flow file** on your phone.
+[Get the file inspector bundle](../examples/shared-file-inspection.tar)
+
+From your file manager, share a photo or a PDF to **Inspect shared files**.
+Check the size in the draft and tap **Start run**. At the end, tap **View
+file-inventory** to read the JSON or **Share file-inventory** to send it
+to a destination you choose.
+The example accepts up to eight files, 8 MiB total. It checks headers for
+familiar image, audio and PDF formats and treats other files as opaque bytes.
+
+To rebuild the same bundle from source, run this command in a checkout.
+
+```sh
+python3 scripts/android/make_starter_bundles.py --attachment-example --output /tmp/shared-file-inspection.tar
+```
+
+[See the inventory on Android](screenshots/android/08-file-result.png) · [Read the file inspector source](../flows/diagnostics/shared-file-inspection/)
+
+## Declare a flow's capabilities
+
+Use `trollm.flow-setup.v2` in the root's pinned setup descriptor.
+The optional `sharing` object uses version 1. Existing v1 descriptors still
+load on newer builds. Earlier APKs refuse a v2 descriptor at bundle import.
+If you need to support those APKs, keep the original v1 bundle available
+as a separate revision. The bundled text and browser starters use v2 in this
+build and retain the prior installed revision on upgrade.
+[Setup schema](../schemas/flow-setup.v2.schema.json)
+
+```json
+{
+  "version": 1,
+  "receive": [
+    {
+      "mimeTypes": ["text/plain", "text/uri-list"],
+      "as": "url",
+      "input": "url",
+      "maxItems": 1,
+      "maxBytes": 8192
+    }
+  ],
+  "send": [{"source": "report", "mimeType": "text/plain"}]
+}
+```
+
+A receive mapping names one input and declares a byte limit for the whole share.
+A `text` mapping uses `text/plain` and targets a text field or `$text`
+for the legacy single text input. A `url` mapping targets a declared URL field
+and accepts one address. Use `text/uri-list` for an address on its own line.
+MIME ranges for the same transport representation must be disjoint. The app can offer several
+different installed flows for a share that fits more than one declaration.
+
+An `attachment` mapping targets a declared `kind: attachment` field. A
+direct `local.inspect_attachments` task binds that field as `reference`, fixes
+`inputKey` to the field name and fixes `exportOriginal` to a boolean.
+Android stages streams after you select a flow. **Start run** verifies the
+staged receipt and adopts the bytes into that run. A cold **Resume saved run**
+uses those copies after the sender's grant ends. Preparing or reopening a
+draft does not start the worker. The next explicit run entry collects eligible
+private drafts that no screen or pending start owns.
+[Example flow](../flows/diagnostics/shared-file-inspection/)
+
+A report share requires a task that produces a report on a successful exit.
+An artifact share names a complete recorded JSON output whose latest write
+passed verification in the same producing task attempt. A flow accepting one
+attachment can additionally name `shared-original` when its direct inspector
+fixes `exportOriginal: true`. For that output, use the single declared MIME
+or `application/octet-stream`. The chosen recipient receives an Android
+read-only URI scoped to the recorded result. The URI does not expose internal
+run directories or other artifacts.
+
+## Temporary diagnostic shares and saved files
+
+**Share** creates an app-private diagnostic copy with one hour for new reads
+on the current device boot. Android also controls how long its recipient grant
+lasts. A recipient that already opened the file can finish reading it. The next
+explicit Start, Resume or frozen replay Start collects expired copies and
+abandoned incoming drafts while preserving the draft being admitted.
+**Save** writes a durable file to the location you choose. It stays available
+under that location's own retention policy. Pre-upgrade diagnostic links stay
+under the original Android grant so a new app version cannot prematurely
+expire a recipient's access.
+
+## Prepare one flow for an operator
+
+Use single-flow mode when you want to hand someone a phone for one job.
+
+1. Prepare that flow’s models and connections and make sure Android has a
+   screen lock. From the library, choose **Manage flows → Single-flow mode**
+   and select the installed bundle revision.
+2. Choose whether the person using it may receive shared input, share a
+   declared result, or use that flow’s remote tools. They see its input,
+   Start or Resume, progress, Cancel and result.
+3. When the worker finishes, **Start another** opens a fresh session. To
+   return to the library and retained history, choose **Owner exit** and
+   confirm the device screen lock.
+
+If the app reopens, it can return to the saved run after verifying its bundle
+and receipt. Resume still takes a tap. An unavailable revision or an
+unconfirmed Start requires the owner’s attention. Android continues to
+control Home, Settings and the system share sheet.
+
+## Saving tool evidence on Android
+
+An ordinary installed flow with tool tasks offers **Save tool calls and
+results** before Start. That includes bundled and imported flows whose
+verified task registry grants tools. Each fresh run starts with recording
+off. The person starting the run decides whether to keep original tool
+arguments and results on this device for replay. The extra run details setting
+independently controls diagnostic capture. An explicit Resume continues an
+existing run with its original recording choice. Single-flow operator sessions
+and managed source runs use their existing retention settings.
+
+## Device acceptance
+
+Use one installed candidate and note its exact APK and flow identities.
+Check cold and warm Sharesheet entry with an editable text passage, a browser
+URL, a nonmatching type and two matching flows. Rotate during intake and
+during Start. Cancel the chooser and repeat the same share. Confirm that just
+opening a shared draft records no worker or tool call. Complete the text flow
+and choose a recipient for its report.
+
+Exercise ClipData and stream extras with overlapping items, one mixed file
+share, a mismatched header, a revoked grant, a truncated stream and a stream
+over the flow limit. Leave a draft, start a new run and confirm its eligible
+scratch is reclaimed. Stop the app after a shared file has been adopted,
+reopen and explicitly resume. Confirm the inventory references the original
+digests. Share the permitted artifact and check that the receiving app can
+still read it after a later start.
+
+Enable single-flow mode while idle and confirm an active run blocks entry.
+Check Back, notifications, an incoming share with sharing disabled, repeated
+share delivery during a session, process restart and a missing bundle.
+Start a fresh session, then confirm the previous input and result are hidden.
+Check owner exit with a missing model or unreachable configured service.

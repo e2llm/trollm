@@ -16,6 +16,10 @@ import make_starter_bundles as fixture
 
 
 class StarterBundles(unittest.TestCase):
+    def test_downloadable_file_inspector_matches_its_flow_sources(self):
+        download = fixture.REPO / "examples/shared-file-inspection.tar"
+        self.assertEqual(download.read_bytes(), fixture.build_attachment_example())
+
     def unpack(self, starter="text-summary"):
         with tarfile.open(fileobj=io.BytesIO(fixture.build_bundle(starter=starter)), mode="r:") as archive:
             return {member.name: archive.extractfile(member).read() for member in archive}
@@ -60,7 +64,7 @@ class StarterBundles(unittest.TestCase):
         files = self.unpack()
         plan = yaml.safe_load(files["text-summary.flow.yaml"])
         setup = json.loads(files["setup.json"])
-        for name, value in (("execution-plan.v1.schema.json", plan), ("flow-setup.v1.schema.json", setup)):
+        for name, value in (("execution-plan.v1.schema.json", plan), ("flow-setup.v2.schema.json", setup)):
             Draft202012Validator(json.loads((fixture.REPO / "schemas" / name).read_text())).validate(value)
         self.assertEqual(setup["title"], "Summarize text")
         self.assertEqual(setup["connections"], {})
@@ -142,7 +146,7 @@ class StarterBundles(unittest.TestCase):
         setup = json.loads(files["setup.json"])
         registry = yaml.safe_load(files[manifest["taskRegistry"]])
         for schema, value in (("execution-plan.v1.schema.json", plan),
-                              ("flow-setup.v1.schema.json", setup)):
+                              ("flow-setup.v2.schema.json", setup)):
             Draft202012Validator(json.loads((fixture.REPO / "schemas" / schema).read_text())).validate(value)
         self.assertEqual(plan["setup"]["sha256"], hashlib.sha256(files["setup.json"]).hexdigest())
         self.assertEqual(setup["models"], MODELS)
@@ -156,7 +160,7 @@ class StarterBundles(unittest.TestCase):
                                 "require": ["tabId"], "forbid": ["sessionId", "selector"]},
         })
         tasks = registry["tasks"]
-        self.assertEqual((plan["version"], registry["version"]), (6, 6))
+        self.assertEqual((plan["version"], registry["version"]), (7, 6))
         self.assertEqual(plan["limits"]["maxSteps"], 3)
         self.assertEqual(plan["limits"]["maxReasonerCalls"], 1)
         expected_chain = (("open_page", "open-page", "read_page"),

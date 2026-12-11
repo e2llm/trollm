@@ -18,6 +18,8 @@ import org.json.JSONObject
 import uniffi.trollm_uniffi.DiagnosticArchiveBudget
 import uniffi.trollm_uniffi.DiagnosticLevel
 import uniffi.trollm_uniffi.TrollmRuntime
+import uniffi.trollm_uniffi.VerifiedAndroidRunOptions
+import uniffi.trollm_uniffi.VerifiedRunCapture
 
 internal data class RunStartRequest(
     val flowSha: String,
@@ -30,6 +32,10 @@ internal data class RunStartRequest(
     val diagnosticLevel: DiagnosticLevel = DiagnosticLevel.OFF,
     val diagnosticBudget: DiagnosticArchiveBudget = DiagnosticArchiveBudget.COMPACT,
     val modelCheck: ModelCheckSelection? = null,
+    val verifiedInstallation: String? = null,
+    val shareDraftId: String? = null,
+    val operatorAttempt: String? = null,
+    val recordToolCalls: Boolean = false,
 )
 
 internal data class RunStartResult(val runId: String, val warning: UiError?)
@@ -166,6 +172,8 @@ private suspend fun startAndRecord(
 ): RunStartResult = withContext(Dispatchers.IO) {
     val installation = request.sourceInstallation
     val association = checkRunStartPreflight {
+        RunTemporaryStorage.sweep(context, request.shareDraftId)
+        check(!request.recordToolCalls || request.verifiedInstallation != null)
         check(!runtime.hasActiveRun()) { "Finish or cancel the active run before starting another." }
         if (installation != null) runInterruptible {
             MoraySource.authorizeFreshStart(context, JSONObject(checkNotNull(request.sourceAssociation)))
@@ -179,7 +187,34 @@ private suspend fun startAndRecord(
     val executionInput = if (request.declaredSource) request.originalInput else request.submittedInput
     val configuration = request.configuration
     val checkModel = request.modelCheck
-    val id = if (checkModel != null) {
+    val verifiedInstallation = request.verifiedInstallation
+    val id = if (verifiedInstallation != null) {
+        val protection = checkRunStartPreflight {
+            check(installation == null && checkModel == null)
+            check(!request.recordToolCalls || request.operatorAttempt == null)
+            request.shareDraftId?.let { ShareDraftStore.retain(context, it) }
+        }
+        protection.use {
+            val capture = checkRunStartPreflight {
+                if (request.diagnosticLevel == DiagnosticLevel.OFF) null else VerifiedRunCapture(
+                    request.diagnosticLevel, DeviceDiagnostics.identity(context), request.diagnosticBudget,
+                )
+            }
+            checkRunStartPreflight {
+                val store = SingleFlowStore(context)
+                if (request.operatorAttempt != null) {
+                    val selection = checkNotNull(store.read())
+                    check(selection.attempt == null && selection.runId == null &&
+                        selection.flow.sha256 == request.flowSha && selection.installation == verifiedInstallation)
+                    check(selection.allowRemote || !runtime.flowUsesRemoteTools(request.flowSha))
+                    store.save(selection.copy(attempt = request.operatorAttempt))
+                } else check(!store.configured())
+            }
+            runtime.startVerifiedAndroidRun(request.flowSha, executionInput, configuration,
+                VerifiedAndroidRunOptions(verifiedInstallation, request.shareDraftId, request.operatorAttempt,
+                    capture, request.recordToolCalls))
+        }
+    } else if (checkModel != null) {
         val (device, modelConfiguration) = checkRunStartPreflight {
             check(BuildConfig.DIAGNOSTIC)
             DeviceDiagnostics.identity(context) to checkModel.configuration()
@@ -197,7 +232,15 @@ private suspend fun startAndRecord(
         if (configuration == null) runtime.startSourceRun(request.flowSha, installation, executionInput, checkNotNull(association))
         else runtime.startSourceRunConfigured(request.flowSha, installation, executionInput, configuration, checkNotNull(association))
     }
-    val storageError = catchingOperation { RunHistory(context).record(id) }.exceptionOrNull()
+    val storageError = catchingOperation {
+        if (request.operatorAttempt != null) {
+            val store = SingleFlowStore(context)
+            val selection = checkNotNull(store.read())
+            check(selection.attempt == request.operatorAttempt)
+            store.save(selection.copy(runId = id))
+        }
+        RunHistory(context).record(id)
+    }.exceptionOrNull()
     val serviceError = catchingOperation { RunService.start(context, id) }.exceptionOrNull()
     RunStartResult(id, combineUiErrors(
         storageError?.let { operationError(UiOperation.SAVE_HISTORY, it) },

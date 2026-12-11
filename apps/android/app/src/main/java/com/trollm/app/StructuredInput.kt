@@ -44,7 +44,7 @@ object StructuredInput {
         fields.forEach {
             require(Regex("[a-zA-Z_][a-zA-Z0-9_]{0,31}").matches(it.key)) { "Input field key is invalid." }
             require(it.label.isNotBlank()) { "Input field label is missing." }
-            require(it.kind == "text" || it.kind == "url") { "Input field kind is unsupported." }
+            require(it.kind in setOf("text", "url", "attachment")) { "Input field kind is unsupported." }
             require(it.maxLength in 1..16384) { "Input field length limit is invalid." }
         }
     }
@@ -102,7 +102,7 @@ object StructuredInput {
         return serialize(fields, strings, "")
     }
 
-    private fun validUrl(value: String): Boolean = try {
+    internal fun validUrl(value: String): Boolean = try {
         val uri = URI(value)
         uri.scheme?.lowercase() in setOf("http", "https") && !uri.host.isNullOrBlank() &&
             uri.rawUserInfo == null && uri.port in -1..65535

@@ -299,6 +299,11 @@ pub struct ModelCallTiming {
 }
 
 pub trait ModelSlot: Send {
+    /// Digest of the locally verified weights loaded by this slot, if known.
+    fn verified_weight_sha256(&self) -> Option<&str> {
+        None
+    }
+
     /// A hosted service receives a bounded output allowance. It reports actual
     /// input token usage after generation, since it owns the tokenizer.
     fn limit_output_to_remaining_tokens(&self) -> bool {

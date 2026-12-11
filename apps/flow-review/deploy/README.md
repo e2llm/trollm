@@ -1,9 +1,11 @@
 # Run the flow review companion
 
 The public image is **`ghcr.io/e2llm/trollm-flow-review`** for **Linux/amd64**.
-Use `:latest` for the current published viewer. Full commit tags identify the
-public GitHub source revisions used to build the images.
-[Image tags and digests on GitHub Packages](https://github.com/e2llm/trollm/pkgs/container/trollm-flow-review)
+The `:latest` tag moves when a viewer build is published. Full commit tags identify the
+public GitHub source revisions used to build the images. The e2llm project
+maintainers build the image from the repository's Containerfile, run the
+viewer and scan the image before publishing it to GitHub Container Registry.
+[Image tags and digests](https://github.com/e2llm/trollm/pkgs/container/trollm-flow-review)
 
 ## Start the viewer with Docker
 
@@ -52,11 +54,12 @@ to inspect the configuration without starting Podman. The example
 
 ## Pin a published image
 
-For a repeatable deployment, copy an image digest from
-[GitHub Packages](https://github.com/e2llm/trollm/pkgs/container/trollm-flow-review)
-and use `ghcr.io/e2llm/trollm-flow-review@sha256:<digest>` in both Docker
-commands or as `FLOW_REVIEW_IMAGE` for Podman. A published full commit tag
-can also identify a specific build. The example [pod.yaml](pod.yaml) uses a digest.
+For a repeatable deployment, copy the Flow Review image reference from **Exact
+images and source** in the notes for your chosen release. Use the full
+`ghcr.io/e2llm/trollm-flow-review@sha256:<digest>` reference in both Docker
+commands or as `FLOW_REVIEW_IMAGE` for Podman. The example [pod.yaml](pod.yaml)
+uses its own pinned digest. For a Helm deployment, use the Desktop and Flow
+Review digests from the same release. [Release notes](https://github.com/e2llm/trollm/releases) · [Helm image pins](../../../deploy/helm/trollm/README.md#pin-release-images)
 
 ## Build locally with Podman
 

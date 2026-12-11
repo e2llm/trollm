@@ -26,6 +26,15 @@ fn data_dir() -> anyhow::Result<PathBuf> {
 
 fn main() -> anyhow::Result<()> {
     let arguments = std::env::args().skip(1).collect::<Vec<_>>();
+    #[cfg(target_os = "linux")]
+    if arguments
+        .first()
+        .is_some_and(|arg| arg == "--adopt-legacy-cache")
+    {
+        let report = Host::adopt_legacy_cache(&data_dir()?, &arguments[1..])?;
+        println!("{}", serde_json::to_string(&report)?);
+        return Ok(());
+    }
     if arguments
         .first()
         .is_some_and(|arg| arg == "--evidence-receiver")
@@ -48,7 +57,7 @@ fn main() -> anyhow::Result<()> {
     }
     ensure!(
         arguments.is_empty() || arguments == ["--healthcheck"],
-        "Usage: trollm-desktop [--healthcheck]"
+        "Usage: trollm-desktop [--healthcheck | --adopt-legacy-cache GENERATION…]"
     );
     let address = setting("TROLLM_DESKTOP_BIND", "127.0.0.1:8080")
         .parse::<SocketAddr>()

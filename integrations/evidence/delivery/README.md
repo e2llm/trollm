@@ -260,7 +260,7 @@ operation. Regular replay of completed local intents is read-only.
 For a managed installation supply a pinned worker image to the optional
 [receiver sidecar](../../../deploy/helm/trollm/README.md). The
 [Containerfile](Containerfile) pins a Linux/amd64 Alpine CPython 3.12 base,
-one signed Alpine security patch by package checksum, and the exact
+signed Alpine security updates by package checksum, and the exact
 [41-wheel musllinux lock](requirements-musllinux-amd64.txt).
 
 Use the scoped CI build context or prepare those same files locally. The

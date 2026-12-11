@@ -1,15 +1,20 @@
 package com.trollm.app.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -30,13 +35,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -44,6 +54,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.trollm.app.BundledStarter
 import com.trollm.app.FlowSetup
 import com.trollm.app.LibraryFlow
+import com.trollm.app.R
 import com.trollm.app.RunHistoryEntry
 import com.trollm.app.StarterFlows
 import com.trollm.app.StatusTone
@@ -67,8 +78,10 @@ import uniffi.trollm_uniffi.TrollmRuntime
 
 /** Installed flows and passive summaries of retained runs. */
 @Composable
-fun FlowListScreen(
+internal fun FlowListScreen(
     runtime: TrollmRuntime,
+    themeMode: ThemeMode,
+    onChooseTheme: (ThemeMode) -> Unit,
     runIds: List<String>,
     onOpenRun: (String) -> Unit,
     onRunFlow: (FlowInfo) -> Unit,
@@ -76,6 +89,7 @@ fun FlowListScreen(
     onConnections: () -> Unit,
     onMoray: () -> Unit = {},
     onGenieProfile: (() -> Unit)? = null,
+    onSingleFlow: (() -> Unit)? = null,
     onFrozenReplay: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -89,6 +103,7 @@ fun FlowListScreen(
     var error by remember { mutableStateOf<UiError?>(null) }
     var historyErrors by remember { mutableStateOf<Map<String, UiError>>(emptyMap()) }
     var details by remember { mutableStateOf<LibraryDetails?>(null) }
+    var showDataInfo by remember { mutableStateOf(false) }
     val history = remember(runIds, summaries, titles) { historyEntries(runIds, summaries, titles) }
     val currentRun = remember(history, summaries) { featuredLibraryRun(history, summaries) }
     val featuredFlow = catalog.firstOrNull { it.starter == BundledStarter.TEXT_SUMMARY }.takeIf { currentRun == null }
@@ -159,9 +174,24 @@ fun FlowListScreen(
         }
     }
 
+    if (showDataInfo) {
+        AlertDialog(
+            onDismissRequest = { showDataInfo = false },
+            title = { Text(stringResource(R.string.data_info_title)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.data_info_storage))
+                    Text(stringResource(R.string.data_info_connections))
+                    Text(stringResource(R.string.data_info_export))
+                }
+            },
+            confirmButton = { TextButton(onClick = { showDataInfo = false }) { Text("Close") } },
+        )
+    }
+
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        ScreenHeader("Flow library", actions = {
-            ActionMenu("Manage flows") { dismiss ->
+        LibraryToolbar(themeMode, onChooseTheme) {
+            ActionMenu("Manage flows", leadingIcon = R.drawable.ic_tune) { dismiss ->
                 DropdownMenuItem(
                     text = { Text("Import flow file") },
                     onClick = {
@@ -183,6 +213,16 @@ fun FlowListScreen(
                     onClick = { dismiss(); onFrozenReplay() },
                     modifier = Modifier.heightIn(min = 48.dp),
                 )
+                if (onSingleFlow != null) DropdownMenuItem(
+                    text = { Text("Single-flow mode") },
+                    onClick = { dismiss(); onSingleFlow() },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.data_info_title)) },
+                    onClick = { dismiss(); showDataInfo = true },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
                 if (onGenieProfile != null) DropdownMenuItem(
                     text = { Text("Genie device profile") },
                     onClick = { dismiss(); onGenieProfile() },
@@ -197,22 +237,25 @@ fun FlowListScreen(
                     modifier = Modifier.heightIn(min = 48.dp),
                 )
             }
-        })
+        }
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(top = 12.dp, bottom = 20.dp),
         ) {
+            item(key = "library-title") {
+                Text("Flow library", style = MaterialTheme.typography.displaySmall,
+                    modifier = Modifier.padding(bottom = 12.dp).semantics { heading() })
+            }
             currentRun?.let { entry ->
                 item(key = "featured-run") {
                     val cardTone = entry.tone
-                    val colors = MaterialTheme.colorScheme
                     FeaturedCard(
+                        kind = stringResource(R.string.library_current_run),
+                        glyph = R.drawable.ic_history,
                         title = entry.flowTitle,
                         action = "View run",
                         onOpen = { onOpenRun(entry.id) },
                         onDetails = { details = entry.details(onOpenRun) },
-                        background = if (cardTone == StatusTone.WARNING) colors.secondaryContainer else colors.primaryContainer,
-                        foreground = if (cardTone == StatusTone.WARNING) colors.onSecondaryContainer else colors.onPrimaryContainer,
                     ) {
                         StatusBadge(entry.status.removeSuffix(" · Resume"), cardTone)
                         HistoryTime(entry, dateFormat)
@@ -223,11 +266,15 @@ fun FlowListScreen(
             featuredFlow?.let { entry ->
                 item(key = "featured-flow") {
                     FeaturedCard(
+                        kind = stringResource(R.string.library_starter),
+                        glyph = flowGlyph(entry.starter),
                         title = entry.title,
+                        description = entry.description,
+                        withPortrait = true,
                         action = "Open flow",
                         onOpen = { onRunFlow(entry.flow) },
                         onDetails = { details = entry.details(onRunFlow) },
-                    ) { FlowFacts(entry) }
+                    ) { FlowMetadata(entry, textColor = BoardMuted, iconColor = LedLime) }
                 }
             }
             if (featuredFlow == null || otherFlows.isNotEmpty()) {
@@ -235,6 +282,7 @@ fun FlowListScreen(
                     LibrarySection(
                         if (featuredFlow == null) "Installed flows" else "Other installed flows",
                         spaced = currentRun != null || featuredFlow != null,
+                        icon = R.drawable.ic_flow_graph,
                     )
                 }
             }
@@ -248,12 +296,16 @@ fun FlowListScreen(
             items(otherFlows, key = { "flow:${it.flow.sha256}" }) { entry ->
                 LibraryRow(
                     title = entry.title,
+                    glyph = flowGlyph(entry.starter),
                     onOpenLabel = "Open flow",
                     onOpen = { onRunFlow(entry.flow) },
                     onDetails = { details = entry.details(onRunFlow) },
-                ) { FlowFacts(entry) }
+                ) {
+                    entry.description?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    FlowMetadata(entry)
+                }
             }
-            item { LibrarySection("Run history", spaced = true) }
+            item { LibrarySection("Run history", spaced = true, icon = R.drawable.ic_history) }
             combineUiErrors(*historyErrors.values.toTypedArray())?.let { diagnostic ->
                 item { OperationError(diagnostic) }
             }
@@ -267,6 +319,7 @@ fun FlowListScreen(
             items(pastRuns, key = { "run:${it.id}" }) { entry ->
                 LibraryRow(
                     title = entry.flowTitle,
+                    glyph = R.drawable.ic_history,
                     onOpenLabel = "View run",
                     onOpen = { onOpenRun(entry.id) },
                     onDetails = { details = entry.details(onOpenRun) },
@@ -332,9 +385,44 @@ private fun RunHistoryEntry.details(onOpen: (String) -> Unit) = LibraryDetails(
 )
 
 @Composable
-private fun LibrarySection(title: String, spaced: Boolean) {
+private fun LibraryToolbar(themeMode: ThemeMode, onChooseTheme: (ThemeMode) -> Unit, actions: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val brand: @Composable () -> Unit = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    BoardGlyph(R.drawable.ic_trollm_signal, Modifier.size(30.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text("trollm", style = MaterialTheme.typography.titleLarge,
+                        fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black)
+                }
+            }
+            if (maxWidth < (294 * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween) {
+                        brand()
+                        ThemePicker(themeMode, onChooseTheme)
+                    }
+                    actions()
+                }
+            } else {
+                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    brand()
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ThemePicker(themeMode, onChooseTheme)
+                        actions()
+                    }
+                }
+            }
+        }
+        BoardDivider()
+    }
+}
+
+@Composable
+private fun LibrarySection(title: String, spaced: Boolean, icon: Int) {
     Column(Modifier.padding(top = if (spaced) 24.dp else 0.dp, bottom = 4.dp)) {
-        SectionHeading(title)
+        SectionHeading(title, icon = icon)
     }
 }
 
@@ -352,22 +440,44 @@ private fun LibraryMessage(message: String, announce: Boolean = false) {
 
 @Composable
 private fun FeaturedCard(
+    kind: String,
+    glyph: Int,
     title: String,
     action: String,
     onOpen: () -> Unit,
     onDetails: () -> Unit,
-    background: Color = MaterialTheme.colorScheme.primaryContainer,
-    foreground: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    description: String? = null,
+    withPortrait: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    Surface(color = background, contentColor = foreground, shape = MaterialTheme.shapes.large) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(title, modifier = Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+    Surface(color = BoardInk, contentColor = BoardLabel, shape = MaterialTheme.shapes.extraLarge,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
+        Column(Modifier.fillMaxWidth().boardTraces().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                BoardGlyph(glyph, Modifier.size(18.dp), tint = LedLime)
+                Text(kind, style = MaterialTheme.typography.labelMedium, color = LedLime,
+                    modifier = Modifier.weight(1f))
                 DetailsButton("Details for $title", onDetails)
             }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val showArt = withPortrait && maxWidth >= (248 * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp
+                val artSize = (maxWidth * 0.38f).coerceIn(84.dp, 142.dp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
+                        description?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = BoardMuted) }
+                    }
+                    if (showArt) {
+                        Spacer(Modifier.width(8.dp))
+                        Image(painterResource(R.drawable.trollm_fuzz), contentDescription = null,
+                            modifier = Modifier.size(artSize), contentScale = ContentScale.Fit)
+                    }
+                }
+            }
             content()
-            PrimaryAction(action, onClick = onOpen)
+            PrimaryAction(action, onClick = onOpen, icon = R.drawable.ic_forward)
         }
     }
 }
@@ -375,6 +485,7 @@ private fun FeaturedCard(
 @Composable
 private fun LibraryRow(
     title: String,
+    glyph: Int,
     onOpenLabel: String,
     onOpen: () -> Unit,
     onDetails: () -> Unit,
@@ -392,7 +503,10 @@ private fun LibraryRow(
                     .padding(vertical = 12.dp, horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ModuleIcon(glyph)
+                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
                 content()
             }
             DetailsButton("Details for $title", onDetails)
@@ -401,9 +515,25 @@ private fun LibraryRow(
 }
 
 @Composable
-private fun FlowFacts(entry: LibraryFlow) {
-    listOfNotNull(entry.description, entry.modelRequirement, entry.connectionRequirement).forEach { fact ->
-        Text(fact, style = MaterialTheme.typography.bodyMedium)
+private fun FlowMetadata(
+    entry: LibraryFlow,
+    textColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    iconColor: Color = MaterialTheme.colorScheme.primary,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        entry.modelRequirement?.let { FlowFact(R.drawable.ic_chip, it, textColor, iconColor) }
+        entry.connectionRequirement?.let {
+            val icon = if (entry.effective?.connections.isNullOrEmpty()) R.drawable.ic_local else R.drawable.ic_link
+            FlowFact(icon, it, textColor, iconColor)
+        }
+    }
+}
+
+@Composable
+private fun FlowFact(glyph: Int, text: String, textColor: Color, iconColor: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        BoardGlyph(glyph, Modifier.size(16.dp), tint = iconColor)
+        Text(text, style = MaterialTheme.typography.bodySmall, color = textColor)
     }
 }
 

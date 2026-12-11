@@ -1,0 +1,1 @@
+Share text, links and supported files into a flow and review the input before starting. Share results through Android, choose a light or dark theme, or set up one flow for an operator. Save tool calls and results for replay on a workstation, or record a hardware timeline to compare device readings with flow steps.

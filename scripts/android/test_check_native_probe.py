@@ -2,6 +2,7 @@
 
 import contextlib
 import copy
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -16,20 +17,24 @@ CACHE = f"trollm/cache/mcp/gateway-123-456-0/e2llm/list_tabs/{check.EMPTY_ARGS_H
 
 
 def evidence(count=3):
-    snapshot = {"runId": RUN, "status": "succeeded", "eventWatermark": 5, "stack": [{
+    snapshot = {"runId": RUN, "status": "succeeded", "eventWatermark": 6, "stack": [{
         "plan": f"{check.OBSERVED_FLOW_ID}@sha256:" + "a" * 64,
         "nodeOutputs": {"probe": {"report": str(count)}},
     }]}
+    payload = json.dumps({"tabs": [{"title": "WITHHELD_TEST_DATA", "url": "https://example.test/private"}] * count}) + "\n"
+    path = f"/data/user/0/com.trollm.app/files/trollm/runs/{RUN}/artifacts/probe-tabs.json"
     events = [
         {"type": "run_started", "plan": check.OBSERVED_FLOW_ID, "sha256": "a" * 64},
         {"type": "model_call", "slot": "coder", "node": "probe"},
-        {"type": "tool_call_result", "server": "e2llm", "tool": "list_tabs", "node": "probe", "provenance": "Live"},
+        {"type": "tool_call_result", "server": "e2llm", "tool": "list_tabs", "node": "probe",
+         "provenance": "Live", "argsHash": check.EMPTY_ARGS_HASH, "artifacts": [path]},
+        {"type": "artifact_written", "path": path, "bytes": len(payload.encode()),
+         "sha256": hashlib.sha256(payload.encode()).hexdigest()},
         {"type": "model_call", "slot": "coder", "node": "probe"},
         {"type": "run_ended", "outcome": "succeeded"},
     ]
     for seq, event in enumerate(events, 1):
         event.update(runId=RUN, seq=seq)
-    payload = json.dumps({"tabs": [{"title": "WITHHELD_TEST_DATA", "url": "https://example.test/private"}] * count}) + "\n"
     return snapshot, events, payload
 
 
@@ -83,7 +88,24 @@ class NativeProbeCheck(unittest.TestCase):
         for payload in ("", "bad JSON", "[]\n", "{}\n", '{"tabs":null}\n',
                         '{"tabs":{}}\n', '{"tabs":[]}\n{}\n'):
             with self.assertRaises(check.ProbeCheckError):
+                check.verify_probe(RUN, snapshot, events, payload, legacy_cache=True)
+
+    def test_durable_payload_must_match_selected_run_and_both_journal_records(self):
+        for index, key, value in ((2, "artifacts", ["/other/probe-tabs.json"]),
+                                  (2, "argsHash", "a" * 64), (3, "sha256", "b" * 64),
+                                  (3, "bytes", 0), (3, "path", "/other/probe-tabs.json")):
+            snapshot, events, payload = evidence()
+            events[index][key] = value
+            with self.assertRaises(check.ProbeCheckError):
                 check.verify_probe(RUN, snapshot, events, payload)
+
+    def test_default_cli_uses_run_artifact_and_authenticates_the_bytes(self):
+        snapshot, events, payload = evidence(0)
+        reads = [json.dumps(snapshot), "\n".join(map(json.dumps, events)), payload]
+        with patch.object(check, "command", side_effect=reads) as command, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(check.main(self.args()[:-2]), 0)
+        self.assertEqual(command.call_args_list[-1].args[0][-1],
+                         f"files/trollm/runs/{RUN}/artifacts/probe-tabs.json")
 
     def test_cli_reads_only_three_bounded_paths_and_outputs_no_browser_content(self):
         snapshot, events, payload = evidence()

@@ -54,8 +54,13 @@ mod enabled {
         slots
     }
 
+    struct PreparedWeights {
+        model: Box<dyn ModelSlot>,
+        sha256: String,
+    }
+
     struct Completion {
-        result: Option<Result<Box<dyn ModelSlot>, String>>,
+        result: Option<Result<PreparedWeights, String>>,
         diagnostics: Option<GenerationDiagnostics>,
     }
 
@@ -103,6 +108,7 @@ mod enabled {
                 shared,
                 loaded: None,
                 failure: None,
+                verified_weight_sha256: None,
             })
         }
 
@@ -208,7 +214,7 @@ mod enabled {
         stop: &AtomicBool,
         deadline: Option<Instant>,
         diagnostics: &mut GenerationDiagnostics,
-    ) -> Result<Box<dyn ModelSlot>> {
+    ) -> Result<PreparedWeights> {
         use trollm_models::android_trace::{Operation, Phase};
         let check = || checkpoint(&lazy.ctl, stop, deadline);
         check()?;
@@ -220,6 +226,7 @@ mod enabled {
             },
         );
         let started = Instant::now();
+        let verify_span = lazy.preparation_span(trollm_core::hardware_timeline::Kind::Verify);
         trace.begin(Phase::Verify);
         diagnostics.trace_preparation_id = trace.id().map(str::to_owned);
         let verification = (|| {
@@ -240,6 +247,12 @@ mod enabled {
             verify_weights_with_checkpoint(&path, &expected, &lazy.slot, &check)
         })();
         trace.end();
+        finish_preparation_span(
+            verify_span,
+            &trace,
+            verification.as_ref().ok().map(|weights| &*weights.sha256),
+            verification.is_ok(),
+        );
         diagnostics.weight_verify_ms = Some(started.elapsed().as_millis() as u64);
         let weights = verification?;
         weights.check_path_after(&lazy.slot, || {
@@ -253,24 +266,34 @@ mod enabled {
             Ok(())
         })?;
         let started = Instant::now();
+        let load_span = lazy.preparation_span(trollm_core::hardware_timeline::Kind::Load);
         trace.begin(Phase::Load);
         diagnostics.trace_preparation_id = trace.id().map(str::to_owned);
         let loaded = (lazy.loader)(&weights.path);
         trace.end();
+        finish_preparation_span(load_span, &trace, Some(&weights.sha256), loaded.is_ok());
         diagnostics.load_ms = Some(started.elapsed().as_millis() as u64);
         // Loading cannot be interrupted, but its result must not escape expired
         // or cancelled preparation. Drop joins this call before run inactivity.
         check()?;
-        loaded
+        Ok(PreparedWeights {
+            model: loaded?,
+            sha256: weights.sha256,
+        })
     }
 
     struct PreparedModel {
         shared: Arc<Shared>,
         loaded: Option<Box<dyn ModelSlot>>,
         failure: Option<String>,
+        verified_weight_sha256: Option<String>,
     }
 
     impl ModelSlot for PreparedModel {
+        fn verified_weight_sha256(&self) -> Option<&str> {
+            self.verified_weight_sha256.as_deref()
+        }
+
         fn generate(&mut self, req: GenerateRequest) -> Result<GenerateResponse> {
             self.generate_with_timing(req, None)
         }
@@ -313,7 +336,10 @@ mod enabled {
                         diagnostics.preparation_wait_ms =
                             Some(waiting.elapsed().as_millis() as u64);
                         match result {
-                            Ok(model) => self.loaded = Some(model),
+                            Ok(weights) => {
+                                self.loaded = Some(weights.model);
+                                self.verified_weight_sha256 = Some(weights.sha256);
+                            }
                             Err(error) => self.failure = Some(error),
                         }
                         break;

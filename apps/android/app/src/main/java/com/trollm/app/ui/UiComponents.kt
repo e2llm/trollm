@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
@@ -58,12 +60,20 @@ internal fun PrimaryAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier.fillMaxWidth(),
     enabled: Boolean = true,
+    icon: Int? = null,
 ) {
     Button(
         onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 48.dp),
         shape = MaterialTheme.shapes.medium,
+        colors = ButtonDefaults.buttonColors(containerColor = SignalPink, contentColor = BoardInk),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-    ) { Text(label, textAlign = TextAlign.Center) }
+    ) {
+        icon?.let {
+            BoardGlyph(it)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(label, textAlign = TextAlign.Center)
+    }
 }
 
 @Composable
@@ -73,6 +83,7 @@ internal fun SecondaryAction(
     modifier: Modifier = Modifier.fillMaxWidth(),
     enabled: Boolean = true,
     destructive: Boolean = false,
+    icon: Int? = null,
 ) {
     OutlinedButton(
         onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 48.dp),
@@ -81,7 +92,13 @@ internal fun SecondaryAction(
             contentColor = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
         ),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-    ) { Text(label, textAlign = TextAlign.Center) }
+    ) {
+        icon?.let {
+            BoardGlyph(it)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(label, textAlign = TextAlign.Center)
+    }
 }
 
 @Composable
@@ -94,10 +111,13 @@ fun ScreenHeader(
     title: String,
     onBack: (() -> Unit)? = null,
     subtitle: String? = null,
+    icon: Int? = null,
     actions: (@Composable () -> Unit)? = null,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val stackActions = actions != null && maxWidth < (272 * maxOf(1f, LocalDensity.current.fontScale)).dp
+        val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val stackActions = actions != null && maxWidth < (272 * fontScale).dp
+        val showModuleIcon = icon != null && maxWidth >= (260 * fontScale).dp
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -105,6 +125,9 @@ fun ScreenHeader(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 onBack?.let { UiIconButton("Navigate up", UiIcon.Up, it) }
+                if (showModuleIcon) {
+                    icon?.let { ModuleIcon(it) }
+                }
                 Text(
                     title,
                     style = MaterialTheme.typography.headlineSmall,
@@ -116,13 +139,29 @@ fun ScreenHeader(
             subtitle?.takeIf(String::isNotBlank)?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            BoardDivider()
         }
+    }
+}
+
+@Composable
+internal fun BoardDivider() {
+    val colors = MaterialTheme.colorScheme
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    Canvas(Modifier.fillMaxWidth().height(5.dp)) {
+        val y = size.height / 2
+        val tip = if (rtl) size.width else 0f
+        val tab = if (rtl) -22.dp.toPx() else 22.dp.toPx()
+        drawLine(colors.outlineVariant, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+        drawLine(colors.primary, Offset(tip, y), Offset(tip + tab, y), 2.dp.toPx())
+        drawCircle(colors.primary, 2.dp.toPx(), Offset(tip + tab, y))
     }
 }
 
 @Composable
 internal fun ActionMenu(
     label: String,
+    leadingIcon: Int? = null,
     content: @Composable ColumnScope.(dismiss: () -> Unit) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -137,6 +176,10 @@ internal fun ActionMenu(
             shape = MaterialTheme.shapes.medium,
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         ) {
+            leadingIcon?.let {
+                BoardGlyph(it)
+                Spacer(Modifier.width(6.dp))
+            }
             Text(label, modifier = Modifier.clearAndSetSemantics {})
             Spacer(Modifier.width(4.dp))
             DisclosureChevron(expanded)
@@ -226,8 +269,9 @@ fun ContentCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.
 }
 
 @Composable
-fun SectionHeading(text: String, trailing: String? = null) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+fun SectionHeading(text: String, trailing: String? = null, icon: Int? = null) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        icon?.let { BoardGlyph(it, tint = MaterialTheme.colorScheme.primary) }
         Text(text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
         trailing?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
@@ -269,7 +313,8 @@ fun StatusPanel(
     prominent: Boolean = false,
 ) {
     val (background, foreground) = statusColors(tone)
-    Surface(modifier = modifier.fillMaxWidth(), color = background, contentColor = foreground, shape = MaterialTheme.shapes.large) {
+    Surface(modifier = modifier.fillMaxWidth(), color = background, contentColor = foreground,
+        border = BorderStroke(1.dp, foreground.copy(alpha = 0.30f)), shape = MaterialTheme.shapes.large) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -293,7 +338,7 @@ private fun StatusGlyph(tone: StatusTone) {
         fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
             drawLine(color, point(x1, y1), point(x2, y2), stroke, StrokeCap.Round)
 
-        drawCircle(color, 6.dp.toPx(), style = Stroke(stroke))
+        if (tone != StatusTone.WARNING) drawCircle(color, 6.dp.toPx(), style = Stroke(stroke))
         when (tone) {
             StatusTone.NEUTRAL -> line(5.5f, 8f, 10.5f, 8f)
             StatusTone.INFO -> drawCircle(color, stroke, center)
@@ -301,9 +346,23 @@ private fun StatusGlyph(tone: StatusTone) {
                 line(5f, 8f, 7f, 10f)
                 line(7f, 10f, 11f, 6f)
             }
-            StatusTone.WARNING, StatusTone.ERROR -> {
+            StatusTone.WARNING -> {
+                val triangle = Path().apply {
+                    val top = point(8f, 1.5f)
+                    val right = point(15f, 14f)
+                    val left = point(1f, 14f)
+                    moveTo(top.x, top.y)
+                    lineTo(right.x, right.y)
+                    lineTo(left.x, left.y)
+                    close()
+                }
+                drawPath(triangle, color, style = Stroke(stroke))
                 line(8f, 5f, 8f, 8.5f)
                 drawCircle(color, stroke / 2f, point(8f, 11f))
+            }
+            StatusTone.ERROR -> {
+                line(5.5f, 5.5f, 10.5f, 10.5f)
+                line(10.5f, 5.5f, 5.5f, 10.5f)
             }
         }
     }

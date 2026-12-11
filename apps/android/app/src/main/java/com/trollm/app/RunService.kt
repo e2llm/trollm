@@ -9,13 +9,17 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -36,6 +40,7 @@ class RunService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     // Mutated only on the service main thread, including observer completion.
     private val activeRuns = ActiveRuns()
+    private val foregroundTimeout = ForegroundRunTimeout()
     private val observationVersions = mutableMapOf<String, Long>()
     private val frozenOwners = mutableSetOf<String>()
     private var frozenStarting: String? = null
@@ -75,7 +80,9 @@ class RunService : Service() {
         return START_NOT_STICKY
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun startFrozen(requestId: String, request: FrozenReplayStart) {
+        foregroundTimeout.beginFrozen(requestId)
         frozenOwners += requestId
         activeRuns.attach(requestId)
         frozenStarting = requestId
@@ -83,45 +90,62 @@ class RunService : Service() {
             acquireWakeLock()
         } catch (failure: RuntimeException) {
             frozenStarting = null
+            foregroundTimeout.finishFrozen(requestId, null)
             FrozenReplayLaunch.finish(
                 requestId, FrozenReplayLaunchState.Rejected(FrozenReplayStartRejection.PREPARATION),
             )
             detach(requestId, updateNotification = false)
             return
         }
-        scope.launch {
-            val prepared = catchingOperation {
-                RuntimeHolder.get(applicationContext) to DeviceDiagnostics.identity(applicationContext)
-            }.getOrNull()
-            val outcome = if (prepared == null) {
-                FrozenReplayLaunchState.Rejected(FrozenReplayStartRejection.PREPARATION)
-            } else {
-                val (runtime, device) = prepared
-                catchingOperation {
-                    runtime.startFrozenReplay(
-                        request.packJson, request.configurationJson, request.expectedSizeBytes,
-                        device, request.includeContent,
+        scope.launch(start = CoroutineStart.ATOMIC) {
+            var observerRuntime: TrollmRuntime? = null
+            var outcome: FrozenReplayLaunchState = FrozenReplayLaunchState.Unconfirmed
+            try {
+                val prepared = if (isActive) catchingOperation {
+                    RuntimeHolder.get(applicationContext) to DeviceDiagnostics.identity(applicationContext)
+                }.getOrNull() else null
+                outcome = if (prepared == null || !isActive) {
+                    FrozenReplayLaunchState.Rejected(FrozenReplayStartRejection.PREPARATION)
+                } else {
+                    val (runtime, device) = prepared
+                    observerRuntime = runtime
+                    catchingOperation {
+                        RunTemporaryStorage.sweep(applicationContext)
+                        runtime.startFrozenReplayWithId(
+                            requestId, request.packJson, request.configurationJson, request.expectedSizeBytes,
+                            device, request.includeContent,
+                        )
+                    }.fold(
+                        onSuccess = { id ->
+                            when {
+                                id != requestId -> FrozenReplayLaunchState.Unconfirmed
+                                foregroundTimeout.nativeSession(id) -> FrozenReplayLaunchState.Started(id)
+                                else -> {
+                                    // Android expired the service while native start was returning.
+                                    runCatching { runtime.cancelFrozenReplay(id) }
+                                    FrozenReplayLaunchState.Unconfirmed
+                                }
+                            }
+                        },
+                        onFailure = ::frozenReplayNativeRejection,
                     )
-                }.fold(
-                    onSuccess = { id ->
-                        if (RunIdentity.valid(id)) FrozenReplayLaunchState.Started(id)
-                        else FrozenReplayLaunchState.Unconfirmed
-                    },
-                    onFailure = ::frozenReplayNativeRejection,
-                )
-            }
-            val runId = (outcome as? FrozenReplayLaunchState.Started)?.runId
-            withContext(Dispatchers.Main) {
-                if (destroyed) return@withContext
-                frozenStarting = null
-                if (runId != null) {
-                    frozenOwners += runId
-                    observationVersions[runId] = 1L
-                    activeRuns.attach(runId)
-                    observe(runId, checkNotNull(prepared).first, frozen = true)
                 }
-                FrozenReplayLaunch.finish(requestId, outcome)
-                detach(requestId, updateNotification = false)
+            } finally {
+                val runId = (outcome as? FrozenReplayLaunchState.Started)?.runId
+                withContext(NonCancellable + Dispatchers.Main) {
+                    foregroundTimeout.finishFrozen(requestId, runId)
+                    FrozenReplayLaunch.finish(requestId, outcome)
+                    if (destroyed) return@withContext
+                    frozenStarting = null
+                    if (runId != null) {
+                        // The claimed ticket and the native session share an
+                        // ID. Keep the existing foreground owner on success.
+                        observationVersions[runId] = 1L
+                        observe(runId, checkNotNull(observerRuntime), frozen = true)
+                    } else {
+                        detach(requestId, updateNotification = false)
+                    }
+                }
             }
         }
     }
@@ -131,6 +155,7 @@ class RunService : Service() {
         scope.launch {
             var cursor = 0uL
             var previousText = getString(R.string.notification_run_active)
+            val backoff = RunObservationBackoff()
             while (isActive) {
                 // A repeated start can change the generation without replacing
                 // this observer. Snapshot it for each fresh read, not just once.
@@ -158,7 +183,7 @@ class RunService : Service() {
                     }
                 }.getOrNull() // Read errors keep ownership, but cannot renew the timed lease.
                 if (presentation != null) {
-                    val (active, text) = presentation
+                    val (active, _) = presentation
                     if (!active) break
                     withContext(Dispatchers.Main) {
                         if (!destroyed && observationVersions[runId] == readVersion &&
@@ -169,16 +194,17 @@ class RunService : Service() {
                             }
                         }
                     }
-                    if (text != previousText) withContext(Dispatchers.Main) {
-                        if (!destroyed &&
-                            ContextCompat.checkSelfPermission(this@RunService, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
-                            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                            manager.notify(NOTIFICATION_ID, notification(text, runId))
-                            previousText = text
-                        }
+                }
+                val text = presentation?.second ?: getString(R.string.notification_run_status_unavailable)
+                if (text != previousText) withContext(Dispatchers.Main) {
+                    if (!destroyed && observationVersions[runId] == readVersion &&
+                        ContextCompat.checkSelfPermission(this@RunService, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+                        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                        manager.notify(NOTIFICATION_ID, notification(text, runId))
+                        previousText = text
                     }
                 }
-                delay(1000)
+                delay(backoff.afterRead(presentation != null))
             }
             withContext(Dispatchers.Main) {
                 if (destroyed) return@withContext
@@ -210,9 +236,29 @@ class RunService : Service() {
         if (stopSelfResult(startId)) stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        if ((fgsType and ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) == 0) return
+        val work = foregroundTimeout.expire(activeRuns.snapshot(), frozenOwners)
+        destroyed = true
+        work.unconfirmed.forEach(FrozenReplayLaunch::markUnconfirmed)
+        frozenStarting = null
+        scope.cancel()
+        releaseWakeLock()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+        // The platform allows only a few seconds to stop. Cooperative
+        // pause/cancel respects the native mutation and recovery boundary.
+        RuntimeHolder.current()?.let { runtime ->
+            CoroutineScope(Dispatchers.IO).launch {
+                work.pause.forEach { runCatching { runtime.pause(it) } }
+                work.cancelFrozen.forEach { runCatching { runtime.cancelFrozenReplay(it) } }
+            }
+        }
+    }
+
     override fun onDestroy() {
         destroyed = true
-        frozenStarting?.let { FrozenReplayLaunch.finish(it, FrozenReplayLaunchState.Unconfirmed) }
+        frozenStarting?.let(FrozenReplayLaunch::markUnconfirmed)
         scope.cancel()
         releaseWakeLock()
         super.onDestroy()
@@ -255,7 +301,7 @@ class RunService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(text)
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setSmallIcon(R.drawable.ic_trollm_signal)
             .setContentIntent(openIntent)
             .setOngoing(true)
             .build()

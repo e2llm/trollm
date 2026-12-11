@@ -192,9 +192,8 @@ journal projections are cross-checked against the receipt. The report records
 which calls rely on the checkpoint alone. Redacted or omitted response text
 contributes to evidence coverage without a text score.
 
-Use `--pack` for independent checkpoint analysis. It reports earlier
-checkpoints, including the diagnostic `2.0.0-alpha.1` build, as entry-plan-only
-evidence. `--handoff` requires the full installation pin.
+Use `--pack` for independent checkpoint analysis. Earlier checkpoints can
+identify only the entry plan. `--handoff` requires the full installation pin.
 
 ```sh
 python3 integrations/evidence/android_trials.py --handoff private-handoff \

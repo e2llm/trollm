@@ -68,6 +68,17 @@ def build_hardware_model_check():
     return encode_bundle(files, plan_name, registry_name)
 
 
+def build_attachment_example():
+    name = "shared-file-inspection"
+    source = REPO / "flows/diagnostics" / name
+    plan_name, registry_name = f"{name}.flow.yaml", f"{name}.tasks.yaml"
+    files = read_bundle_files(source, [plan_name, registry_name, "setup.json"])
+    pin = yaml.safe_load(files[plan_name])["setup"]
+    if pin != {"path": "setup.json", "sha256": hashlib.sha256(files["setup.json"]).hexdigest()}:
+        raise ValueError("Attachment example setup differs from its flow pin")
+    return encode_bundle(files, plan_name, registry_name)
+
+
 def build_bitnet_pilot():
     name = "bitnet-reasoning"
     plan_name, registry_name = f"{name}.flow.yaml", f"{name}.tasks.yaml"
@@ -107,6 +118,7 @@ def main(argv=None):
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--starter", choices=STARTERS)
     group.add_argument("--bitnet-pilot", action="store_true", help="Build the optional BitNet example into --output.")
+    group.add_argument("--attachment-example", action="store_true", help="Build the importable file inspection example into --output.")
     group.add_argument("--hardware-model-check", action="store_true", help="Build the embedded diagnostic workload.")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--check", action="store_true", help="Check an existing asset without writing it.")
@@ -115,6 +127,10 @@ def main(argv=None):
         if not args.output:
             parser.error("--bitnet-pilot requires an explicit --output")
         bundles = [(args.output, build_bitnet_pilot())]
+    elif args.attachment_example:
+        if not args.output:
+            parser.error("--attachment-example requires an explicit --output")
+        bundles = [(args.output, build_attachment_example())]
     elif args.hardware_model_check:
         bundles = [(args.output or MODEL_CHECK_ASSET, build_hardware_model_check())]
     else:

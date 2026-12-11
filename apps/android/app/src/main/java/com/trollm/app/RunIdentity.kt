@@ -22,6 +22,7 @@ class ActiveRuns {
         ids.remove(id)
         return ids.isEmpty()
     }
+    fun snapshot(): List<String> = ids.toList()
     fun first(): String? = ids.firstOrNull()
     fun isEmpty(): Boolean = ids.isEmpty()
 }

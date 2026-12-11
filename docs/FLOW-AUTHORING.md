@@ -206,12 +206,10 @@ For the implemented coder-directed routing and node-context extension, use
 current execution. The current prompt-development and testing method can be
 used today with the existing examples and tools.
 
-The broader authoring-pack direction dates from 2026-10-11 and guides F1–F4 in
-the [product plan](PRODUCT-PLAN.md). A complete integrated authoring pack and
-proposed catalogue/format additions are separate work; a field appearing in
-[Flow contract direction](FLOW-CONTRACT-DIRECTION.md) is not thereby implemented.
-The optional flow-review presentation has its own existing contract and does
-not add fields to the runtime plan.
+For a proposed integrated authoring pack and catalogue fields, see
+[Flow contract direction](FLOW-CONTRACT-DIRECTION.md). Use the current
+schemas for runnable packages. Flow Review reads its optional presentation
+metadata separately from the runtime plan.
 
 For executable material today, use the [flow references and their limits](../flows/README.md).
 [Anatomy of a flow](ANATOMY-OF-A-FLOW.md) follows the actual minimal-summary

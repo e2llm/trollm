@@ -74,6 +74,7 @@ data class FlowSetup(
     val connections: Map<String, ConnectionRequirement>,
     val inputFields: List<StructuredInputField> = emptyList(),
     val diagnosticCapture: String? = null,
+    val sharing: FlowSharing? = null,
 ) {
     val signInConnections: Map<String, ConnectionRequirement> get() = connections.filterValues { !it.isAnonymous }
 
@@ -103,7 +104,7 @@ data class FlowSetup(
     companion object {
         fun parse(json: String): FlowSetup {
             val root = JSONObject(json)
-            require(root.getString("format") == "trollm.flow-setup.v1") { "Unsupported setup format." }
+            require(root.getString("format") in setOf("trollm.flow-setup.v1", "trollm.flow-setup.v2")) { "Unsupported setup format." }
             val models = linkedMapOf<String, ModelRequirement>()
             val entries = root.getJSONObject("models")
             entries.keys().forEach { slot ->
@@ -135,10 +136,11 @@ data class FlowSetup(
             val title = root.getString("title")
             require(title.isNotBlank()) { "Setup title is missing." }
             val input = root.optJSONObject("input")
+            val fields = StructuredInput.fields(input)
             return FlowSetup(title, root.optString("description").takeIf { it.isNotBlank() },
                 input?.optString("label")?.takeIf { it.isNotBlank() },
                 input?.takeUnless { it.isNull("placeholder") }?.optString("placeholder")?.takeIf { it.isNotBlank() }, models, connections,
-                StructuredInput.fields(input), root.opt("diagnosticCapture") as? String)
+                fields, root.opt("diagnosticCapture") as? String, FlowSharing.parse(root, fields))
         }
     }
 }

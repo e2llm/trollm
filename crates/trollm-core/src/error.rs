@@ -13,6 +13,7 @@ pub enum ErrorClass {
     ArtifactIo,
     BudgetExhausted,
     ModelError,
+    RecordedToolReplay,
 }
 
 impl ErrorClass {
@@ -25,6 +26,7 @@ impl ErrorClass {
             Self::ArtifactIo => "artifact-io",
             Self::BudgetExhausted => "budget-exhausted",
             Self::ModelError => "model-error",
+            Self::RecordedToolReplay => "recorded-tool-replay",
         }
     }
 }

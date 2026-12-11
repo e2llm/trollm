@@ -130,6 +130,20 @@ pub(crate) struct StartRequest {
     request_id: String,
     flow_sha256: String,
     input: String,
+    #[serde(default)]
+    record_tool_calls: bool,
+}
+
+impl StartRequest {
+    fn fingerprint(&self) -> String {
+        let prefix: &[u8] = if self.record_tool_calls {
+            b"trollm.desktop-start.record-tool-calls.v1\0"
+        } else {
+            // Existing receipts store the hash of flow SHA and input bytes.
+            b""
+        };
+        hex_sha256(&[prefix, self.flow_sha256.as_bytes(), self.input.as_bytes()].concat())
+    }
 }
 
 #[derive(Serialize)]
@@ -236,7 +250,50 @@ fn unsupported_profile() -> ApiError {
     )
 }
 
+fn lock_desktop_data(data_dir: &Path, create: bool) -> anyhow::Result<File> {
+    use rustix::fs::{flock, open, FlockOperation, Mode, OFlags};
+    use std::os::unix::fs::MetadataExt;
+
+    ensure!(
+        fs::metadata(data_dir)?.permissions().mode() & 0o077 == 0,
+        "desktop data directory must be private (mode 0700)",
+    );
+    let mut flags = OFlags::RDWR | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    if create {
+        flags |= OFlags::CREATE;
+    }
+    let owner = File::from(open(
+        data_dir.join(".desktop.lock"),
+        flags,
+        Mode::RUSR | Mode::WUSR,
+    )?);
+    let meta = owner.metadata()?;
+    ensure!(
+        meta.is_file() && meta.nlink() == 1,
+        "invalid desktop directory lock"
+    );
+    flock(&owner, FlockOperation::NonBlockingLockExclusive)
+        .context("acquiring desktop data directory ownership")?;
+    Ok(owner)
+}
+
 impl Host {
+    /// Offline operator action. Older desktop hosts hold the same lock for
+    /// their lifetime. Stop any separately launched tools using this data too.
+    #[cfg(target_os = "linux")]
+    pub fn adopt_legacy_cache(
+        data_dir: &Path,
+        generations: &[String],
+    ) -> anyhow::Result<trollm_mcp::cache_housekeeping::CacheAdoption> {
+        let data_dir = data_dir.canonicalize()?;
+        let _owner = lock_desktop_data(&data_dir, false)?;
+        Ok(trollm_mcp::cache_housekeeping::adopt_legacy_offline(
+            &data_dir,
+            Path::new("trollm/cache/mcp"),
+            generations,
+        )?)
+    }
+
     /// Open a private directory, acquire its process-lifetime lock, and verify
     /// bundled starters. Call from a synchronous thread.
     pub fn open(
@@ -249,22 +306,7 @@ impl Host {
             .mode(0o700)
             .create(data_dir)?;
         let data_dir = data_dir.canonicalize()?;
-        ensure!(
-            fs::metadata(&data_dir)?.permissions().mode() & 0o077 == 0,
-            "desktop data directory must be private (mode 0700)",
-        );
-        use rustix::fs::{flock, open, FlockOperation, Mode, OFlags};
-        let owner = File::from(open(
-            data_dir.join(".desktop.lock"),
-            OFlags::CREATE | OFlags::RDWR | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-            Mode::RUSR | Mode::WUSR,
-        )?);
-        ensure!(
-            owner.metadata()?.is_file(),
-            "invalid desktop directory lock"
-        );
-        flock(&owner, FlockOperation::NonBlockingLockExclusive)
-            .context("acquiring desktop data directory ownership")?;
+        let owner = lock_desktop_data(&data_dir, true)?;
 
         let base = data_dir.join("trollm");
         let receipts = data_dir.join("start-requests");
@@ -301,7 +343,7 @@ impl Host {
             connections,
             models,
             hosted_profiles,
-            sessions: Sessions::default(),
+            sessions: Sessions::new()?,
             login_slot: Arc::new(tokio::sync::Semaphore::new(1)),
             import_slot: Arc::new(tokio::sync::Semaphore::new(1)),
             current_run: Mutex::default(),
@@ -514,8 +556,7 @@ impl Host {
                 "Input exceeds 64 KiB.",
             ));
         }
-        let fingerprint =
-            hex_sha256(&[request.flow_sha256.as_bytes(), request.input.as_bytes()].concat());
+        let fingerprint = request.fingerprint();
         let mut current = self.current_run.lock().map_err(|_| start_uncertain())?;
         let receipt_path = self.receipts.join(&request.request_id);
         if let Some(receipt) = read_receipt(&receipt_path).map_err(|_| start_uncertain())? {
@@ -649,11 +690,12 @@ impl Host {
         .map_err(|_| start_uncertain())?;
         let id = self
             .runtime
-            .start_run_configured_with_provider(
+            .start_run_configured_with_provider_consent(
                 request.flow_sha256,
                 request.input,
                 configuration,
                 provider,
+                request.record_tool_calls,
             )
             .map_err(|_| start_uncertain())?;
         *current = Some(id.clone());

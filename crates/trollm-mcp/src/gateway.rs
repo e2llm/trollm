@@ -628,7 +628,7 @@ impl McpGateway {
             result_validators,
             argument_constraints: HashMap::new(),
             argument_constraint_schemas: Default::default(),
-            cache: CacheStore::new(cache_root),
+            cache: CacheStore::gateway(cache_root),
             artifact_dir,
             sink: sink.map(|s| Arc::new(Mutex::new(s))),
             audit_failed: AtomicBool::new(false),
@@ -916,11 +916,7 @@ impl McpGateway {
 
     fn validate_argument_constraints(&self, server: &str, tool: &str, args: &Value) -> Result<()> {
         if let Some(constraint) = self.argument_constraints.get(&format!("{server}.{tool}")) {
-            if server == local::SERVER && (tool == local::SELECT_TOOL || local::record_tool(tool)) {
-                constraint.validate_with_byte_limit(args, local::SELECT_ARGUMENT_BYTES)?;
-            } else {
-                constraint.validate(args)?;
-            }
+            constraint.validate_for_tool(server, tool, args)?;
         }
         Ok(())
     }
@@ -938,17 +934,13 @@ impl McpGateway {
                 .local_tools
                 .get(tool)
                 .context("unknown builtin local tool")?;
+            entry.schema.validate_for_tool(server, tool, args)?;
             if tool == local::SELECT_TOOL || local::record_tool(tool) {
-                entry
-                    .schema
-                    .validate_with_byte_limit(args, local::SELECT_ARGUMENT_BYTES)?;
                 if local::record_tool(tool) {
                     local::validate_record_arguments(tool, args)?;
                 } else {
                     local::validate_select_arguments(args)?;
                 }
-            } else {
-                entry.schema.validate(args)?;
             }
             if tool == local::PREPARE_TOOL {
                 local::validate_prepare_arguments(args)?;
@@ -970,6 +962,11 @@ impl McpGateway {
 }
 
 impl ToolGateway for McpGateway {
+    fn requires_preparation(&self, server: &str, tool: &str) -> bool {
+        self.required_preparations
+            .contains(&crate::policy::policy_key(server, tool))
+    }
+
     fn after_retained_intent(
         &mut self,
         call: &ToolCall,
@@ -1499,6 +1496,21 @@ impl McpGateway {
                         tool: call.tool.clone(),
                         args_hash,
                     })?;
+                    if call.tool == local::INSPECT_ATTACHMENTS_TOOL {
+                        let (payload, original) =
+                            local::shared_files::inspect(&call.args, &self.artifact_dir)?;
+                        let mut result =
+                            self.finish_result(call, policy.as_ref(), payload, Provenance::Local)?;
+                        if let Some(bytes) = original {
+                            let path = self.artifact_dir.join("shared-original.bin");
+                            let meta = self.artifact_dir.join("shared-original.bin.meta.json");
+                            write_file_atomic(&meta, br#"{"complete":false}"#)?;
+                            write_file_atomic(&path, &bytes)?;
+                            write_file_atomic(&meta, br#"{"complete":true}"#)?;
+                            result.artifacts.push(path);
+                        }
+                        return Ok(result);
+                    }
                     let payload = local::invoke(&call.tool, &call.args)?;
                     return self.finish_result(call, policy.as_ref(), payload, Provenance::Local);
                 }
@@ -2097,5 +2109,6 @@ fn provenance_source(provenance: Provenance) -> &'static str {
         Provenance::Cache => "cache",
         Provenance::ServedFromFile => "served_from_file",
         Provenance::Local => "local",
+        Provenance::Recorded => "recorded",
     }
 }

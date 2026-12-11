@@ -1,12 +1,8 @@
 package com.trollm.app
 
-import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.os.Debug
-import android.os.PowerManager
-import androidx.core.content.FileProvider
 import java.io.File
 import java.net.URI
 import java.security.MessageDigest
@@ -49,40 +45,16 @@ internal object DeviceDiagnostics {
     }
 
     fun sample(context: Context, runtime: TrollmRuntime, runId: String) {
-        val worker = runtime.diagnosticSamplingWorker(runId) ?: return
-        val pss = runCatching {
-            val info = Debug.MemoryInfo()
-            Debug.getMemoryInfo(info)
-            info.totalPss.takeIf { it > 0 }?.toUInt()
-        }.getOrNull()
-        val thermal = runCatching {
-            context.getSystemService(PowerManager::class.java)?.currentThermalStatus
-                ?.takeIf { it in 0..6 }?.toUInt()
-        }.getOrNull()
-        runtime.recordDiagnosticHardwareSample(
-            runId,
-            worker,
-            AndroidHardwareObservations.capture(context, pss, thermal),
-        )
+        val timeline = runtime.hardwareTimelineSamplingWorker(runId)
+        val checkpoint = runtime.diagnosticSamplingWorker(runId)
+        if (timeline == null && checkpoint == null) return
+        val poll = AndroidHardwareObservations.capture(context)
+        timeline?.let { runtime.recordHardwareTimelinePoll(runId, it, poll.startedNs, poll.readings) }
+        checkpoint?.let { runtime.recordDiagnosticHardwareSample(runId, it, poll.sample) }
     }
 
-    fun shareIntent(context: Context, bytes: ByteArray, title: String = "Share diagnostic export"): Intent {
-        check(bytes.size <= MAX_UPLOAD)
-        val directory = File(context.cacheDir, "diagnostic-export").apply { mkdirs() }
-        directory.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 60 * 60 * 1000 }
-            ?.forEach { it.delete() }
-        check((directory.listFiles()?.size ?: 0) < 16) { "Diagnostic share cache is full" }
-        val report = File(directory, "trollm-${sha256(bytes)}.json")
-        report.writeBytes(bytes)
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.diagnostics", report)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/json"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            clipData = ClipData.newRawUri("trollm diagnostic", uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        return Intent.createChooser(intent, title)
-    }
+    fun shareIntent(context: Context, bytes: ByteArray, title: String = "Share diagnostic export"): Intent =
+        TimedDiagnosticShares.shareIntent(context, bytes, title)
 
     private fun prefs(context: Context) = context.getSharedPreferences("diagnostic-receiver", Context.MODE_PRIVATE)
     fun receiver(context: Context): String = prefs(context).getString("url", "").orEmpty()

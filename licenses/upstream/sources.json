@@ -21,12 +21,12 @@
   },
   {
     "file": "jna-LICENSE.txt",
-    "source": "https://github.com/java-native-access/jna/blob/5.14.0/LICENSE",
-    "sha256": "521bb271ac56e0e29a1b1b688b94af17d00d378fc8e63478d8c8b2a7c4a229d0"
+    "source": "https://github.com/java-native-access/jna/blob/5.17.0/LICENSE",
+    "sha256": "07c938b23950ab7d47a24ef35f9f5da3a05ae164278dc959ad6994135ed59ff1"
   },
   {
     "file": "libffi-LICENSE.txt",
-    "source": "https://github.com/java-native-access/jna/blob/5.14.0/native/libffi/LICENSE",
+    "source": "https://github.com/java-native-access/jna/blob/5.17.0/native/libffi/LICENSE",
     "sha256": "2c9c2acb9743e6b007b91350475308aee44691d96aa20eacef8e199988c8c388"
   },
   {

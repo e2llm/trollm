@@ -54,6 +54,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.trollm.app.BuildConfig
+import com.trollm.app.R
 import com.trollm.app.ModelCheckSelection
 import com.trollm.app.ModelEngine
 import com.trollm.app.ModelRequirement
@@ -100,6 +101,7 @@ internal fun FlowSetupScreen(
     onBack: (() -> Unit)?,
     onOpenConnection: (String, String) -> Unit,
     inputs: @Composable ColumnScope.() -> Unit,
+    operatorMode: Boolean = false,
 ) {
     val flowSha = sourceInstallation ?: flow.sha256
     val context = LocalContext.current
@@ -378,8 +380,35 @@ internal fun FlowSetupScreen(
         Modifier.fillMaxSize().verticalScroll(if (advanced) rememberScrollState() else inputScroll).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(if (advanced) 16.dp else 24.dp),
     ) {
-        if (advanced && effective != null) {
-            ScreenHeader("Setup details", onBack = closeAdvanced.takeUnless { starting }, subtitle = pinned.title)
+        if (operatorMode) {
+            ScreenHeader(pinned.title, icon = flowGlyph(starter))
+            inputs()
+            val ready = allSlotsReady && settingsError == null && engineBlocker == null && !connectionBlocked
+            when {
+                starting -> StatusPanel("Starting run", tone = StatusTone.INFO)
+                !ready && effective == null && settingsError == null ->
+                    StatusPanel("Checking saved setup", tone = StatusTone.INFO)
+                !ready -> StatusPanel("Owner setup required",
+                    "Ask the owner to prepare the model or connection.",
+                    StatusTone.WARNING)
+            }
+            if (ready) PrimaryAction(
+                label = if (starting) "Starting…" else "Start run",
+                icon = R.drawable.ic_play,
+                enabled = !starting && downloadsIdle,
+                onClick = {
+                    val descriptor = checkNotNull(effective)
+                    modelAction {
+                        if (setup == descriptor && inspectModels(descriptor) && !connectionBlocked &&
+                            states.keys == descriptor.models.keys && states.values.all { it.path != null } &&
+                            lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                            latestStart(descriptor.configuration(states.mapValues { requireNotNull(it.value.path) }))
+                        }
+                    }
+                },
+            )
+        } else if (advanced && effective != null) {
+            ScreenHeader("Setup details", onBack = closeAdvanced.takeUnless { starting }, subtitle = pinned.title, icon = R.drawable.ic_tune)
             DisclosureRow("Flow identity", technicalDetails) { technicalDetails = !technicalDetails }
             if (technicalDetails) SelectionContainer {
                 Text(
@@ -465,10 +494,11 @@ internal fun FlowSetupScreen(
                 },
             )
         } else {
-            ScreenHeader(pinned.title, onBack = onBack, subtitle = pinned.description.takeIf { starter == null })
+            ScreenHeader(pinned.title, onBack = onBack, subtitle = pinned.description.takeIf { starter == null },
+                icon = flowGlyph(starter))
             inputs()
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeading("Before you run")
+                SectionHeading("Before you run", icon = R.drawable.ic_chip)
                 if (stockBrowser) {
                     Text(
                         "Have your E2LLM browser connected and its name or ID ready. Browser availability is checked during the run.",
@@ -531,6 +561,7 @@ internal fun FlowSetupScreen(
                                     StatusTone.WARNING, liveStatus)
                                 PrimaryAction(
                                     label = "Set up $serviceName connection",
+                                    icon = R.drawable.ic_link,
                                     onClick = { onOpenConnection(name, connection.url) },
                                     enabled = !starting,
                                 )
@@ -580,6 +611,7 @@ internal fun FlowSetupScreen(
                                 else -> "Download model · $total"
                             },
                             onClick = { queueDownloads(remaining.keys.toList()) },
+                            icon = R.drawable.ic_download,
                             enabled = downloadsIdle,
                         )
                     }
@@ -591,6 +623,7 @@ internal fun FlowSetupScreen(
                         )
                         PrimaryAction(
                             label = if (starting) "Starting…" else "Start run",
+                            icon = R.drawable.ic_play,
                             onClick = {
                                 modelAction {
                                     if (setup == effective && inspectModels(effective) && !connectionBlocked &&
@@ -605,11 +638,11 @@ internal fun FlowSetupScreen(
                     }
                 }
                 if (effective != null && settingsError == null) {
-                    SecondaryAction("Setup details", openAdvanced, enabled = !starting)
+                    SecondaryAction("Setup details", openAdvanced, enabled = !starting, icon = R.drawable.ic_tune)
                 }
             }
         }
-        if (advanced) settingsError?.let { StatusPanel("Check advanced settings", it, StatusTone.ERROR) }
+        if (advanced && !operatorMode) settingsError?.let { StatusPanel("Check advanced settings", it, StatusTone.ERROR) }
         error?.let { StatusPanel("Model preparation", it, StatusTone.ERROR) }
     }
 

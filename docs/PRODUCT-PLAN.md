@@ -1,10 +1,11 @@
 # Product direction and current work
 
-trollm makes small language model workflows accessible on edge devices.
-Choose a flow in the Android app to run it locally. Authors can inspect an
-opted-in run, compare a change on Linux with fixed weights, and try the
-revision on the phone. MLflow Tracking and Inspect AI are available for
-shared experiments and evaluation. [Learn trollm](LEARN-TROLLM.md) · [Improve a flow with evidence](DIAGNOSTIC-AND-HOSTED.md)
+Start with a short local summary, then try changing an instruction and
+comparing the answers on the same note. The Android and Linux apps share the
+flow runtime. In a 2.1 build you can also send a note into a flow through
+Android’s share sheet, or record tool replies to test a revised flow on a
+workstation. Check the release notes for the features in the APK you
+download. [First run](INSTALL-ANDROID.md#first-run) · [Replay recorded tools](RECORDED-TOOL-REPLAY.md) · [Releases](https://github.com/e2llm/trollm/releases)
 
 ## Available now
 
@@ -48,18 +49,21 @@ covers the issue and pull request process.
 
 ## What remains to validate
 
-The [1.1.0 release](https://github.com/e2llm/trollm/releases/tag/v1.1.0) records
-scripted workflow, JVM, Android lint, packaging and dependency checks. Physical
-phone, TalkBack, real-model and live MCP acceptance for 1.1.0 remains open.
-Current-build checks also need to cover OAuth refresh, ordinary model download
-and recovery, and behavior in Doze. Issues #2 and #3 are bounded UI checks that
-can be done with a stub build and no model downloads or live MCP connection.
+On an arm64 Android phone, the signed 2.0.0 app completed **Summarize text**
+with a local model. The owner opened the result from History, inspected and
+reran its saved prompt, and resumed an interrupted run. The release notes
+also identify the exact APK, desktop and viewer builds tested.
+[v2.0.0 release checks](https://github.com/e2llm/trollm/releases/tag/v2.0.0)
+
+TalkBack navigation, narrow screens with large text, behavior in Doze, and
+OAuth refresh during a browser flow still need targeted checks on the build
+you plan to use. Issues #2 and #3 describe focused UI checks you can run
+with a stub build. [Current GitHub issues](https://github.com/e2llm/trollm/issues)
 
 The [two recorded v342 phone runs](../examples/run-342/README.md) document
-particular runs on an earlier APK, with their exact flow and model files. The
-bounded browser run and OAuth login recorded in the [Android guide](../apps/android/README.md)
-used an earlier emulator build. Use the exact build and settings when reporting
-new observations.
+particular runs on an earlier APK, with their flow and model files. To add a
+new observation, include the APK version, flow revision, model identity and
+what happened on the device.
 
 ## Proposed authoring changes
 

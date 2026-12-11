@@ -1,0 +1,610 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "trollm.flow-setup.v2",
+  "description": "Pinned root-flow setup defaults and optional Android sharing capability.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "title",
+    "models"
+  ],
+  "properties": {
+    "format": {
+      "const": "trollm.flow-setup.v2"
+    },
+    "title": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "diagnosticCapture": {
+      "enum": [
+        "off",
+        "receipts",
+        "content"
+      ]
+    },
+    "diagnosticEvaluation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "casePackSha256",
+        "casesByTask"
+      ],
+      "properties": {
+        "casePackSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "casesByTask": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 32,
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+          }
+        }
+      }
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "input": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string",
+          "pattern": "\\S",
+          "default": "Input"
+        },
+        "placeholder": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "label"
+            ],
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,31}$"
+              },
+              "label": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "placeholder": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "required": {
+                "type": "boolean",
+                "default": false
+              },
+              "kind": {
+                "enum": [
+                  "text",
+                  "url",
+                  "attachment"
+                ],
+                "default": "text"
+              },
+              "maxLength": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 16384,
+                "default": 4096
+              }
+            }
+          }
+        },
+        "toolArguments": {
+          "type": "object",
+          "maxProperties": 16,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[^.]+\\..+$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "fromInput": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*$"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,31}$"
+                },
+                "default": {}
+              },
+              "fixed": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*$"
+                },
+                "additionalProperties": true,
+                "default": {}
+              },
+              "forbid": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*$"
+                },
+                "default": []
+              },
+              "require": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*$"
+                },
+                "default": []
+              }
+            }
+          }
+        }
+      }
+    },
+    "models": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "label",
+          "url",
+          "sha256",
+          "sizeBytes",
+          "ctx"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "engine": {
+            "enum": [
+              "llamaCpp",
+              "bitnet"
+            ],
+            "default": "llamaCpp"
+          },
+          "url": {
+            "type": "string",
+            "pattern": "^(?:https://[^/@\\s?#]+(?:[/?#][^\\s]*)?|urn:sha256:[0-9a-f]{64})$",
+            "format": "uri",
+            "$comment": "The Rust and Android readers require a model URN digest to equal this model's sha256 field."
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 18446744073709551615
+          },
+          "ctx": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4294967295
+          },
+          "temperature": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2,
+            "default": 0.2
+          },
+          "topP": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "default": 0.95
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "engine"
+              ],
+              "properties": {
+                "engine": {
+                  "const": "bitnet"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "sha256": {
+                  "const": "4221b252fdd5fd25e15847adfeb5ee88886506ba50b8a34548374492884c2162"
+                },
+                "sizeBytes": {
+                  "const": 1187801280
+                },
+                "ctx": {
+                  "maximum": 4096
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "sha256": {
+                  "const": "4221b252fdd5fd25e15847adfeb5ee88886506ba50b8a34548374492884c2162"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "engine"
+              ],
+              "properties": {
+                "engine": {
+                  "const": "bitnet"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "connections": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "url",
+          "auth"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "pattern": "^https://[^/@\\s?#]+(?:[/?#][^\\s]*)?$",
+            "format": "uri"
+          },
+          "auth": {
+            "enum": [
+              "anonymous",
+              "bearer",
+              "oauth"
+            ],
+            "description": "An explicit anonymous connection uses the declared HTTPS endpoint without account credentials."
+          },
+          "issuerUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^https://[^/@\\s?#]+(?:[/?#][^\\s]*)?$",
+                "format": "uri"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "if": {
+          "properties": {
+            "auth": {
+              "const": "anonymous"
+            }
+          },
+          "required": [
+            "auth"
+          ]
+        },
+        "then": {
+          "properties": {
+            "issuerUrl": {
+              "type": "null"
+            }
+          }
+        }
+      }
+    },
+    "sharing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "receive": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/shareReceive"
+          }
+        },
+        "send": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/shareSend"
+          }
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "receive"
+          ],
+          "properties": {
+            "receive": {
+              "minItems": 1
+            }
+          }
+        },
+        {
+          "required": [
+            "send"
+          ],
+          "properties": {
+            "send": {
+              "minItems": 1
+            }
+          }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "shareReceive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mimeTypes",
+        "as",
+        "input",
+        "maxItems",
+        "maxBytes"
+      ],
+      "properties": {
+        "mimeTypes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "maxLength": 127,
+            "pattern": "^(\\*/\\*|[a-z0-9!#$&^_.+\\-]+/([a-z0-9!#$&^_.+\\-]+|\\*))$"
+          }
+        },
+        "as": {
+          "enum": [
+            "text",
+            "url",
+            "attachment"
+          ]
+        },
+        "input": {
+          "type": "string",
+          "pattern": "^(\\$text|[a-zA-Z_][a-zA-Z0-9_]{0,31})$"
+        },
+        "maxItems": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "maxBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8388608
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "as": {
+                "const": "text"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "mimeTypes": {
+                "items": {
+                  "const": "text/plain"
+                }
+              },
+              "maxItems": {
+                "const": 1
+              },
+              "maxBytes": {
+                "maximum": 49152
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "as": {
+                "const": "url"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "input": {
+                "not": {
+                  "const": "$text"
+                }
+              },
+              "mimeTypes": {
+                "items": {
+                  "enum": [
+                    "text/plain",
+                    "text/uri-list"
+                  ]
+                }
+              },
+              "maxItems": {
+                "const": 1
+              },
+              "maxBytes": {
+                "maximum": 49152
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "as": {
+                "const": "attachment"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "input": {
+                "not": {
+                  "const": "$text"
+                }
+              },
+              "mimeTypes": {
+                "items": {
+                  "enum": [
+                    "*/*",
+                    "image/*",
+                    "audio/*",
+                    "application/pdf",
+                    "image/jpeg",
+                    "image/png",
+                    "image/gif",
+                    "image/webp",
+                    "image/bmp",
+                    "image/tiff",
+                    "audio/wav",
+                    "audio/wave",
+                    "audio/x-wav",
+                    "audio/ogg",
+                    "audio/opus",
+                    "audio/flac",
+                    "audio/x-flac",
+                    "audio/mpeg",
+                    "audio/mp4",
+                    "audio/x-m4a",
+                    "audio/amr"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "shareSend": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "mimeType"
+          ],
+          "properties": {
+            "source": {
+              "const": "report"
+            },
+            "mimeType": {
+              "const": "text/plain"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "artifact",
+            "mimeType"
+          ],
+          "properties": {
+            "source": {
+              "const": "artifact"
+            },
+            "artifact": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+            },
+            "mimeType": {
+              "type": "string",
+              "maxLength": 127,
+              "pattern": "^[a-z0-9!#$&^_.+\\-]+/[a-z0-9!#$&^_.+\\-]+$"
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "artifact": {
+                    "not": {
+                      "const": "shared-original"
+                    }
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "mimeType": {
+                    "const": "application/json"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

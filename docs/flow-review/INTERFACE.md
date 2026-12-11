@@ -31,7 +31,7 @@ each reference is a `(flow ID, node ID)` pair and belongs to at most one phase.
 Validate nonempty strings, bounds and references; report unknown/duplicate
 references. Missing descriptions are not an execution error. Unassigned nodes
 are listed explicitly and remain accessible. Do not infer business meaning from
-task IDs or prompts. Supply a schema in the component and a checked example.
+task IDs or prompts. [Presentation schema](../../apps/flow-review/flow-review.schema.json) · [Starter example](../../flows/starters/check-total/flow-review.json)
 Invalid presentation produces review diagnostics without hiding the graph.
 Execution validation and presentation validation have separate diagnostics.
 

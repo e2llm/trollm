@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tomllib
@@ -128,13 +129,17 @@ def collect(root, metadata, android, ndk, output, rust_sysroot):
         apache = any('apache' in (x['name'] + x['url']).lower() for x in component['licenses'])
         if not apache and not component['notices'] and not component['coordinate'].startswith('net.java.dev.jna:'):
             raise ValueError('non-Apache Maven component needs exact license text: ' + component['coordinate'])
+    revisions = [line.split('=', 1)[1].strip() for line in (ndk / 'source.properties').read_text().splitlines()
+                 if line.partition('=')[0].strip() == 'Pkg.Revision' and '=' in line]
+    if len(revisions) != 1 or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', revisions[0]):
+        raise ValueError('Android NDK revision unavailable')
     ndk_files = sorted(set(ndk.glob('NOTICE*')) | set(ndk.glob('toolchains/llvm/prebuilt/*/NOTICE*')))
     ndk_files = [p for p in ndk_files if p.is_file()]
     if not ndk_files:
         raise ValueError('NDK notices unavailable')
     for path in ndk_files:
         add('Android NDK / ' + path.relative_to(ndk).as_posix(), path.read_bytes(),
-            'Installed Android NDK 27.2.12479018 build input, including toolchain runtime notices')
+            f'Installed Android NDK {revisions[0]} build input, including toolchain runtime notices')
     version = tomllib.loads((root / 'Cargo.toml').read_text())['workspace']['package']['version']
     header = (
         f'trollm {version} — third-party notices\n\n'

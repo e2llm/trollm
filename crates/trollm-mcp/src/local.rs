@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 
 use crate::ToolDescriptor;
 mod records;
+pub mod shared_files;
 
 pub const SERVER: &str = "local";
 pub const TOOL: &str = "calculate";
@@ -17,6 +18,7 @@ pub const ORDER_TOOL: &str = "order_records";
 pub const ASSERT_TOOL: &str = "assert_equal";
 pub const PREPARE_TOOL: &str = "prepare_worklist";
 pub const COLLECTION_TOOL: &str = "collection_total";
+pub const INSPECT_ATTACHMENTS_TOOL: &str = "inspect_attachments";
 pub(crate) const SELECT_ITEMS_BYTES: usize = 32 * 1024 * 1024;
 pub(crate) const SELECT_ARGUMENT_BYTES: usize = 33 * 1024 * 1024;
 
@@ -40,6 +42,14 @@ pub fn descriptor() -> ToolDescriptor {
 
 pub fn descriptors() -> Vec<ToolDescriptor> {
     vec![
+        ToolDescriptor {
+            server: SERVER.into(),
+            name: INSPECT_ATTACHMENTS_TOOL.into(),
+            input_schema: serde_json::from_str(include_str!(
+                "../../../schemas/local-inspect-attachments.v1.input.schema.json"
+            ))
+            .expect("bundled attachment inspection schema"),
+        },
         descriptor(),
         ToolDescriptor {
             server: SERVER.into(),
@@ -119,6 +129,7 @@ pub fn supports(tool: &str) -> bool {
             | FILTER_TOOL
             | MATCH_TOOL
             | ORDER_TOOL
+            | INSPECT_ATTACHMENTS_TOOL
     )
 }
 

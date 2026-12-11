@@ -22,8 +22,8 @@ keep a local file, open **Saved run data → Export run data…**, preview
 | Inventory | The OS reports the device, SoC and ABIs. Recognized ARM CPU features describe the executing process. Advertised GLES/Vulkan versions and compiled runtime names describe available capabilities. Use the model receipts for the engine or backend actually reported during inference. |
 | Model calls | The checkpoint records the selected GGUF digest, context and sampling settings, outcome, input and output token counts and measured verification, loading, preparation, prefill, generation and first sampled token boundaries where the adapter supplies them. Generation includes sampling. |
 
-The foreground observer polls at a nominal one-second interval, with up to 300
-retained samples per worker. Each quantity has its own observation offsets.
+The foreground observer polls at a nominal one-second interval. The summary
+checkpoint retains up to 300 samples per worker. Each quantity has its own observation offsets.
 An early or interrupted worker can have partial coverage or no sample at
 all. Unsupported readings are omitted. Keep worker intervals separate after
 Resume. The runtime reports a configured thread count independently of the
@@ -47,6 +47,81 @@ python3 integrations/evidence/hardware_profile.py saved-worker.json --output har
 ```
 
 [Checkpoint schema](../../schemas/android-diagnostic.v1.schema.json) · [Worker hardware profile schema](../../schemas/android-hardware-profile.v1.schema.json) · [Android process CPU time](https://developer.android.com/reference/android/os/Process#getElapsedCpuTime()) · [System memory](https://developer.android.com/reference/android/app/ActivityManager.MemoryInfo) · [Battery counter units](https://developer.android.com/reference/android/os/BatteryManager)
+
+## Correlate a model step with hardware readings
+
+With **Measurements only** or **Measurements and text** enabled, a flow worker
+also records a hardware timeline. After the worker stops, open the run
+diagnostics and choose **Save hardware timeline…**. A cold resume has its own
+worker file. The timeline contains authored step IDs, model digests, timings,
+token counts and hardware observations. The text capture and the normal run
+journal stay in their existing files. Older runs can still open and may have
+only their original checkpoint.
+
+Convert the saved file on a workstation. Open the resulting `timeline.pftrace`
+in Perfetto and select a model slice to inspect the invocation, its verified
+weights, its token counts and the number of readings in that slice. The
+device readings appear on counter tracks. The two CSV tables use the same boot
+timestamps. `capture.json` lists retained poll counts, long poll gaps, dropped
+records if known and incomplete intervals.
+[Perfetto track events](https://perfetto.dev/docs/instrumentation/track-events)
+
+```sh
+python3 integrations/evidence/hardware_timeline.py worker.jsonl hardware-export
+```
+
+For a baseline and recovery comparison, take the selected slice's
+`intervalId` from `intervals.csv` and pass it to a second export. This adds a
+`selection.json` with the observations and coverage for each window. It
+identifies complete intervals that overlapped the model call. Readings can
+fall within multiple intervals while appearing once in `observations.csv`
+and on their corresponding counter track.
+
+```sh
+python3 integrations/evidence/hardware_timeline.py worker.jsonl model-selection   --model-interval 6 --window-seconds 30
+```
+
+Join the tables on `runId` and `workerId` with
+`startNs <= timestampNs < endNs`. Keep workers from a cold resume, a new
+process or a reboot separate. Rust reads `CLOCK_BOOTTIME` and Android's
+`SystemClock.elapsedRealtimeNanos()` uses the same clock, including suspend.
+UTC adjustments do not move the slices. `resolutionNs` is the native clock
+resolution. Each Android reading records the boot times immediately before
+and after the API call. The sources used here expose no separate sensor
+timestamp, so `sensorTimestampNs` is empty. A repeated sticky battery value
+means Android returned that value again at the observed poll time.
+[Android clock API](https://developer.android.com/reference/android/os/SystemClock) · [Android 13 clock implementation](https://android.googlesource.com/platform/system/core/+/refs/heads/android13-gsi/libutils/SystemClock.cpp)
+
+The timeline retains up to 3,600 polls, 8,192 boundaries and 6 MiB per worker,
+and up to eight workers per run. A queue or storage limit can leave gaps.
+A hard kill preserves available rows and leaves the capture end and final
+drop counts unknown. A tool can complete between polls. A missing interval
+endpoint prevents an in-interval join. The capture window follows the active
+worker, so baseline and recovery windows report only observations that the
+worker actually captured. The separate diagnostic checkpoint still retains
+up to 300 summary samples.
+
+Model slices cover the slot call, which can include preparation wait and
+executor holds. Verification and loading have tracks per slot, with their
+existing native trace IDs when system tracing supplied them. Gateway slices
+span the call as observed at dispatch and can include external waiting. A
+selected call's earlier setup and durable intent work are visible in its
+enclosing node. Native prefill and decode and any kernel temperature sources
+remain available through a separate local system capture when the device
+supports them. Battery temperature, Android thermal status and kernel
+thermal zones have different units and scopes. Keep the system trace private.
+[Native phase trace and optional device counters](ANDROID-PERFETTO.md)
+
+To qualify the 2B case, use the pinned Qwen3.5-2B Q3_K_M and the Qwen3.5-0.8B
+Q4_K_M baseline from the Amazon run record on one authorized handset. Run the
+same tool-free text step with fixed prompt, context, thinking, sampling and
+output ceiling. Record charging, cooling, starting temperature, the candidate
+APK, actual output tokens and overlap. Repeat in reverse order and compare
+the same workload with measurements disabled to estimate capture overhead.
+Keep any pre- and post-call readings the selected capture includes because
+temperature can rise after the call ends. One run describes the workload and
+conditions that were observed on that phone.
+[Model pins](../../examples/run-342/models.json)
 
 ## Check a verified model
 

@@ -19,9 +19,12 @@ validator = Draft202012Validator(schema)
 task_result_schema = json.loads((ROOT / "schemas/task-result-artifact.v1.schema.json").read_text())
 Draft202012Validator.check_schema(task_result_schema)
 task_result_validator = Draft202012Validator(task_result_schema)
-setup_schema = json.loads((ROOT / "schemas/flow-setup.v1.schema.json").read_text())
-Draft202012Validator.check_schema(setup_schema)
-setup_validator = Draft202012Validator(setup_schema)
+setup_validators = {}
+for version in ("v1", "v2"):
+    format_name = f"trollm.flow-setup.{version}"
+    setup_schema = json.loads((ROOT / f"schemas/flow-setup.{version}.schema.json").read_text())
+    Draft202012Validator.check_schema(setup_schema)
+    setup_validators[format_name] = Draft202012Validator(setup_schema)
 plans = {}
 flow_packages = [ROOT / "flows/starters", ROOT / "flows/diagnostics"]
 packaged_plans = sorted(path for directory in flow_packages for path in directory.glob("*/*.flow.yaml"))
@@ -40,7 +43,11 @@ for path in sorted((ROOT / "flows/examples").glob("*.flow.yaml")) + packaged_pla
         data = descriptor.read_bytes()
         if hashlib.sha256(data).hexdigest() != reference["sha256"]:
             raise ValueError(f"{path}: setup descriptor SHA-256 mismatch")
-        setup_validator.validate(json.loads(data))
+        setup = json.loads(data)
+        format_name = setup.get("format")
+        if format_name not in setup_validators:
+            raise ValueError(f"{descriptor}: unsupported setup descriptor format {format_name!r}")
+        setup_validators[format_name].validate(setup)
         print(f"setup schema and pin OK: {descriptor.relative_to(ROOT)}")
     nodes = plan["nodes"]
     if plan["entryStep"] not in nodes:

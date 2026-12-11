@@ -1,52 +1,31 @@
 # Performance observations and measurement contracts
 
-The bounded observation and numeric timing/correlation changes below are
-implemented and have synthetic host tests. Device measurement remains open;
-those tests do not establish phone latency, CPU, battery or workflow accuracy.
-The historical polling paths below remain available as strict disk APIs, while
-Android uses the separate bounded observation API.
-
-The objective is to explain where time and context go during any authored flow,
-and make observing a long run inexpensive. Metrics remain observations: they
-must never authorize a tool call, certify an artifact, resolve an uncertain
-mutation or replace journal-based recovery.
-
-## What the source establishes
-
-Size events are emitted where payloads already exist. The baseline Android
-observer repeatedly scanned journals. That path has
-been replaced for screen/service polling; full collection scans when serving
-cached pages remain.
-These deserve separate work from prompt and model optimization.
-
-Historical model/context measurements are summarized below without private run
-identities or raw observations. Those trials did not measure the journal-scanning
-overhead described here. Preserve their configuration and scenario qualifications
-when comparing later measurements.
+Use the same flow, inputs, model settings and device when comparing two runs.
+The examples below distinguish time inside model calls, total elapsed time
+and the cost of observing a run. For two downloadable phone examples with
+their original measurements, see the [v342 runs](../../examples/run-342/README.md).
+The [offline summary](../../scripts/run_metrics.py) reads saved journals and
+reports numeric measurements with their coverage.
 
 ## Existing numerical evidence
 
-These are earlier two-item development experiments, not a benchmark of the
-new count-independent package. Durations are seconds inside model calls. The captured
-input comparison kept the model/settings unchanged, but cold/warm order and
-split execution prevent attributing every difference to the procedure alone.
+Two earlier development trials replayed the same observations with either a
+reasoner and coder or the coder alone. Times are seconds inside model calls.
+Cold and warm order and split execution affect the comparison.
 
-| Historical scenario | Outer model time | Prefill time | Outcome qualification |
-| --- | ---: | ---: | --- |
-| v100 replay, capture A, adviser plus coder | 240.654 | 210.490 | Unsuitable selection; faster variants must still be judged for correctness. |
-| Same capture, coder alone | 66.213 | 53.729 | Also unsuitable; not a demonstrated replacement for semantic advice. |
-| v100 replay, capture B, adviser plus coder | 200.215 | 170.989 | Unsuitable selection. |
-| Same capture, coder alone | 55.224 | 43.534 | Also unsuitable. |
-| v101 live heading adviser | 220.376 | 179.899 | Together with the coder, established a plausible observed prospect, not a completed shopping goal. |
-| Same live heading coder | 83.113 | 74.590 | Correct original identity selection for that prospect. |
-| Same live submit-control selection | 83.196 | 71.889 | 3,463 input tokens; a separate prompt-cost example. |
+| Browser observation | Models | Model time | Prefill time | Recorded outcome |
+| --- | --- | ---: | ---: | --- |
+| Capture A | Reasoner and coder | 240.654 | 210.490 | Unsuitable selection |
+| Capture A | Coder alone | 66.213 | 53.729 | Unsuitable selection |
+| Capture B | Reasoner and coder | 200.215 | 170.989 | Unsuitable selection |
+| Capture B | Coder alone | 55.224 | 43.534 | Unsuitable selection |
 
-The v101 run took 931.460 seconds, made 39 model calls and attempted no Add.
-It stopped after a navigation error despite later evidence that navigation had
-occurred; subsequent flow changes address that recovery. None of these numbers
-quantifies observer I/O overhead or proves that generic item iteration is faster.
-They establish that prefill was a major measured cost in these calls, separately
-from semantic-selection and flow-recovery failures.
+A separate live run took 931.460 seconds across 39 model calls. Its heading
+reasoner spent 179.899 of 220.376 seconds in prefill, and the coder spent
+74.590 of 83.113 seconds there when choosing the original prospect. The run
+stopped after a navigation error without attempting an Add. These observations
+identify prefill as a large cost in those calls. They give no timing for the
+journal reader and no successful end-to-end shopping outcome.
 
 ## Native grammar experiment, 2026-11-03
 
@@ -81,34 +60,21 @@ including exhaustive zero-to-five-character whitespace combinations at one
 syntax site. All variants also produced identical full-vocabulary masks at
 107 tested prefixes, with 248,320 vocabulary entries per mask.
 
-A separate 40-call comparison reproduced upstream's
-[candidate-first sampling path](https://github.com/ggml-org/llama.cpp/blob/master/common/sampling.cpp):
-check one proposed token, falling back to full grammar masking and resampling
-from restored logits if it is invalid. Against the range grammar above, this
-reduced request time by a further 38–48% in that paired batch, with matching
-output tokens and a successful invalid-proposal fallback. This sampler change
-is **experimental, not applied to trollm**: top-p filtering before grammar
-checking can change choice probabilities, and fallback consumes another random
-draw. It needs correctness and saved-prompt comparisons before adoption.
-
-These are small, single-seed native performance controls, not phone latency
-forecasts or browser-decision tests. Replay does not establish that a model can
-produce the replayed answer unaided. No MCP actions or end-to-end shopping runs
-were performed; do not add percentages from the two separate experiment batches.
+In a separate 40-call paired comparison, checking one proposed token before
+falling back to full grammar masking reduced request time by 38–48% for the
+selected copy controls. Output tokens matched within that batch. Filtering
+before grammar checking can change choice probabilities and which random
+draw the sampler consumes. The shipped Rust model adapter applies the grammar
+first. [Model adapter](../../crates/trollm-models/src/llama.rs)
 
 ### Candidate-first follow-up, 2026-11-04
 
-The next comparison used eight saved scenarios, seeds 42, 20261101 and 20261104,
-and both samplers:
-48 measured generations after two warmups, serialized with the same native
-source, model and settings above. Six requests came from historical executor
-captures with real fixture-derived frame values; only their whitespace grammar
-was updated to the range expression. Two used saved browser inspections and
-reader prompts with an explicit adaptation from Ollama's JSON-only instruction
-to the native fence format. These were isolated task probes, not a complete
-phone-run replay. The original output limits of 256, 384 or 1024 tokens were
-retained, with a 120-second experimental timeout guard; every call finished
-normally before either limit. No output tokens were forced.
+Eight saved scenarios compared both samplers at seeds 42, 20261101 and
+20261104. The 48 measured generations used the same native code, model and
+settings as above, after two warmups. Six prompts used captured executor
+requests and two used saved browser inspections with instructions adapted to
+the native fence format. All calls finished within their original output
+limits of 256, 384 or 1,024 tokens and a 120-second test deadline.
 
 | Task scenario | Grammar-first mean | Candidate-first mean | Task result, each sampler |
 | --- | ---: | ---: | --- |
@@ -139,44 +105,24 @@ This confirms that changing sampling order can change answers, even with the
 same seed; it found no outcome regression in this small bank, not general
 semantic equivalence or improved task accuracy.
 
-Separate deterministic tests passed 1,984 token checks over all three response
-modes at two sampling settings, including 496 forced fallbacks where the first
-top-p selection excluded the valid token. They covered early EOG, Unicode and
-partial UTF-8, quoted fences, nested JSON, batches, prose, invalid grammars and
-states with no finite valid candidate. Five native parser controls checked
-duplicate/extra fields, incomplete fences and literal fence text inside strings.
+The experiment measured isolated native calls. A browser flow on a phone
+also pays for model loading, observation, tool dispatch and recovery. Keep
+the sampler, model, prompt, hardware and task outcome alongside any timing
+derived from these results.
 
-The result supports implementing candidate-first sampling in the Rust adapter;
-it remains experimental and is not enabled in the app by this test. The port
-must use proposal-only `apply`, not `sample()` which also accepts a token;
-restore the full candidate array on fallback; and accept only the final valid
-token once. Preserve deadline, token-limit and validation behavior. The current
-Rust wrapper exposes the required operations, so this does not require a new
-tool format, backend or dependency version. Rust integration tests and a phone
-comparison remain necessary before claiming app-level performance.
+## Reading live status and stored history
 
-## Baseline repeated I/O established by source
+Android uses `observe_run` for the screen and foreground service. After the
+initial strict scan, the live projection consumes committed events. Looking
+up an idle worker avoids an additional scan of the journal. The independent
+`tail_events` and `poll_status` APIs validate the stored history and support
+full-prefix checks. [Bridge reader](../../crates/trollm-uniffi/src/run.rs)
 
-| Production path | Frequency and source-derived cost |
-| --- | --- |
-| Run screen | [RunScreen.kt](../../apps/android/app/src/main/java/com/trollm/app/ui/RunScreen.kt) calls `tailEvents`, then `pollStatus`, then delays 300 ms. Each call scans the full main journal; the cursor filters returned records, not disk reads. |
-| Tail reader | [run.rs](../../crates/trollm-uniffi/src/run.rs) visits and validates every record, including the old prefix. O(B) parsing/read work per call for B journal bytes; only new returned records are retained. |
-| Status reader | [lib.rs](../../crates/trollm-uniffi/src/lib.rs) always calls `last_event_seq`, another full scan. Success additionally invokes the report reconstruction scan. |
-| Foreground service | [RunService.kt](../../apps/android/app/src/main/java/com/trollm/app/RunService.kt) independently calls `pollStatus`, then delays 1000 ms. This adds status scans while service observation is active. |
-| History list | [FlowListScreen.kt](../../apps/android/app/src/main/java/com/trollm/app/ui/FlowListScreen.kt) reads summaries initially and refreshes active rows every two seconds. `run_summary` reads snapshot/failure metadata, not event logs or result artifacts. |
-| Cached pagination | [gateway.rs](../../crates/trollm-mcp/src/gateway.rs) calls `read_page_with_size` for each selected page. [cache.rs](../../crates/trollm-mcp/src/cache.rs) validates the whole JSONL collection and counts bytes in that same pass, retaining only the selected page. |
-
-The screen therefore performs at least two full main-journal scans per successful
-poll iteration. Its theoretical maximum cadence is about 3.3 iterations/second;
-actual cadence includes call work and scheduling. Service observation adds its
-own scan. This is O(B) work per observer iteration, not necessarily an O(B)
-allocation. With a growing journal and proportionally many polls, cumulative
-scan work can grow quadratically. No device latency, CPU or battery impact has
-been established by this source inspection.
-
-Selecting P pages from a B-byte cached collection similarly incurs O(P × B)
-collection scanning. The scan also validates data, so it cannot be classified
-as telemetry-only overhead or removed on an assumed cache-trust guarantee.
+A cached collection page has a different cost. Each requested page reads
+and validates the entire cached collection, retaining only the selected page.
+For a collection of B bytes and P page requests, that is O(P × B) reading.
+No phone latency or energy measurement follows from the byte count alone.
+[Cache reader](../../crates/trollm-mcp/src/cache.rs)
 
 ## Existing metrics and their exact meanings
 
@@ -371,70 +317,22 @@ selected run files for an explicitly invoked diagnostic;
 [flow_smoke.py](../../scripts/android/flow_smoke.py) rereads a fixture log
 during smoke checks. Neither establishes app polling behavior or device cost.
 
-## Missing measurements and correlation
-
-Add explicit attempt-level monotonic wall time rather than subtracting event
-timestamps and calling it precise step timing. Identify plan/frame invocation,
-node attempt, loop/item occurrence, model-call ordinal and tool-call identity.
-Repeated visits, retries, nested frames, holds and process loss need distinct
-records. Separate active execution, user hold, retry wait and interrupted time;
-do not fabricate monotonic elapsed time across process restarts.
-
-Main tool results use `intentSeq`; proxy stages use a separate `dispatch_id`.
-The gateway counter starts again on gateway construction, while proxy journal
-sequence continues. Main results do not carry that dispatch ID. Argument hash,
-server and tool cannot uniquely join repeated identical calls or resume epochs.
-Propose a shared call/attempt identity, with explicit epoch scope or durable
-uniqueness, before claiming exact per-call cross-journal aggregation. Neither
-timestamp proximity nor tool-name matching is sufficient.
-
-Missing numeric boundaries worth measuring are prompt assembly/render duration,
-actual request prompt UTF-8 bytes, event serialization/flush time, snapshot
-serialization/write/rename time, core artifact verification time, and gateway
-transport/cache/schema/shaping phases. Prompt bytes and actual input tokens
-answer different questions. Track any processed-prefill token counter separately
-from full prompt tokens. Failure paths need timing without inventing a successful
-tool result. Snapshot writes currently serialize the entire state
-([exec.rs](../../crates/trollm-core/src/exec.rs)); measure before redesigning.
-
 ## Measurement coverage and remaining limits
 
-Numeric fields/offline summaries and bounded observation/reconstruction are
-implemented in source as described above. Device performance measurement remains
-open. Cache indexing/reuse is deferred: cached collection page reads continue to
-scan and validate the complete collection on every request, including replacement
-or incomplete generations. No new cache-trust contract is introduced.
+Join main and proxy events using the recorded run, process epoch, attempt and
+call context where available. In older journals, names, argument hashes and
+wall-clock timestamps cannot distinguish repeated identical calls. Leave
+those observations unpaired. A partial prefill can report the full input
+token count even when fewer tokens were actually processed. Verify the
+scope of the timing and token counters before reporting a rate. [Offline summary](../../scripts/run_metrics.py)
 
-Any future reuse of artifact bytes or cached page indexes must preserve generation
-validation, journal flush ordering, corruption checks and failure behavior. An
-incremental disk offset cannot detect arbitrary edits to an old prefix without
-revalidation. Optional metric fields need reader/consumer checks; the main event
-type set remains closed.
+The live projection and numeric counters have scripted host tests. To
+measure phone latency, memory or energy, collect those readings on the
+device being compared and retain the number of matched cases, their
+answers and the run settings. A tool result alone cannot establish an
+external state change. [Device measurements](../../integrations/evidence/ANDROID-HARDWARE-PROFILING.md)
 
-## Validation and privacy gates
-
-- Scale journals and observer count independently. After initial live seeding,
-  assert idle polls do not parse old prefixes and appended records are processed
-  once per projection update. Test bounded batches, retained lines and eviction.
-- Compare cold reconstructed summaries with live projections across repeated
-  nodes, nested frames, retries/items and process epochs. Include unknown phases,
-  sub-millisecond zero, partial prefill, timeout and model/gateway failures.
-- Retain strict API tests for corrupt old prefixes, partial appends, oversized
-  records/logs, future cursors, truncation and replacement. Existing
-  [tail tests](../../crates/trollm-uniffi/src/run.rs) explicitly validate
-  the old prefix. Live projection behavior must be documented separately.
-- Exercise cached-page scaling and unchanged integrity/error behavior. Count
-  actual collection reads; test replacement/incomplete generations and byte
-  equality before proposing any validation optimization.
-- Verify no observer or metrics failure authorizes dispatch, loses mutation
-  intent/result ordering or changes conservative resume behavior. Verify bounded
-  projection loss can be recovered from authoritative journals.
-- Keep raw prompts, model/tool content, call identities, argument hashes, paths,
-  endpoints and device/run identities private. Export aggregate numeric offline
-  summaries without raw identifiers or automatic uploads, consistent with
-  [enterprise security](../SECURITY-ENTERPRISE.md).
-
-Scripted/stub tests establish measurement wiring and scaling properties. Native
-host tests can establish phase boundaries. Representative phone measurements
-are a later, separately owned gate for latency/CPU/battery claims; this plan
-requires no live shopping, browser writes or device work.
+Local journals can contain raw prompts, tool results, paths, service addresses
+and device identifiers. Review an export before sharing it. The offline
+numeric summary omits raw content and identifiers.
+[Run evidence](../RUN-EVIDENCE.md) · [Security and auditability](../SECURITY-ENTERPRISE.md)

@@ -30,6 +30,12 @@ scheduling events. The destination filesystem must support hard links.
 [Trace config and buffer policies](https://perfetto.dev/docs/concepts/config)
 [Perfetto command reference](https://perfetto.dev/docs/reference/perfetto-cli)
 
+
+For a trace of the worker's node, tool and model intervals and the readings
+from its Android observer, use the local hardware timeline export. The
+exporter writes a Perfetto file and tables from the same observations.
+[Hardware timeline](ANDROID-HARDWARE-PROFILING.md#correlate-a-model-step-with-hardware-readings)
+
 ## Interpret the capture
 
 Save the JSON printed by the command with your private notes and workload run ID.

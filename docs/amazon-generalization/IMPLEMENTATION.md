@@ -1,11 +1,9 @@
 # Count-independent execution and checks
 
-This page describes the implemented contracts and historical source checks for
-flow105 / `0.1.0-rc.8` / Android code 43, recorded on 2026-10-25. Current APK
-downloads and release validation are linked from [versioning](../VERSIONING.md)
-and [Android installation](../INSTALL-ANDROID.md). The later
-[v342 examples](../../examples/run-342/README.md) retain their own flow, model
-and APK identities.
+The same flow can handle different numbers of requests while keeping an
+original record for each item. Use the scripted composition test to inspect
+that behavior and the v342 examples to see what two phones actually did.
+[Composition test](../../crates/trollm-core/tests/count_independent.rs) · [v342 examples](../../examples/run-342/README.md)
 
 ## Implemented capabilities
 
@@ -48,22 +46,25 @@ comparisons must preserve model/settings and comparable observations, report
 semantic correctness as well as time, and distinguish cold loading from warm
 generation. A faster wrong choice is not an improvement.
 
-## Historical implementation checkpoint
+<a id="historical-implementation-checkpoint"></a>
 
-The 2026-10-25 source checks used scripted models and browser observations with
-the production executor and local tools. One unchanged composition fixture
-covered 1, 2, 3 and 8 items. The Amazon package checks covered unchanged bundle
-bytes across 1/2/3/8 requests, original evidence in deciding prompts, baseline
-and earlier-line price conflicts, uncertain Add, exact budget boundaries and
-oversized basket rejection.
+## Reproduce the generic checks
 
-The recorded checks also covered child return shapes, persistence boundaries,
-immutable child-output archives, bounded live observation and offline numeric
-summaries. Host Rust, bridge stub, schema/bundle, Python, Android helper JVM and
-viewer checks had passed at that checkpoint. These historical checks do not
-identify a current APK or establish real-model product selection and physical
-phone performance. Use the release records and published run evidence for their
-respective validation scopes.
+The composition test uses one unchanged plan with 1, 2, 3 and 8 items, a
+scripted model, the production executor and a fixture gateway. It checks the
+child returns and refuses a model attempt to replace a bound argument. The
+local tool tests cover deterministic IDs, input bounds and complete totals.
+Run these commands from the repository root.
+
+```sh
+cargo test --locked -p trollm-core --no-default-features --test count_independent
+cargo test --locked -p trollm-mcp --no-default-features --test worklist_collection
+```
+
+The [scripted measurements](G2-CONTRACT.md#scripted-composition-measurement)
+record model-call counts and evidence sizes for representative paths. In the
+three-item fixture with an uncertain Add at item two, execution stopped before
+another item could be changed.
 
 ## Resource and acceptance limits
 

@@ -1,7 +1,7 @@
 {
   "connections": {},
   "description": "Write a short summary of supplied text using a local model. No tools or account are required.",
-  "format": "trollm.flow-setup.v1",
+  "format": "trollm.flow-setup.v2",
   "input": {
     "label": "Short text to summarize",
     "placeholder": "Paste a short passage here."
@@ -16,6 +16,26 @@
       "topP": 0.95,
       "url": "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/ed4bdcdbcce9f095bb49e8759176c64e45fa294b/Qwen3.5-0.8B-Q4_K_M.gguf"
     }
+  },
+  "sharing": {
+    "receive": [
+      {
+        "as": "text",
+        "input": "$text",
+        "maxBytes": 8192,
+        "maxItems": 1,
+        "mimeTypes": [
+          "text/plain"
+        ]
+      }
+    ],
+    "send": [
+      {
+        "mimeType": "text/plain",
+        "source": "report"
+      }
+    ],
+    "version": 1
   },
   "title": "Summarize text"
 }

@@ -2,6 +2,7 @@ package com.trollm.app
 
 import android.app.Application
 import android.content.ContentResolver
+import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -39,22 +40,54 @@ internal val FrozenReplayLaunch = FrozenReplayLaunchOwner { expire ->
     frozenDeliveryHandler.postDelayed({ expire() }, FROZEN_DELIVERY_TIMEOUT_MS)
 }
 
-/** Until the service takes the ticket, its expiry belongs to the app process. */
+internal data class FrozenReplayReconciliation(val id: String, val canRejectAbsent: Boolean)
+
+/** The app owns delivery and reconciliation of one ticket. A claimed ticket
+ * stays in flight even when its startup result has become uncertain. */
 internal class FrozenReplayLaunchOwner(private val scheduleExpiry: (() -> Unit) -> Unit) {
     private val handoff = FrozenReplayHandoff<FrozenReplayStart>()
     private val mutableState = MutableStateFlow<FrozenReplayLaunchState>(FrozenReplayLaunchState.Idle)
     val state = mutableState.asStateFlow()
+    private var configured = false
+    private var pendingId: String? = null
+    private var claimedId: String? = null
+    private var persist: (String?) -> Boolean = { true }
+
+    @get:Synchronized
+    val startInFlight: Boolean get() = pendingId != null || claimedId != null
+
+    @get:Synchronized
+    val needsReconciliation: Boolean get() = pendingId != null &&
+        mutableState.value == FrozenReplayLaunchState.Unconfirmed
+
+    @Synchronized
+    fun initialize(restoredId: String?, persistId: (String?) -> Boolean) {
+        if (configured) return
+        configured = true
+        persist = persistId
+        pendingId = restoredId?.takeIf(RunIdentity::valid)
+        if (pendingId != null) mutableState.value = FrozenReplayLaunchState.Unconfirmed
+    }
 
     @Synchronized
     fun enqueue(id: String, request: FrozenReplayStart): Boolean {
-        if (mutableState.value is FrozenReplayLaunchState.Pending || !handoff.enqueue(id, request)) return false
+        if (startInFlight) return false
+        if (!runCatching { persist(id) }.getOrDefault(false)) {
+            mutableState.value = FrozenReplayLaunchState.Rejected(FrozenReplayStartRejection.LOCAL_STORAGE)
+            return false
+        }
+        check(handoff.enqueue(id, request))
+        pendingId = id
         mutableState.value = FrozenReplayLaunchState.Pending(id)
-        scheduleExpiry { rejectUndelivered(id) }
+        scheduleExpiry {
+            rejectUndelivered(id)
+            markUnconfirmed(id)
+        }
         return true
     }
 
     @Synchronized
-    fun take(id: String): FrozenReplayStart? = handoff.take(id)
+    fun take(id: String): FrozenReplayStart? = handoff.take(id)?.also { claimedId = id }
 
     @Synchronized
     fun rejectUndelivered(id: String) {
@@ -64,14 +97,46 @@ internal class FrozenReplayLaunchOwner(private val scheduleExpiry: (() -> Unit) 
     }
 
     @Synchronized
+    fun markUnconfirmed(id: String) {
+        if (pendingId == id && claimedId == id) mutableState.value = FrozenReplayLaunchState.Unconfirmed
+    }
+
+    @Synchronized
     fun finish(id: String, outcome: FrozenReplayLaunchState) {
-        if (mutableState.value == FrozenReplayLaunchState.Pending(id)) mutableState.value = outcome
+        if (claimedId == id) claimedId = null
+        if (pendingId != id) return
+        val resolved = if (outcome is FrozenReplayLaunchState.Started && outcome.runId != id) {
+            FrozenReplayLaunchState.Unconfirmed
+        } else outcome
+        if (resolved != FrozenReplayLaunchState.Unconfirmed) {
+            pendingId = null
+            runCatching { persist(null) }
+        }
+        mutableState.value = resolved
+    }
+
+    @Synchronized
+    fun reconciliation(): FrozenReplayReconciliation? = pendingId
+        ?.takeIf { needsReconciliation }
+        ?.let { FrozenReplayReconciliation(it, claimedId == null) }
+
+    @Synchronized
+    fun reconcile(read: FrozenReplayReconciliation, savedIds: List<String>) {
+        val id = pendingId?.takeIf { it == read.id } ?: return
+        if (id in savedIds) {
+            pendingId = null
+            runCatching { persist(null) }
+            mutableState.value = FrozenReplayLaunchState.Started(id)
+        } else if (read.canRejectAbsent && claimedId == null && needsReconciliation) {
+            finish(id, FrozenReplayLaunchState.Rejected(FrozenReplayStartRejection.START_NOT_RETAINED))
+        }
     }
 }
 
 internal data class FrozenReplaySaved(
     val id: String,
     val status: FrozenReplayStatus?,
+    val stale: Boolean = false,
 )
 
 internal data class FrozenReplayUi(
@@ -96,6 +161,15 @@ internal class FrozenReplayViewModel(private val application: Application) : And
     private var pageGeneration = 0L
     private var historyRevision = 0L
     private val historyReads = Mutex()
+
+    init {
+        val receipt = application.getSharedPreferences("frozen-replay-start", Context.MODE_PRIVATE)
+        FrozenReplayLaunch.initialize(receipt.getString("id", null)) { id ->
+            val update = receipt.edit()
+            (if (id == null) update.remove("id") else update.putString("id", id)).commit()
+        }
+        if (FrozenReplayLaunch.needsReconciliation) viewModelScope.launch { refresh() }
+    }
 
     fun open(selection: ModelCheckSelection?) {
         pageGeneration++
@@ -148,7 +222,7 @@ internal class FrozenReplayViewModel(private val application: Application) : And
     fun start(): Boolean {
         val current = mutableUi.value
         val draft = current.draft ?: return false
-        if (!current.startAvailable) return false
+        if (!current.startAvailable || FrozenReplayLaunch.startInFlight) return false
         val id = UUID.randomUUID().toString()
         val request = catchingOperation {
             val model = draft.capturedModel ?: checkNotNull(current.selection).let {
@@ -170,36 +244,46 @@ internal class FrozenReplayViewModel(private val application: Application) : And
         return true
     }
 
-    suspend fun refresh(discover: Boolean = true) = historyReads.withLock {
+    suspend fun refresh(discover: Boolean = true): Boolean = historyReads.withLock {
         val revision = historyRevision
         val previous = mutableUi.value
-        val discoverSaved = discover || previous.readingHistory || previous.historyUnavailable
-        if (!discoverSaved && previous.saved.all { it.status?.canInspect == true }) return@withLock
+        val reconciliation = FrozenReplayLaunch.reconciliation()
+        val discoverSaved = discover || previous.readingHistory || previous.historyUnavailable || reconciliation != null
+        if (!discoverSaved && previous.saved.all { !it.stale && it.status?.canInspect == true }) {
+            return@withLock true
+        }
         val refreshed = catchingOperation {
             withContext(Dispatchers.IO) {
-                fun readEntry(id: String) = FrozenReplaySaved(id, catchingOperation { readStatus(id) }.getOrNull())
-                if (discoverSaved) {
-                    runtime.listFrozenReplays().filter(RunIdentity::valid).distinct().map(::readEntry)
+                val known = previous.saved.associateBy { it.id }
+                val ids = if (discoverSaved) {
+                    runtime.listFrozenReplays().filter(RunIdentity::valid).distinct()
                 } else {
-                    previous.saved.map { entry ->
-                        if (entry.status?.canInspect == true) entry else readEntry(entry.id)
-                    }
+                    previous.saved.map { it.id }
+                }
+                ids to ids.map { id ->
+                    val old = known[id] ?: FrozenReplaySaved(id, null)
+                    if (!discoverSaved && !old.stale && old.status?.canInspect == true) old
+                    else old.afterRead(catchingOperation { readStatus(id) })
                 }
             }
         }
-        if (revision != historyRevision) return@withLock
+        if (revision != historyRevision) return@withLock true
+        refreshed.onSuccess { (ids, _) ->
+            if (reconciliation != null) FrozenReplayLaunch.reconcile(reconciliation, ids)
+        }
         mutableUi.update { current ->
             refreshed.fold(
-                { saved -> current.copy(saved = saved, readingHistory = false, historyUnavailable = false) },
+                { (_, saved) -> current.copy(saved = saved, readingHistory = false, historyUnavailable = false) },
                 {
                     current.copy(
-                        saved = current.saved.map { entry -> entry.copy(status = null) },
+                        saved = current.saved.map { entry -> entry.copy(stale = true) },
                         readingHistory = false,
                         historyUnavailable = true,
                     )
                 },
             )
         }
+        refreshed.isSuccess && mutableUi.value.saved.none { it.stale }
     }
 
     fun cancel(id: String) = perform("Cancellation could not be confirmed. Check the rerun status.") {
@@ -208,10 +292,9 @@ internal class FrozenReplayViewModel(private val application: Application) : And
         return@perform { it -> it.copy(message = "Cancellation requested.") }
     }
 
-    fun delete(id: String) = perform("The rerun could not be deleted.") {
+    fun delete(id: String) = perform("The rerun could not be deleted.", historyChanged = true) {
         runtime.deleteFrozenReplay(id)
         return@perform { current ->
-            historyRevision++
             current.copy(
                 saved = current.saved.filterNot { it.id == id },
                 export = current.export?.takeUnless { it.runId == id },
@@ -246,7 +329,7 @@ internal class FrozenReplayViewModel(private val application: Application) : And
         if (uri == null) return
         perform("The rerun report could not be saved.") {
             require(uri.scheme == ContentResolver.SCHEME_CONTENT)
-            checkNotNull(application.contentResolver.openOutputStream(uri, "wt")).use { it.write(report.bytes) }
+            checkNotNull(application.contentResolver.openOutputStream(uri, "wt")).use(report::writeTo)
             return@perform { current -> current.copy(message = "Rerun report saved.") }
         }
     }
@@ -254,17 +337,26 @@ internal class FrozenReplayViewModel(private val application: Application) : And
     private fun readStatus(id: String): FrozenReplayStatus =
         FrozenReplayStatus.parse(id, runtime.frozenReplayStatus(id))
 
-    private fun perform(failure: String, effect: () -> (FrozenReplayUi) -> FrozenReplayUi) {
+    private fun perform(
+        failure: String,
+        historyChanged: Boolean = false,
+        effect: () -> (FrozenReplayUi) -> FrozenReplayUi,
+    ) {
         if (mutableUi.value.busy || mutableUi.value.exportPending) return
         val generation = pageGeneration
         mutableUi.update { it.copy(busy = true, message = null) }
         viewModelScope.launch {
             val result = catchingOperation { withContext(Dispatchers.IO) { effect() } }
-            if (generation == pageGeneration) mutableUi.update { previous ->
+            if (historyChanged && result.isSuccess) historyRevision++
+            if (generation == pageGeneration) {
+                val previous = mutableUi.value
                 val updated = result.fold({ it(previous) }, { previous.copy(message = failure) })
-                updated.copy(busy = false)
+                mutableUi.value = updated.copy(busy = false)
             }
-            refresh(discover = false)
+            refresh(discover = historyChanged && result.isSuccess)
         }
     }
 }
+
+internal fun FrozenReplaySaved.afterRead(result: Result<FrozenReplayStatus>): FrozenReplaySaved =
+    result.fold({ copy(status = it, stale = false) }, { copy(stale = true) })

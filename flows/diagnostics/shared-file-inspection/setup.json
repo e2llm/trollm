@@ -1,0 +1,37 @@
+{
+  "format": "trollm.flow-setup.v2",
+  "title": "Inspect shared files",
+  "description": "Check shared files on this device and produce a MIME, size and SHA-256 inventory.",
+  "models": {},
+  "input": {
+    "fields": [
+      {
+        "key": "files",
+        "kind": "attachment",
+        "label": "Shared files",
+        "required": true
+      }
+    ]
+  },
+  "sharing": {
+    "version": 1,
+    "receive": [
+      {
+        "mimeTypes": [
+          "*/*"
+        ],
+        "as": "attachment",
+        "input": "files",
+        "maxItems": 8,
+        "maxBytes": 8388608
+      }
+    ],
+    "send": [
+      {
+        "source": "artifact",
+        "artifact": "file-inventory",
+        "mimeType": "application/json"
+      }
+    ]
+  }
+}

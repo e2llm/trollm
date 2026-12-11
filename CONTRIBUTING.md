@@ -28,12 +28,9 @@ responsible for the patch and its validation regardless of the tools used.
 
 ### After review
 
-Maintainers publish accepted contributions in a curated snapshot and link
-the published commit before closing the pull request. The snapshot's
-`Source-Commit` trailer identifies its source revision.
-If your clone predates the source metadata update, fetch the current `main`
-before starting a branch and refresh the affected release tags as needed.
-[Refreshing release tags](docs/VERSIONING.md#source-metadata-update-2026-11-20)
+Maintainers link the published commit when an accepted change lands. Use the
+tag and build identity from the corresponding release if you need to match
+an APK or container with its source. [Release identities](docs/VERSIONING.md)
 
 ## Start with the current scope
 
