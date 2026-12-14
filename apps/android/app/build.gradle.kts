@@ -152,7 +152,8 @@ android {
             require(previewIteration in 1..99 && androidVersionCode <= 20_999_999)
             versionCode = androidVersionCode * 100 + previewIteration
         }
-        buildConfigField("boolean", "BITNET_I2S", (rustFeatures == "bitnet").toString())
+        // A universal APK can run as a 32-bit process even on a 64-bit device.
+        buildConfigField("boolean", "BITNET_I2S", if (rustFeatures == "stub") "false" else "android.os.Process.is64Bit()")
         buildConfigField("String", "SOURCE_REVISION", "\"$sourceRevision\"")
         ndk {
             abiFilters += androidAbis
@@ -257,53 +258,61 @@ val buildRustHost = tasks.register<Exec>("buildRustHost") {
 
 // Cross-compile for the requested supported ABIs. cargo-ndk places
 // libtrollm_uniffi.so under <jniLibs>/<abi>/.
-val buildRustAndroid = tasks.register<Exec>("buildRustAndroid") {
-    workingDir = repoDir
-    outputs.dir(jniLibsDir)
-    outputs.upToDateWhen { false }
-    commandLine(buildList {
-        addAll(listOf(
-            "cargo", "ndk",
-            "--platform", (android.defaultConfig.minSdk
-                ?: error("Android minSdk is required for the Rust build")).toString(),
-        ))
-        androidAbis.forEach { abi -> addAll(listOf("-t", abi)) }
-        // Preserve the function table before AGP strips the APK's copy.
-        if (diagnostic) add("--no-strip")
-        val features = when {
-            handsetPreview -> "$rustFeatures,handset-preview"
-            diagnostic -> "$rustFeatures,android-trace"
-            else -> rustFeatures
-        }
-        addAll(listOf(
-            "-o", jniLibsDir.get().asFile.absolutePath,
-            if (diagnostic) "rustc" else "build",
-            "--locked", "-p", "trollm-uniffi", "--release", "--features", features,
-        ))
-        // Android's linker need not emit a build ID by default. Set one on
-        // the diagnostic library so simpleperf can match the offline symbols.
-        if (diagnostic) addAll(listOf("--lib", "--", "-C", "link-arg=-Wl,--build-id=sha1"))
-    })
-    if (rustFeatures in setOf("llama", "bitnet")) {
-        environment("CMAKE_BUILD_PARALLEL_LEVEL", System.getenv("CMAKE_BUILD_PARALLEL_LEVEL")?.takeIf(String::isNotBlank) ?: "2")
-        doLast {
-            val ndk = file(System.getenv("ANDROID_NDK_HOME")
-                ?: error("ANDROID_NDK_HOME is required to package libc++_shared.so"))
-            val toolchain = ndk.resolve("toolchains/llvm/prebuilt").listFiles()
-                ?.singleOrNull { it.isDirectory }
-                ?: error("Expected one NDK host toolchain")
-            for (abi in androidAbis) {
-                val target = androidTargets.getValue(abi)
-                val runtime = toolchain.resolve("sysroot/usr/lib/$target/libc++_shared.so")
-                check(runtime.isFile) { "Missing NDK C++ runtime for $abi" }
-                copy {
-                    from(runtime)
-                    into(jniLibsDir.get().dir(abi))
+// The ordinary 64-bit bridge contains both CPU engines. Keep the smaller
+// 32-bit process on llama.cpp and preserve its existing installation support.
+val buildsByEngine = androidAbis.groupBy { abi ->
+    if (rustFeatures == "llama" && abi != "armeabi-v7a") "bitnet" else rustFeatures
+}
+val nativeBuilds = buildsByEngine.map { (engineFeature, abis) ->
+    tasks.register<Exec>("buildRustAndroid_" + engineFeature) {
+        workingDir = repoDir
+        outputs.dirs(abis.map { abi -> jniLibsDir.map { it.dir(abi) } })
+        outputs.upToDateWhen { false }
+        commandLine(buildList {
+            addAll(listOf(
+                "cargo", "ndk",
+                "--platform", (android.defaultConfig.minSdk
+                    ?: error("Android minSdk is required for the Rust build")).toString(),
+            ))
+            abis.forEach { abi -> addAll(listOf("-t", abi)) }
+            // Preserve the function table before AGP strips the APK's copy.
+            if (diagnostic) add("--no-strip")
+            val features = when {
+                handsetPreview -> "$engineFeature,handset-preview"
+                diagnostic -> "$engineFeature,android-trace"
+                else -> engineFeature
+            }
+            addAll(listOf(
+                "-o", jniLibsDir.get().asFile.absolutePath,
+                if (diagnostic) "rustc" else "build",
+                "--locked", "-p", "trollm-uniffi", "--release", "--features", features,
+            ))
+            // Android's linker need not emit a build ID by default. Set one on
+            // the diagnostic library so simpleperf can match the offline symbols.
+            if (diagnostic) addAll(listOf("--lib", "--", "-C", "link-arg=-Wl,--build-id=sha1"))
+        })
+        if (rustFeatures in setOf("llama", "bitnet")) {
+            environment("CMAKE_BUILD_PARALLEL_LEVEL", System.getenv("CMAKE_BUILD_PARALLEL_LEVEL")?.takeIf(String::isNotBlank) ?: "2")
+            doLast {
+                val ndk = file(System.getenv("ANDROID_NDK_HOME")
+                    ?: error("ANDROID_NDK_HOME is required to package libc++_shared.so"))
+                val toolchain = ndk.resolve("toolchains/llvm/prebuilt").listFiles()
+                    ?.singleOrNull { it.isDirectory }
+                    ?: error("Expected one NDK host toolchain")
+                for (abi in abis) {
+                    val target = androidTargets.getValue(abi)
+                    val runtime = toolchain.resolve("sysroot/usr/lib/$target/libc++_shared.so")
+                    check(runtime.isFile) { "Missing NDK C++ runtime for $abi" }
+                    copy {
+                        from(runtime)
+                        into(jniLibsDir.get().dir(abi))
+                    }
                 }
             }
         }
     }
 }
+val buildRustAndroid = tasks.register("buildRustAndroid") { dependsOn(nativeBuilds) }
 
 // Generate the Kotlin bindings into build/generated/uniffi. Uses the local
 // `uniffi-bindgen` shim binary in crates/trollm-uniffi (UniFFI 0.28 ships

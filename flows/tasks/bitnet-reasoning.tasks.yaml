@@ -6,7 +6,7 @@ tasks:
   assess-premise:
     model: reasoner
     maxOutputTokens: 128
-    generationTimeoutS: 90
+    generationTimeoutS: 300
     prompt: prompts/bitnet-reasoning.md
     tools: []
     loop: { maxSteps: 1 }

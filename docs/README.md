@@ -9,6 +9,7 @@ in your browser.
 | If you'd like to… | Start here |
 | --- | --- |
 | Send a note or web address from another Android app | [Share into a flow](ANDROID-FLOW-SHARING.md) |
+| Try Microsoft’s 1.58-bit model offline | [Run BitNet on Android or Linux](BITNET.md) |
 | Pick a model for a phone with less memory or storage | [Choose a model](SUPPORTED-MODELS.md) |
 | Understand why a particular answer came back | [Follow the calculator example](LEARN-TROLLM.md) or [inspect a saved prompt](INSTALL-ANDROID.md#try-a-saved-prompt-again) |
 | See what a downloaded flow can do before running it | [Open it in Flow Review](../apps/flow-review/deploy/README.md#start-the-viewer-with-docker) |
@@ -25,6 +26,7 @@ plan, prompt and test side by side.
 
 | Route | Read in this order | Try it when you finish |
 | --- | --- | --- |
+| Compare a different model engine | [Choose a model](SUPPORTED-MODELS.md) → [Run the BitNet example](BITNET.md) → [Compare a saved request](DIAGNOSTIC-AND-HOSTED.md) | Run a small, tool-free task with the same input and inspect both answers. |
 | Get oriented | [Project overview](../README.md) → [Learn trollm](LEARN-TROLLM.md) | Trace two prices from the input to the final report. |
 | Read a flow's source | Get oriented → [Anatomy of a flow](ANATOMY-OF-A-FLOW.md) → its [plan](../flows/examples/minimal-summary.flow.yaml), [registry](../flows/tasks/minimal-summary.tasks.yaml), [prompt](../flows/tasks/prompts/minimal-summary.md) and [test](../crates/trollm-core/tests/direct_authoring.rs) | Find the file to change and the test that exercises the step. |
 | Design and evaluate a flow | Get oriented → Anatomy → [Authoring](FLOW-AUTHORING.md) → [Practices](FLOW-PRACTICES.md) → [Prompting](FLOW-PROMPTING.md) → [Flow reference](../flows/README.md) | Choose an expected answer and an ambiguous example for each model task. |

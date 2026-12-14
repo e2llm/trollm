@@ -1,7 +1,6 @@
 services:
   trollm:
     image: ${TROLLM_DESKTOP_IMAGE:-localhost/trollm-desktop:local}
-    platform: linux/amd64
     ports:
       - "127.0.0.1:8080:8080"
     environment:

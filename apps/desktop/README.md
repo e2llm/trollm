@@ -2,7 +2,7 @@
 
 ![Setting up a browser flow in the desktop app with simulated models](../../docs/screenshots/linux-desktop-setup.png)
 
-Try a phone flow at a keyboard. Start the desktop container on Linux x86-64,
+Try a phone flow at a keyboard. Start the desktop container on 64-bit x86 or ARM Linux,
 open its local page and choose **Summarize text**. The published preview
 runs local models on CPU. You can also configure a hosted inference endpoint
 for a particular flow. The Android and desktop apps share the executor, tool
@@ -11,7 +11,7 @@ recognizable on the other. Each installation keeps its own models and history.
 
 ## Install and start
 
-Use Docker on Linux x86-64 to run the image currently published to `:preview`.
+Use Docker on 64-bit x86 or ARM Linux to run the image currently published to `:preview`.
 For features from a specific release, such as the 2.1 tool recording controls,
 [pin that release's image](#stop-update-or-pin-the-image).
 If the tag is unavailable, [build and start from source](#build-from-source).
@@ -19,8 +19,8 @@ If the [flow review companion](../flow-review/deploy/README.md) is using port
 8080 on this machine, stop it first.
 
 ```sh
-docker pull --platform linux/amd64 ghcr.io/e2llm/trollm-desktop:preview &&
-docker run --detach --rm --name trollm-desktop --platform linux/amd64 \
+docker pull ghcr.io/e2llm/trollm-desktop:preview &&
+docker run --detach --rm --name trollm-desktop \
   --publish 127.0.0.1:8080:8080 --read-only --user 10001:10001 \
   --cap-drop ALL --security-opt no-new-privileges=true \
   --tmpfs /tmp:rw,noexec,nosuid,size=64m \
@@ -254,7 +254,7 @@ release. [Release notes](https://github.com/e2llm/trollm/releases) · [Helm imag
 Run these commands from the repository root with Docker and Compose installed.
 
 ```sh
-docker build --platform linux/amd64 \
+docker build \
   --file apps/desktop/Containerfile \
   --tag localhost/trollm-desktop:local .
 docker compose --file apps/desktop/compose.yaml up --detach
@@ -264,7 +264,7 @@ The checked-in `Containerfile.dockerignore` limits Docker's build context.
 Podman users can build the same image with an explicit ignore file:
 
 ```sh
-podman build --platform linux/amd64 \
+podman build \
   --ignorefile apps/desktop/.containerignore \
   --file apps/desktop/Containerfile \
   --tag localhost/trollm-desktop:local .
@@ -297,13 +297,11 @@ docker compose --file apps/desktop/compose.yaml down
 
 The health command is `/app/trollm-desktop --healthcheck`. Dependency notices are
 under `/app/notices`; browser notices are also included with the static assets.
-The default build uses native llama.cpp. The explicitly selected `stub` feature
-is for development tests and is labelled **Simulated models** in the interface.
-For the experimental Microsoft I2_S reasoner, build with
-`cargo build --locked -p trollm-desktop --no-default-features --features bitnet`.
-The published Linux image uses the default backend. A host without the optional
-engine shows the affected model as **Engine unavailable** before offering a
-download. [BitNet pilot](../../docs/BITNET-PILOT.md)
+The standard CPU image includes llama.cpp and the BitNet I2_S engine. Docker
+selects the matching **linux/amd64** or **linux/arm64** image. Use the small
+BitNet example bundle and download its pinned weights through the desktop UI.
+The explicitly selected `stub` source build serves simulated models for
+development. [Run BitNet on Linux](../../docs/BITNET.md#try-it-on-linux)
 
 ## Development checks
 
@@ -338,7 +336,7 @@ To exercise the running host, point `host.spec.ts` at a disposable desktop
 instance with the `stub` backend and built browser assets. The test imports a
 flow and saves a run. To use a native host, also set
 `TROLLM_DESKTOP_BROWSER_REAL_MODE=llama` and prepare the **Summarize text** model
-before running the test. For the opt-in BitNet host use
+before running the test. For the standard dual-engine host use
 `TROLLM_DESKTOP_BROWSER_REAL_MODE=bitnet` and prepare the imported
 **BitNet prose reasoning** bundle.
 

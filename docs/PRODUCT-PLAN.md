@@ -27,7 +27,7 @@ download. [First run](INSTALL-ANDROID.md#first-run) · [Replay recorded tools](R
   execute flows.
   [Deployment guide](../apps/flow-review/deploy/README.md) · [GitHub Packages](https://github.com/e2llm/trollm/pkgs/container/trollm-flow-review)
 
-The [Linux desktop preview](../apps/desktop/README.md) targets Linux x86-64
+The [Linux desktop preview](../apps/desktop/README.md) targets Linux amd64 and arm64
 with CPU inference and a local browser interface. It reuses the same runtime,
 adds preparation and connection handling, and retains explicit run recovery.
 Its build, native-model and live-connection checks are tracked separately.

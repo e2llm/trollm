@@ -51,6 +51,10 @@ and 40.10” and a separate budget of `80`. The model picks the two prices.
 The phone’s calculator adds them and compares the saved total with your budget.
 Look for `80.09` in the report. [Follow the calculation](LEARN-TROLLM.md)
 
+To try a different engine, import the small BitNet example on a 64-bit phone.
+Its first run offers the verified weights as a separate download.
+[Run BitNet on Android](BITNET.md#try-it-on-android)
+
 ## Browser workflows
 
 Choose the bundled **Browse and summarize** flow to ask about a web page. In

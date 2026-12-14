@@ -19,6 +19,7 @@ FORMAT = 'trollm.flow-review-rust-notices.v1'
 DESKTOP_FORMAT = 'trollm.desktop-rust-notices.v1'
 DESKTOP_SERVER = 'trollm-desktop'
 PLATFORM = 'linux/amd64'
+TARGETS = {'linux/amd64': (TARGET, 62), 'linux/arm64': ('aarch64-unknown-linux-gnu', 183)}
 TEXT_NAME = 'THIRD_PARTY_NOTICES.txt'
 MANIFEST_NAME = 'third-party-manifest.json'
 LICENSE_PREFIXES = ('LICENSE', 'LICENCE', 'COPYING')
@@ -106,7 +107,7 @@ def verify_sys_identity(root, manifest, package):
         raise ValueError('registry native source identity differs from Cargo.lock')
 
 
-def compiled_packages(root, messages, lock, component='flow-review', backend='llama'):
+def compiled_packages(root, messages, lock, component='flow-review', backend='llama', platform=PLATFORM):
     """Read artifact records from Cargo's release build, including fresh artifacts."""
     locked = {(p['name'], p['version']): p for p in lock['package'] if p.get('source') == CRATES_IO}
     server, _, _ = COMPONENTS[component]
@@ -133,7 +134,7 @@ def compiled_packages(root, messages, lock, component='flow-review', backend='ll
         if not vendored and package_id.startswith('path+file:') and manifest.is_relative_to(root):
             executable = message.get('executable')
             if manifest == workspace and message['target']['name'] == server and executable:
-                saw_server = Path(executable).resolve() == release_binary(root, server)
+                saw_server = Path(executable).resolve() == release_binary(root, server, platform)
                 if component == 'desktop' and saw_server:
                     require_llama_features(message['features'], backend)
                     profile = message.get('profile', {})
@@ -169,7 +170,7 @@ def compiled_packages(root, messages, lock, component='flow-review', backend='ll
         entry[3].update(message['features'])
         entry[4].update(message['target']['kind'])
     if not saw_success or not saw_server or not packages:
-        raise ValueError(f'expected successful {component} release build with Rust dependencies for {TARGET}')
+        raise ValueError(f'expected successful {component} release build with Rust dependencies for {TARGETS[platform][0]}')
     if component == 'desktop':
         if llama_workspace != DESKTOP_LLAMA_WORKSPACE:
             raise ValueError('required workspace llama artifacts absent')
@@ -187,28 +188,29 @@ def require_llama_features(features, backend):
         raise ValueError('compiled desktop model engine differs from the requested backend')
 
 
-def release_binary(root, server):
-    return root / 'target' / TARGET / 'release' / server
+def release_binary(root, server, platform=PLATFORM):
+    return root / 'target' / TARGETS[platform][0] / 'release' / server
 
 
-def desktop_binary_sha256(root):
-    path = release_binary(root, DESKTOP_SERVER)
+def desktop_binary_sha256(root, platform=PLATFORM):
+    path = release_binary(root, DESKTOP_SERVER, platform)
+    name = "Linux/" + platform.split("/")[1]
     if path.is_symlink() or not path.is_file() or not path.stat().st_mode & stat.S_IXUSR:
         raise ValueError('desktop release artifact is missing or not executable')
     with path.open('rb') as binary:
         header = binary.read(64)
-        # Linux x86-64 executables may be PIE (ET_DYN) or ET_EXEC. Require an
+        # Linux executables may be PIE (ET_DYN) or ET_EXEC. Require an
         # entry point and a program-header table as well as the ELF identity.
         if (len(header) < 64 or not header.startswith(b'\x7fELF\x02\x01\x01')
                 or header[7] not in (0, 3)):
-            raise ValueError('desktop release artifact is not a Linux/amd64 ELF executable')
+            raise ValueError(f'desktop release artifact is not a {name} ELF executable')
         kind, machine, version, entry, program_headers = struct.unpack_from('<HHIQQ', header, 16)
         size = path.stat().st_size
         program_size, program_count = struct.unpack_from('<HH', header, 54)
-        if (kind not in (2, 3) or machine != 62 or version != 1 or entry == 0
+        if (kind not in (2, 3) or machine != TARGETS[platform][1] or version != 1 or entry == 0
                 or program_headers < 64 or program_size != 56 or program_count == 0
                 or program_headers + program_size * program_count > size):
-            raise ValueError('desktop release artifact is not a Linux/amd64 ELF executable')
+            raise ValueError(f'desktop release artifact is not a {name} ELF executable')
         binary.seek(program_headers)
         for _ in range(program_count):
             segment, flags, offset, address, _, length, _, _ = struct.unpack('<IIQQQQQQ', binary.read(56))
@@ -220,17 +222,18 @@ def desktop_binary_sha256(root):
         return hashlib.file_digest(binary, 'sha256').hexdigest()
 
 
-def collect(root, messages, sysroot, output, component='flow-review', backend='llama'):
+def collect(root, messages, sysroot, output, component='flow-review', backend='llama', platform=PLATFORM):
     lock_bytes = (root / 'Cargo.lock').read_bytes()
     _, notice_format, label = COMPONENTS[component]
-    compiled = compiled_packages(root, messages, tomllib.loads(lock_bytes.decode('utf-8')), component, backend)
+    compiled = compiled_packages(root, messages, tomllib.loads(lock_bytes.decode('utf-8')), component, backend, platform)
     desktop = component == 'desktop'
-    binary_sha = desktop_binary_sha256(root) if desktop else None
+    binary_sha = desktop_binary_sha256(root, platform) if desktop else None
     upstream = root / 'licenses/upstream'
     supplemental = {r['file']: r for r in json.loads((upstream / 'sources.json').read_text())}
-    platform = f'{PLATFORM}, {TARGET}' if desktop else TARGET
+    target = TARGETS[platform][0]
+    platform_label = f'{platform}, {target}' if desktop else target
     lines = [
-        f'trollm {label} ({platform}) — third-party notices\n\n',
+        f'trollm {label} ({platform_label}) — third-party notices\n\n',
         'Cargo reported these packages while building the locked release server.\n',
         'The inventory includes build dependencies and procedural macros, as well as\n',
         'notices for optional code packaged in the source of a compiled dependency.\n',
@@ -305,24 +308,24 @@ def collect(root, messages, sysroot, output, component='flow-review', backend='l
 
     if len(body) > 48 * 1024 * 1024:
         raise ValueError('combined Rust notice text exceeds bound')
-    manifest = {'format': notice_format, 'target': TARGET, 'profile': 'release',
+    manifest = {'format': notice_format, 'target': target, 'profile': 'release',
                 'cargoLockSha256': sha256(lock_bytes), 'packages': packages,
                 'files': files, 'noticesSha256': sha256(body)}
     if desktop:
-        manifest.update(platform=PLATFORM, backend=backend, binarySha256=binary_sha)
-    verify(body, manifest, component, backend, root=root)
+        manifest.update(platform=platform, backend=backend, binarySha256=binary_sha)
+    verify(body, manifest, component, backend, root=root, platform=platform)
     output.mkdir(parents=True, exist_ok=True)
     (output / TEXT_NAME).write_bytes(body)
     (output / MANIFEST_NAME).write_text(json.dumps(manifest, indent=2) + '\n')
     print(f'Collected {len(packages)} compiled Rust packages and {len(files)} notice files')
 
 
-def verify(body, manifest, component='flow-review', backend='llama', *, root=ROOT):
+def verify(body, manifest, component='flow-review', backend='llama', *, root=ROOT, platform=PLATFORM):
     _, notice_format, _ = COMPONENTS[component]
-    if (manifest['format'], manifest['target'], manifest['profile']) != (notice_format, TARGET, 'release'):
+    if (manifest['format'], manifest['target'], manifest['profile']) != (notice_format, TARGETS[platform][0], 'release'):
         raise ValueError('unexpected Rust notice identity')
     desktop = component == 'desktop'
-    if desktop and (manifest.get('platform'), manifest.get('backend')) != (PLATFORM, backend):
+    if desktop and (manifest.get('platform'), manifest.get('backend')) != (platform, backend):
         raise ValueError('unexpected desktop platform or backend')
     if desktop and not re.fullmatch(r'[0-9a-f]{64}', manifest.get('binarySha256', '')):
         raise ValueError('missing desktop release artifact checksum')
@@ -384,19 +387,22 @@ def main():
     check.add_argument('directory', type=Path)
     for command in (build, check):
         command.add_argument('--component', choices=COMPONENTS, default='flow-review')
+        command.add_argument('--platform', choices=TARGETS, default=PLATFORM)
         command.add_argument('--backend', choices=('llama', 'bitnet'), default='llama')
     args = parser.parse_args()
+    if args.component != 'desktop' and args.platform != PLATFORM:
+        parser.error('The Flow Review image is supported on linux/amd64.')
     if args.component != 'desktop' and args.backend == 'bitnet':
         parser.error('The BitNet backend applies to the desktop component')
     if args.command == 'collect':
         with args.build_messages.open() as messages:
-            collect(ROOT, messages, args.sysroot, args.directory, args.component, args.backend)
+            collect(ROOT, messages, args.sysroot, args.directory, args.component, args.backend, args.platform)
     else:
         manifest = json.loads((args.directory / MANIFEST_NAME).read_text())
         if manifest['cargoLockSha256'] != sha256((ROOT / 'Cargo.lock').read_bytes()):
             raise ValueError('Rust notice manifest does not match the source Cargo.lock')
-        verify((args.directory / TEXT_NAME).read_bytes(), manifest, args.component, args.backend, root=ROOT)
-        if args.component == 'desktop' and manifest['binarySha256'] != desktop_binary_sha256(ROOT):
+        verify((args.directory / TEXT_NAME).read_bytes(), manifest, args.component, args.backend, root=ROOT, platform=args.platform)
+        if args.component == 'desktop' and manifest['binarySha256'] != desktop_binary_sha256(ROOT, args.platform):
             raise ValueError('desktop release artifact differs from the Rust notice manifest')
         print(f'Verified {args.component} Rust notice text and manifest')
 

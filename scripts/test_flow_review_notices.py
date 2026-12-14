@@ -307,6 +307,24 @@ class DesktopNoticesTest(NoticeBuildFixture):
         with self.assertRaisesRegex(ValueError, 'unexpected Rust notice identity'):
             verify(body, manifest)
 
+    def test_arm64_inventory_requires_matching_target_path_and_elf_machine(self):
+        arm_target = 'aarch64-unknown-linux-gnu'
+        other = self.root / 'target' / arm_target / 'release' / DESKTOP_SERVER
+        other.parent.mkdir(parents=True)
+        other.write_bytes(self.binary.read_bytes())
+        other.chmod(0o755)
+        self.records[0]['executable'] = str(other)
+        with self.assertRaisesRegex(ValueError, 'Linux/arm64 ELF'):
+            self.generate(component='desktop', platform='linux/arm64')
+        with other.open('r+b') as binary:
+            binary.seek(18)
+            binary.write((183).to_bytes(2, 'little'))
+        body, manifest = self.generate(component='desktop', platform='linux/arm64')
+        self.assertEqual((manifest['target'], manifest['platform']), (arm_target, 'linux/arm64'))
+        verify(body, manifest, component='desktop', platform='linux/arm64', root=self.root)
+        with self.assertRaisesRegex(ValueError, 'Rust notice identity'):
+            verify(body, manifest, component='desktop', root=self.root)
+
     def test_requires_successful_real_release_artifact(self):
         original = self.binary.read_bytes()
         self.binary.unlink()

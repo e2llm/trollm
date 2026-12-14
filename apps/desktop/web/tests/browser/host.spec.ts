@@ -95,10 +95,11 @@ test("actual desktop host opens an installed flow and runs it explicitly", async
 
   const pilot = expectedBackend === "bitnet";
   const name = native ? (process.env.TROLLM_DESKTOP_BROWSER_FLOW ?? (pilot ? "BitNet prose reasoning" : "Summarize text")) : "Add two amounts";
+  const bitnetFlow = name === "BitNet prose reasoning";
   if (native) {
-    await expect(page.getByText(pilot ? "Local models · BitNet pilot" : "Local models", { exact: true })).toBeVisible();
+    await expect(page.getByText(pilot ? "Local models · llama.cpp and BitNet" : "Local models", { exact: true })).toBeVisible();
     await page.getByRole("link", { name: `Open ${name}`, exact: true }).click();
-    await page.getByLabel(pilot ? "Premise to assess" : "Short text to summarize").fill(pilot
+    await page.getByLabel(bitnetFlow ? "Premise to assess" : "Short text to summarize").fill(bitnetFlow
       ? "The receipt is 80.09 and the budget is 80.00. Is it over budget? Answer yes or no."
       : "This local test uses a small model on a Linux host to summarize supplied text.");
   } else {

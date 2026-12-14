@@ -216,6 +216,14 @@ def validate_release(apk, aapt, apksigner, expected_signer, diagnostic_signing=N
     return result
 
 
+def model_engines(backend, abi):
+    if backend == 'stub':
+        return []
+    if abi == 'armeabi-v7a':
+        return ['llamaCpp']
+    return ['llamaCpp', 'bitnet']
+
+
 def validate(apk, backend='stub', abis=None):
     if backend not in ('stub', 'llama', 'bitnet'):
         raise ValueError('Android backend must be stub, llama or bitnet')
@@ -246,9 +254,10 @@ def validate(apk, backend='stub', abis=None):
                     header = stream.read(20)
                     if library == 'libtrollm_uniffi.so':
                         has_pilot = contains_native_marker(stream, BITNET_NATIVE_MARKER)
-                        if backend == 'bitnet' and not has_pilot:
+                        expect_bitnet = 'bitnet' in model_engines(backend, abi)
+                        if expect_bitnet and not has_pilot:
                             raise ValueError(f'BitNet I2_S native loader missing from {name}')
-                        if backend != 'bitnet' and has_pilot:
+                        if not expect_bitnet and has_pilot:
                             raise ValueError(f'Unexpected BitNet I2_S native loader in {backend} package: {name}')
                 elf_class, machine = ELF_ARCHITECTURES[abi]
                 if (len(header) != 20 or header[:4] != b'\x7fELF'
@@ -508,6 +517,7 @@ if __name__ == '__main__':
                 'buildType': args.build_type,
                 'apkSha256': digest, 'minSdk': 33,
                 'supportedAbis': list(validated_abis),
+                'modelEnginesByAbi': {abi: model_engines(args.backend, abi) for abi in validated_abis},
                 'noticesSha256': notices_sha256,
                 'pipelineId': os.environ.get('CI_PIPELINE_ID'),
                 'jobId': os.environ.get('CI_JOB_ID'), **release}

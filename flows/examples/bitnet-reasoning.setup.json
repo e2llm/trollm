@@ -1,6 +1,6 @@
 {
   "connections": {},
-  "description": "Give one concise prose assessment using the official packed BitNet 2B4T model. Requires an Android or Linux build with the experimental bitnet engine.",
+  "description": "Give one concise prose assessment using the official packed BitNet 2B4T model. Try a short question offline using the BitNet CPU engine.",
   "format": "trollm.flow-setup.v1",
   "input": {
     "label": "Premise to assess",
@@ -10,7 +10,7 @@
     "reasoner": {
       "ctx": 2048,
       "engine": "bitnet",
-      "label": "BitNet b1.58 2B4T (experimental prose only)",
+      "label": "BitNet b1.58 2B4T (tool-free prose)",
       "sha256": "4221b252fdd5fd25e15847adfeb5ee88886506ba50b8a34548374492884c2162",
       "sizeBytes": 1187801280,
       "temperature": 0.0,

@@ -183,10 +183,13 @@ def main():
     else:
         targets = {'arm64-v8a': 'aarch64-linux-android', 'armeabi-v7a': 'armv7-linux-androideabi', 'x86_64': 'x86_64-linux-android'}
         abis = args.abi or (('arm64-v8a',) if args.backend == 'bitnet' else targets)
+        # Resolve the actual Cargo features per ABI in the ordinary universal APK.
+        features = {abi: ('bitnet' if args.backend == 'llama' and abi != 'armeabi-v7a' else args.backend)
+                    for abi in abis}
         metadata = combine_metadata([json.loads(subprocess.check_output([
             'cargo', 'metadata', '--locked', '--format-version', '1',
-            '--filter-platform', target, '--features', 'trollm-uniffi/' + args.backend,
-        ], cwd=root)) for target in (targets[abi] for abi in abis)])
+            '--filter-platform', targets[abi], '--features', 'trollm-uniffi/' + features[abi],
+        ], cwd=root)) for abi in abis])
     rust_sysroot = args.rust_sysroot or Path(subprocess.check_output(
         [os.environ.get('RUSTC') or 'rustc', '--print', 'sysroot'], cwd=root, text=True).strip())
     collect(root, metadata, json.loads(args.android_inventory.read_text()), args.ndk, args.output, rust_sysroot)

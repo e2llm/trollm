@@ -324,9 +324,9 @@ test("simulated lost Start response remains fenced across reload and history is 
   expect(state.starts).toHaveLength(1);
 });
 
-test("the optional build identifies its local BitNet pilot", async ({page}) => {
+test("the regular native build identifies its local engines", async ({page}) => {
   await simulate(page, "bitnet");
-  await setup(page, "Local models · BitNet pilot");
+  await setup(page, "Local models · llama.cpp and BitNet");
 });
 
 test("an unsupported local engine exposes its reason without a download action", async ({page}) => {

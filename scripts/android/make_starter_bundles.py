@@ -139,6 +139,7 @@ def main(argv=None):
         bundles = [(args.output or STARTERS[name][1], build_bundle(starter=name)) for name in selected]
         if not args.starter and not args.output:
             bundles.append((MODEL_CHECK_ASSET, build_hardware_model_check()))
+            bundles.append((REPO / "examples/bitnet-reasoning.tar", build_bitnet_pilot()))
     for output, data in bundles:
         if args.check:
             if not output.is_file() or output.read_bytes() != data:

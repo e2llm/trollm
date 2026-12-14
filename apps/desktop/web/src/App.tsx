@@ -50,7 +50,7 @@ function Frame({
           {bootstrap && <div className={`backend ${bootstrap.backend}`}>
             <span className="status-dot" aria-hidden="true" />
             {bootstrap.hostedModelsConfigured ? "Hosted models configured" :
-              bootstrap.backend === "bitnet" ? "Local models · BitNet pilot" :
+              bootstrap.backend === "bitnet" ? "Local models · llama.cpp and BitNet" :
               bootstrap.backend === "llama" ? "Local models" :
               bootstrap.backend === "stub" ? "Simulated models" : "Models unavailable"}
           </div>}

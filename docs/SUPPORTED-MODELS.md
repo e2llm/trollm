@@ -74,11 +74,9 @@ you're willing to wait for it on your phone. [Native build](../crates/trollm-mod
   ONNX model, look for a compatible text GGUF conversion. The ordinary app takes a pinned model URL.
   A source-built diagnostic variant also offers a local GGUF picker for
   a file matching the flow’s model size and checksum.
-- **Trying BitNet?** Use a BitNet-capable build and the pinned Microsoft
-  b1.58 2B4T I2_S file for a tool-free step. The pilot accepts that one file
-  at contexts up to 4,096 tokens. You can pair it with an ordinary coder in
-  the same flow. The standard GitHub APK and default desktop image use the
-  ordinary engine. [BitNet pilot](BITNET-PILOT.md)
+- **Trying BitNet?** The standard 64-bit Android and Linux packages from 2.1.1
+  include the CPU engine for Microsoft’s b1.58 2B4T I2_S model. Download its
+  example for a tool-free task or pair it with an ordinary coder. [Run BitNet](BITNET.md)
 - **Already serving a model?** The Linux desktop can use an operator-pinned
   hosted endpoint. Start with a prose task. A tool-bearing slot also needs
   the supported grammar and local tool checks. Image, audio and embedding

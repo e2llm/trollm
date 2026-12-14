@@ -11,6 +11,10 @@ a step-correlated hardware timeline and workstation replay of captured tool
 calls. Existing v1 flow formats continue to work.
 [Run a flow on Android](INSTALL-ANDROID.md#first-run) · [Replay recorded tools](RECORDED-TOOL-REPLAY.md)
 
+Version **2.1.1** packages BitNet for tool-free model steps on 64-bit Android
+and Linux. The CPU desktop image supports Linux amd64 and arm64. Existing
+flows and model pins continue to work. [Run the BitNet example](BITNET.md)
+
 ## Android release uploads
 
 Download these three files from the same Android release.

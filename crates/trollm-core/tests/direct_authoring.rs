@@ -57,6 +57,9 @@ fn bitnet_prose_example_keeps_existing_executor_contract() {
     let registry =
         TaskRegistry::from_yaml_file(&root.join("flows/tasks/bitnet-reasoning.tasks.yaml"))
             .expect("BitNet prose registry and prompt load");
+    let generation_timeout = registry.tasks["assess-premise"]
+        .generation_timeout_s
+        .expect("BitNet example declares a generation deadline");
     assert!(plan.mcp.servers.is_empty());
     assert!(registry.tasks.values().all(|task| task.tools.is_empty()));
 
@@ -88,7 +91,7 @@ fn bitnet_prose_example_keeps_existing_executor_contract() {
     assert_eq!(requests[0].max_tokens, 128);
     assert_eq!(
         requests[0].max_duration,
-        Some(std::time::Duration::from_secs(90))
+        Some(std::time::Duration::from_secs(generation_timeout))
     );
     drop(executor);
     std::fs::remove_dir_all(base).unwrap();

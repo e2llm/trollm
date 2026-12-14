@@ -14,6 +14,9 @@
 {{- if and (not $hosted.configMap) (or $hosted.tokenSecret $hosted.caConfigMap) }}
 {{- fail "desktop.hostedModels needs configMap before referencing an inference token or CA" }}
 {{- end }}
+{{- if and (eq .Values.desktop.architecture "arm64") (or $exposed (not $candidate.digest)) }}
+{{- fail "ARM64 desktop needs tunnel access and a Linux/arm64 or multi-architecture desktop.v2Image.digest" }}
+{{- end }}
 {{- $edge := dict "root" . "name" "desktop" "port" 8440 "access" $access }}
 {{- $name := printf "%s-desktop" .Release.Name }}
 {{- $labels := include "trollm.labels" (dict "root" . "component" "desktop") }}
@@ -46,7 +49,7 @@ spec:
       terminationGracePeriodSeconds: 30
       nodeSelector:
         kubernetes.io/os: linux
-        kubernetes.io/arch: amd64
+        kubernetes.io/arch: {{ .Values.desktop.architecture }}
       securityContext:
         {{- include "trollm.podSecurityContext" . | nindent 8 }}
         {{- include "trollm.storageSecurityContext" (dict "root" . "persistence" .Values.desktop.persistence) | nindent 8 }}

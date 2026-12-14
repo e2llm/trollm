@@ -1,4 +1,6 @@
-# BitNet reasoner pilot
+# BitNet implementation and reference checks
+
+For installation and a ready-to-import example, start with [Run BitNet on Android or Linux](BITNET.md).
 
 A build with the `bitnet` feature can run the official Microsoft BitNet b1.58
 2B4T I2_S GGUF in a tool-free prose slot. It can also load the ordinary coder
@@ -98,8 +100,7 @@ TROLLM_TEST_BITNET_MODEL=/models/ggml-model-i2_s.gguf \
 For compiled Linux pilot binaries, pass `--component desktop --backend bitnet`
 to both desktop notice commands. Collection checks the compiled feature
 identity and includes the pinned Microsoft runtime license and vendored source
-fingerprint. The default desktop notice command verifies the ordinary llama
-release backend.
+fingerprint. Use the architecture of the binary with the notice tool’s `--platform` option.
 
 The official tokenizer renders one user message as
 `User: …<|eot_id|>Assistant: `, without an implicit BOS token.

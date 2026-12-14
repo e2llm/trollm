@@ -10,6 +10,10 @@ shows the same 2.1 interface from a shared note to its local answer.
 [Choose a model](../../docs/SUPPORTED-MODELS.md) ·
 [Share input or prepare one flow for someone else](../../docs/ANDROID-FLOW-SHARING.md)
 
+On a 64-bit device the ordinary APK includes the BitNet CPU engine alongside
+llama.cpp. The example and verified model download work through the regular
+flow library. [Run BitNet on Android](../../docs/BITNET.md#try-it-on-android)
+
 ## Work on the app
 
 Kotlin and Compose own the screens, Android downloads, encrypted credentials

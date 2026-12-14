@@ -30,6 +30,11 @@ also works with standard Kubernetes Ingress controllers configured as described
 below. It creates namespaced resources and accepts references to services
 provisioned separately by platform operators.
 
+For an ARM64 desktop in a mixed cluster, set `desktop.architecture=arm64`,
+select the desktop release’s multi-architecture digest in `desktop.v2Image.digest`
+and use tunnel access. The viewer, receiver and HTTPS entry containers use
+their existing amd64 placements. [Desktop images](../../../apps/desktop/README.md)
+
 ## Install with local port forwarding
 
 Set your existing context and namespace names, then install from the repository

@@ -16,16 +16,18 @@ COPY apps/flow-review/web/scripts/build-notices.mjs /src/apps/flow-review/web/sc
 RUN test -n TROLLM_CI_VERIFY_THIS_RUN && npm audit --audit-level=low && npm run build
 
 FROM ${RUST_IMAGE} AS server
-ARG TARGETARCH=amd64
+ARG TARGETARCH
 WORKDIR /src
-ENV CARGO_BUILD_JOBS=2 CMAKE_BUILD_PARALLEL_LEVEL=2 \
-    RUSTFLAGS="-C target-cpu=x86-64" \
-    GGML_NATIVE=OFF GGML_OPENMP=ON GGML_SSE42=OFF GGML_AVX=OFF GGML_AVX2=OFF \
-    GGML_BMI2=OFF GGML_FMA=OFF GGML_F16C=OFF GGML_AVX512=OFF
-RUN test "$TARGETARCH" = amd64 \
+ENV CARGO_BUILD_JOBS=2 CMAKE_BUILD_PARALLEL_LEVEL=2 GGML_NATIVE=OFF GGML_OPENMP=ON
+COPY apps/desktop/deploy/native-platform.sh apps/desktop/deploy/native-platform.sh
+RUN . ./apps/desktop/deploy/native-platform.sh \
     && export http_proxy="${http_proxy:-${HTTP_PROXY:-}}" https_proxy="${https_proxy:-${HTTPS_PROXY:-}}" \
     && apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates cmake clang libclang-dev python3 \
+    && if [ "$desktop_arch" != "$desktop_host" ]; then \
+           apt-get install -y --no-install-recommends g++-aarch64-linux-gnu qemu-user \
+           && rustup target add --toolchain 1.90.0 "$desktop_target"; \
+       fi \
     && rm -rf /var/lib/apt/lists/*
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY crates/ crates/
@@ -42,55 +44,64 @@ COPY scripts/android/make_apk_notices.py scripts/android/
 COPY licenses/upstream/ licenses/upstream/
 # These native grammar/vocabulary tests use a generated fixture, not model weights.
 # The successful native build is reused for the release executable and notices.
-RUN rustup run 1.90.0 cargo test --locked --release --target x86_64-unknown-linux-gnu \
-      -p trollm-models --features llama --lib --no-run \
-    && rustup run 1.90.0 cargo build --locked --release --target x86_64-unknown-linux-gnu \
-      -p trollm-desktop --bin trollm-desktop --no-default-features --features llama \
+RUN . ./apps/desktop/deploy/native-platform.sh \
+    && rustup run 1.90.0 cargo test --locked --release --target "$desktop_target" \
+      -p trollm-models --features bitnet --lib --no-run \
+    && rustup run 1.90.0 cargo build --locked --release --target "$desktop_target" \
+      -p trollm-desktop --bin trollm-desktop --no-default-features --features bitnet \
       --message-format=json-render-diagnostics > /cargo-build.jsonl
 # Run the compiled libtest binary from the package directory as Cargo would.
 # This avoids recompiling when a warm CI build restores an identical source
 # tree with different checkout timestamps.
 RUN test -n TROLLM_CI_VERIFY_THIS_RUN \
-    && native_tests="$(find /src/target/x86_64-unknown-linux-gnu/release/deps -maxdepth 1 \
+    && . ./apps/desktop/deploy/native-platform.sh \
+    && native_tests="$(find "/src/target/$desktop_target/release/deps" -maxdepth 1 \
       -type f -name 'trollm_models-*' -executable)" \
     && test -x "$native_tests" \
-    && (cd crates/trollm-models && "$native_tests") \
-    && python3 scripts/make_flow_review_notices.py collect --component desktop \
+    && (cd crates/trollm-models && if [ "$desktop_arch" = "$desktop_host" ]; then "$native_tests"; else qemu-aarch64 -L /usr/aarch64-linux-gnu "$native_tests"; fi) \
+    && python3 scripts/make_flow_review_notices.py collect --component desktop --backend bitnet --platform "linux/$desktop_arch" \
       --build-messages /cargo-build.jsonl \
       --sysroot "$(rustup run 1.90.0 rustc --print sysroot)" /out/notices \
-    && python3 scripts/make_flow_review_notices.py verify --component desktop /out/notices \
-    && readelf -d target/x86_64-unknown-linux-gnu/release/trollm-desktop > /out/desktop-elf.txt \
+    && python3 scripts/make_flow_review_notices.py verify --component desktop --backend bitnet --platform "linux/$desktop_arch" /out/notices \
+    && cp "target/$desktop_target/release/trollm-desktop" /out/trollm-desktop \
+    && readelf -d /out/trollm-desktop > /out/desktop-elf.txt \
     && grep -Fq '[libgomp.so.1]' /out/desktop-elf.txt \
-    && ! grep NEEDED /out/desktop-elf.txt | grep -Ev '\[(libgomp\.so\.1|libstdc\+\+\.so\.6|libgcc_s\.so\.1|libm\.so\.6|libc\.so\.6|ld-linux-x86-64\.so\.2)\]$'
+    && sed -n 's/.*(NEEDED).*\[\([^]]*\)\].*/\1/p' /out/desktop-elf.txt > /out/required-libraries \
+    && while read -r library; do \
+           case "$library" in libgomp.so.1|libstdc++.so.6|libgcc_s.so.1|libm.so.6|libc.so.6|"$desktop_loader") ;; \
+               *) echo "Unexpected desktop dynamic dependency: $library" >&2; exit 1 ;; esac; \
+       done < /out/required-libraries
 
 # Rustls uses public certificate trust from base-nossl. Retain the matching
 # Debian compiler runtime packages, including their file and copyright records.
 FROM ${CC_RUNTIME_IMAGE} AS compiler-runtime
 FROM ${RUST_IMAGE} AS runtime-files
+ARG TARGETARCH
+COPY apps/desktop/deploy/native-platform.sh /native-platform.sh
 COPY --from=compiler-runtime /usr/ /compiler-runtime/usr/
 COPY --from=compiler-runtime /var/lib/dpkg/status.d/ /compiler-runtime/var/lib/dpkg/status.d/
 # Nest symlinks and the private data directory so COPY preserves their metadata.
-RUN set -eu; \
+RUN set -eu; . /native-platform.sh; \
     install -d -m 0755 /out/runtime-root; \
     install -d -o 10001 -g 10001 -m 0700 /out/runtime-root/data; \
     cd /compiler-runtime; \
     cp -a --parents \
-      usr/lib/x86_64-linux-gnu/libgcc_s.so.1 \
-      usr/lib/x86_64-linux-gnu/libgomp.so.1* \
-      usr/lib/x86_64-linux-gnu/libstdc++.so.6* \
+      usr/lib/$desktop_triplet/libgcc_s.so.1 \
+      usr/lib/$desktop_triplet/libgomp.so.1* \
+      usr/lib/$desktop_triplet/libstdc++.so.6* \
       var/lib/dpkg/status.d/gcc-14-base* var/lib/dpkg/status.d/libgcc-s1* \
       var/lib/dpkg/status.d/libgomp1* var/lib/dpkg/status.d/libstdc++6* \
       usr/share/doc/gcc-14-base usr/share/doc/libgcc-s1 \
       usr/share/doc/libgomp1 usr/share/doc/libstdc++6 \
       usr/share/gcc/python/libstdcxx \
-      usr/share/gdb/auto-load/usr/lib/x86_64-linux-gnu/libstdc++.so.*-gdb.py \
+      usr/share/gdb/auto-load/usr/lib/$desktop_triplet/libstdc++.so.*-gdb.py \
       usr/share/lintian/overrides/libgcc-s1 /out/runtime-root; \
     cd /out/runtime-root; \
     test "$(stat -c '%u:%g:%a' data)" = 10001:10001:700; \
-    test -f usr/lib/x86_64-linux-gnu/libgcc_s.so.1; \
+    test -f usr/lib/$desktop_triplet/libgcc_s.so.1; \
     for library in libgomp.so.1 libstdc++.so.6; do \
-      test -L "usr/lib/x86_64-linux-gnu/$library"; \
-      test -f "usr/lib/x86_64-linux-gnu/$library"; \
+      test -L "usr/lib/$desktop_triplet/$library"; \
+      test -f "usr/lib/$desktop_triplet/$library"; \
     done; \
     for package in gcc-14-base libgcc-s1 libgomp1 libstdc++6; do \
       test -f "var/lib/dpkg/status.d/$package"; \
@@ -109,7 +120,7 @@ LABEL org.opencontainers.image.source="https://github.com/e2llm/trollm" \
     org.opencontainers.image.licenses="Apache-2.0"
 COPY --from=runtime-files /out/runtime-root/ /
 WORKDIR /app
-COPY --from=server /src/target/x86_64-unknown-linux-gnu/release/trollm-desktop /app/trollm-desktop
+COPY --from=server /out/trollm-desktop /app/trollm-desktop
 COPY --from=server /out/notices/ /app/notices/rust/
 COPY --from=web /src/apps/desktop/web/dist/ /app/web/
 COPY --from=web /src/apps/desktop/web/dist/notices/ /app/notices/browser/

@@ -20,6 +20,8 @@ imagePullSecrets: []
 
 desktop:
   enabled: true
+  # Select arm64 with a matching v2Image digest and tunnel access.
+  architecture: amd64
   image:
     repository: ghcr.io/e2llm/trollm-desktop
     digest: sha256:512a542ca02d7af4fe5c4ce4022584a43dc746084d67108aeaaa76b4c7cb42a8

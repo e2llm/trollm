@@ -62,7 +62,7 @@ tap **Start run**. [Set up the browser extension](https://e2llm.com/start/)
 
 ![Previewing a browser flow in the Linux desktop app with simulated models](docs/screenshots/linux-desktop-setup.png)
 
-Use the desktop image on a Linux x86-64 machine to run the same flow with local
+Use the desktop image on a 64-bit x86 or ARM Linux machine to run the same flow with local
 CPU models. Start the container, open its local web address and create a
 desktop passphrase. The named data volume keeps your models, flows and run
 history between sessions. To deploy the desktop and viewer in a Kubernetes or

@@ -1,7 +1,7 @@
-# Experimental, source-only BitNet prose example; requires a bitnet-capable APK.
+# A tool-free example for the BitNet CPU engine.
 schemaVersion: ledger.execution-plan.v1
 id: bitnet-reasoning
-version: 1
+version: 2
 
 input:
   promptTemplate: "Assess the supplied premise: {{ user_input }}"
@@ -10,13 +10,13 @@ limits:
   maxSteps: 2
   maxReasonerCalls: 1
   maxTokensTotal: 4096
-  timeoutS: 120
+  timeoutS: 420
   artifactMaxMb: 1
 onLimit: abort
 
 setup:
   path: bitnet-reasoning.setup.json
-  sha256: 492d5b523f932f9b4342bee666489afcab421ef12b38e5f9d0fd5be90fb83806
+  sha256: 847f5b7f2b36c0b72a54133d459f932dd60f2d40834fd01fc12742547e9e016b
 
 models:
   reasoner: { ctx: 2048 }
