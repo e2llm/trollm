@@ -31,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,6 +72,8 @@ import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import uniffi.trollm_uniffi.PersonalRevision
 import kotlinx.coroutines.withContext
 import uniffi.trollm_uniffi.FlowInfo
 import uniffi.trollm_uniffi.RunSummaryInfo
@@ -98,6 +101,14 @@ internal fun FlowListScreen(
     var flowsLoaded by remember { mutableStateOf(false) }
     var historyLoading by remember(runIds) { mutableStateOf(true) }
     var catalog by remember { mutableStateOf<List<LibraryFlow>>(emptyList()) }
+    var revisions by remember { mutableStateOf<List<PersonalRevision>>(emptyList()) }
+    var revisionDialog by remember { mutableStateOf<String?>(null) }
+    val revisionScope = rememberCoroutineScope()
+    var selecting by remember { mutableStateOf(false) }
+    val activeCatalog = remember(catalog, revisions) {
+        val hidden = revisions.filterNot { it.active }.map { it.flowSha256 }.toSet()
+        catalog.filterNot { it.flow.sha256 in hidden }
+    }
     val titles = remember(catalog) { catalog.associate { entry -> entry.flow.sha256 to entry.title } }
     var summaries by remember { mutableStateOf<Map<String, RunSummaryInfo>>(emptyMap()) }
     var error by remember { mutableStateOf<UiError?>(null) }
@@ -106,8 +117,8 @@ internal fun FlowListScreen(
     var showDataInfo by remember { mutableStateOf(false) }
     val history = remember(runIds, summaries, titles) { historyEntries(runIds, summaries, titles) }
     val currentRun = remember(history, summaries) { featuredLibraryRun(history, summaries) }
-    val featuredFlow = catalog.firstOrNull { it.starter == BundledStarter.TEXT_SUMMARY }.takeIf { currentRun == null }
-    val otherFlows = catalog.filterNot { it == featuredFlow }
+    val featuredFlow = activeCatalog.firstOrNull { it.starter == BundledStarter.TEXT_SUMMARY }.takeIf { currentRun == null }
+    val otherFlows = activeCatalog.filterNot { it == featuredFlow }
     val pastRuns = history.filterNot { it.id == currentRun?.id }
     val dateFormat = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
 
@@ -115,7 +126,7 @@ internal fun FlowListScreen(
         val installation = StarterFlows.ensureInstalled(context, runtime)
         val setupErrors = mutableListOf<UiError>()
         val listingError = catchingOperation {
-            catalog = withContext(Dispatchers.IO) {
+            val (entries, choices) = withContext(Dispatchers.IO) {
                 val overrideStore = flowSetupOverrideStore(context)
                 val flows = runtime.listFlows()
                 val defaults = mutableMapOf<String, FlowSetup?>()
@@ -130,8 +141,10 @@ internal fun FlowListScreen(
                         catchingOperation { overrideStore.load(flow.sha256, it) }.getOrNull()
                     }
                 }
-                libraryFlows(flows, defaults, effective, installation.verified)
+                libraryFlows(flows, defaults, effective, installation.verified) to runtime.personalRevisions()
             }
+            catalog = entries
+            revisions = choices
             flowsLoaded = true
         }.exceptionOrNull()
         error = combineUiErrors(
@@ -172,6 +185,44 @@ internal fun FlowListScreen(
                 summaries = (summaries - activeIds) + refreshed
             }
         }
+    }
+
+    revisionDialog?.let { id ->
+        val choices = revisions.filter { it.flowId == id }.sortedByDescending { it.version }
+        AlertDialog(
+            onDismissRequest = { if (!selecting) revisionDialog = null },
+            title = { Text("Installed revisions") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("The active revision appears in your library and receives shared text. Saved runs keep their original revision.")
+                    for (revision in choices) {
+                        val entry = catalog.firstOrNull { it.flow.sha256 == revision.flowSha256 } ?: continue
+                        Text(entry.title, fontWeight = FontWeight.Bold)
+                        Text("Version " + revision.version + " · " + revision.installationSha256.take(12) +
+                            if (revision.active) " · Active" else "")
+                        entry.defaults?.models?.values?.firstOrNull()?.let { Text(it.label) }
+                        TextButton(enabled = !selecting, onClick = {
+                            revisionDialog = null
+                            onRunFlow(entry.flow)
+                        }) { Text("Open this revision") }
+                        if (!revision.active) SecondaryAction("Make active", enabled = !selecting, onClick = {
+                            selecting = true
+                            revisionScope.launch {
+                                catchingOperation {
+                                    withContext(Dispatchers.IO) {
+                                        runtime.activatePersonalRevision(revision.flowSha256, revision.installationSha256)
+                                        runtime.personalRevisions()
+                                    }
+                                }.onSuccess { revisions = it }.onFailure { error = operationError(UiOperation.LOAD_FLOWS, it) }
+                                selecting = false
+                                revisionDialog = null
+                            }
+                        })
+                    }
+                }
+            },
+            confirmButton = { TextButton(enabled = !selecting, onClick = { revisionDialog = null }) { Text("Done") } },
+        )
     }
 
     if (showDataInfo) {
@@ -303,6 +354,11 @@ internal fun FlowListScreen(
                 ) {
                     entry.description?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     FlowMetadata(entry)
+                    revisions.firstOrNull { it.active && it.flowSha256 == entry.flow.sha256 }?.let { revision ->
+                        TextButton(onClick = { revisionDialog = revision.flowId }) {
+                            Text("Version " + revision.version + " · Revisions")
+                        }
+                    }
                 }
             }
             item { LibrarySection("Run history", spaced = true, icon = R.drawable.ic_history) }

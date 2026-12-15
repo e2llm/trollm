@@ -1123,25 +1123,19 @@ impl TrollmRuntime {
         Ok(())
     }
 
+    pub fn frozen_timeline_summary(&self, session_id: String) -> Result<String, TrollmError> {
+        let workers = self.frozen_workers(session_id)?;
+        crate::perfetto::compact(workers)
+            .map_err(|_| TrollmError::Run("replay timeline unavailable".into()))
+    }
+
     /// Open the session files under the same lease as report deletion. The
     /// exporter owns its file handles before this method releases the lease.
     pub fn open_frozen_perfetto(
         &self,
         session_id: String,
     ) -> Result<Arc<PerfettoExport>, TrollmError> {
-        crate::history::validate_run_id(&session_id)?;
-        let _admission = self.resume_lock.lock().unwrap();
-        let directory = self.base.join(STORE).join(&session_id);
-        if !fs::symlink_metadata(&directory).is_ok_and(|meta| meta.is_dir()) {
-            return Err(TrollmError::Run("replay trace unavailable".into()));
-        }
-        let _lease = try_lease(&directory.join(WORKER_LEASE))
-            .map_err(|_| TrollmError::Run("replay trace unavailable".into()))?
-            .ok_or_else(|| {
-                TrollmError::Run("finish or cancel the active replay before exporting".into())
-            })?;
-        let workers = hardware_timeline::workers(&directory)
-            .map_err(|_| TrollmError::Run("replay trace unavailable".into()))?;
+        let workers = self.frozen_workers(session_id)?;
         PerfettoExport::stream(move |out| crate::perfetto::export(workers, out))
     }
 
@@ -1830,6 +1824,27 @@ fn generate_case(
         "prepareMs":d.and_then(|d| d.prepare_ms),"prefillMs":d.and_then(|d| d.prefill_ms),
         "generationMs":d.and_then(|d| d.generation_ms),"traceCallId":d.and_then(|d| d.trace_call_id.as_deref()),
         "nativeSettings":d.map(|d| &d.settings)});
+}
+
+impl TrollmRuntime {
+    fn frozen_workers(
+        &self,
+        session_id: String,
+    ) -> Result<Vec<hardware_timeline::WorkerSource>, TrollmError> {
+        crate::history::validate_run_id(&session_id)?;
+        let _admission = self.resume_lock.lock().unwrap();
+        let directory = self.base.join(STORE).join(&session_id);
+        if !fs::symlink_metadata(&directory).is_ok_and(|meta| meta.is_dir()) {
+            return Err(TrollmError::Run("replay trace unavailable".into()));
+        }
+        let _lease = try_lease(&directory.join(WORKER_LEASE))
+            .map_err(|_| TrollmError::Run("replay trace unavailable".into()))?
+            .ok_or_else(|| {
+                TrollmError::Run("finish or cancel the active replay before exporting".into())
+            })?;
+        hardware_timeline::workers(&directory)
+            .map_err(|_| TrollmError::Run("replay trace unavailable".into()))
+    }
 }
 
 #[cfg(test)]

@@ -1368,6 +1368,44 @@ mod lifecycle {
     }
 
     #[test]
+    fn editor_history_stays_on_original_revision_after_switch_and_restart() {
+        let base = temp_base("editor-history");
+        let rt = TrollmRuntime::new(base.to_string_lossy().into_owned(), None).unwrap();
+        let starter =
+            include_bytes!("../../../apps/android/app/src/main/assets/flows/text-summary.tar");
+        let source = trollm_flow::editor::open(starter).unwrap();
+        let id = "personal-1234567890abcdef1234567890abcdef";
+        let first = source.export(id, &source.settings).unwrap();
+        let copy = trollm_flow::editor::open(&first).unwrap();
+        let previous = rt.install_flow_bundle(first).unwrap();
+        let run = rt
+            .start_run(previous.flow_sha256.clone(), "Tomorrow at 09:00".into())
+            .unwrap();
+        let phase = wait_for(&rt, &run, |p| !matches!(p, RunPhaseApi::Running));
+        assert!(matches!(phase, RunPhaseApi::Succeeded), "got {phase:?}");
+        let mut settings = copy.settings.clone();
+        settings.before = "Extract only a date.\n".into();
+        let updated = rt
+            .install_flow_bundle(copy.export(id, &settings).unwrap())
+            .unwrap();
+        rt.activate_personal_revision(updated.flow_sha256.clone(), updated.installation_sha256)
+            .unwrap();
+        drop(rt);
+        let reopened = TrollmRuntime::new(base.to_string_lossy().into_owned(), None).unwrap();
+        assert_eq!(
+            reopened.active_flows().unwrap()[0].sha256,
+            updated.flow_sha256
+        );
+        let summary = reopened.run_summary(run.clone()).unwrap();
+        assert_eq!(summary.flow_sha256, Some(previous.flow_sha256));
+        assert_eq!(
+            reopened.poll_status(run).unwrap().final_report.as_deref(),
+            Some("stub model response")
+        );
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
     fn run_succeeds_and_reports() {
         let base = temp_base("succeeds");
         let rt = TrollmRuntime::new(base.to_string_lossy().to_string(), None).unwrap();
@@ -4129,4 +4167,86 @@ fn share_refuses_latest_artifact_from_a_rejected_producer_even_on_recovered_succ
         .read_share_artifact(run, "file-inventory".into(), "application/json".into())
         .is_err());
     std::fs::remove_dir_all(temp).unwrap();
+}
+
+#[test]
+fn editor_copies_and_divergent_edits_install_as_distinct_pins() {
+    let base = temp_base("editor-install");
+    let rt = TrollmRuntime::new(base.to_string_lossy().to_string(), None).unwrap();
+    let starter =
+        include_bytes!("../../../apps/android/app/src/main/assets/flows/text-summary.tar");
+    let original = rt.install_flow_bundle(starter.to_vec()).unwrap();
+    let doc = trollm_flow::editor::open(starter).unwrap();
+    let id = "personal-0123456789abcdef0123456789abcdef".to_string();
+    let mut settings = doc.settings.clone();
+    settings.title = "Meeting action items".to_owned();
+    settings.model = trollm_flow::editor::catalogue()[1].sha256.clone();
+    let first = doc.export(&id, &settings).unwrap();
+    let main = rt.install_flow_bundle(first.clone()).unwrap();
+    assert_ne!(original.flow_sha256, main.flow_sha256);
+    assert_eq!(main.flow_version, 1);
+    let copy = trollm_flow::editor::open(&first).unwrap();
+    assert_eq!(copy.revision, main.installation_sha256);
+    let variant = |instruction: &str| {
+        let mut changed = settings.clone();
+        changed.before = instruction.into();
+        let bytes = copy.export(&id, &changed).unwrap();
+        let installed = rt.install_flow_bundle(bytes.clone()).unwrap();
+        assert_eq!(installed.flow_id, id);
+        assert_eq!(installed.flow_version, 2);
+        assert_eq!(
+            rt.install_flow_bundle(bytes).unwrap().flow_sha256,
+            installed.flow_sha256
+        );
+        let setup: serde_json::Value = serde_json::from_str(
+            &rt.flow_setup(installed.flow_sha256.clone())
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(setup["models"]["coder"]["sha256"], changed.model);
+        assert_eq!(setup["sharing"]["receive"][0]["as"], "text");
+        installed
+    };
+    let a = variant("Only owners\n");
+    let b = variant("Only deadlines\n");
+    assert_ne!(a.flow_sha256, b.flow_sha256);
+    assert_ne!(a.installation_sha256, b.installation_sha256);
+    assert_eq!(rt.list_flows().unwrap().len(), 4);
+    assert_eq!(rt.active_flows().unwrap().len(), 2);
+    let selected = |rt: &TrollmRuntime| {
+        rt.active_flows()
+            .unwrap()
+            .into_iter()
+            .find(|f| f.id == id)
+            .unwrap()
+            .sha256
+    };
+    assert_eq!(selected(&rt), main.flow_sha256);
+    assert!(rt
+        .activate_personal_revision(a.flow_sha256.clone(), b.installation_sha256.clone())
+        .is_err());
+    assert!(rt
+        .activate_personal_revision(
+            original.flow_sha256.clone(),
+            original.installation_sha256.clone()
+        )
+        .is_err());
+    assert_eq!(selected(&rt), main.flow_sha256);
+    rt.activate_personal_revision(a.flow_sha256.clone(), a.installation_sha256.clone())
+        .unwrap();
+    assert_eq!(selected(&rt), a.flow_sha256);
+    drop(rt);
+    let rt = TrollmRuntime::new(base.to_string_lossy().to_string(), None).unwrap();
+    assert_eq!(selected(&rt), a.flow_sha256);
+    rt.activate_personal_revision(main.flow_sha256.clone(), main.installation_sha256.clone())
+        .unwrap();
+    assert_eq!(selected(&rt), main.flow_sha256);
+    for item in [original, main, a, b] {
+        assert_eq!(
+            rt.flow_installation_sha256(item.flow_sha256).unwrap(),
+            item.installation_sha256
+        );
+    }
+    std::fs::remove_dir_all(base).unwrap();
 }

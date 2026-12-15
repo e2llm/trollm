@@ -17,7 +17,6 @@
 //! §8 `flows/`/`tasks/` files remain the content-addressed pins.
 
 use anyhow::{anyhow, bail, Context, Result};
-use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -26,26 +25,7 @@ use trollm_core::{ExecutionPlan, TaskRegistry};
 
 use crate::{tar, TrollmError};
 
-pub const BUNDLE_FORMAT: &str = "trollm.flow-bundle.v1";
-pub const MANIFEST_NAME: &str = "manifest.json";
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BundleManifest {
-    pub format: String,
-    /// Bundle-relative path of the entry (root) flow, `<id>.flow.yaml`.
-    pub entry_flow: String,
-    /// Bundle-relative path of the task registry, `<id>.tasks.yaml`.
-    pub task_registry: String,
-    /// Every file in the bundle (except the manifest itself) with its sha256.
-    pub files: Vec<ManifestFile>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct ManifestFile {
-    pub path: String,
-    pub sha256: String,
-}
+pub use trollm_flow::archive::{BundleManifest, ManifestFile, BUNDLE_FORMAT, MANIFEST_NAME};
 
 pub struct InstallOutcome {
     pub installation_sha256: String,
@@ -71,69 +51,9 @@ pub fn install_source_bundle(base: &Path, bytes: &[u8]) -> Result<InstallOutcome
 
 fn install_bundle_revision(base: &Path, bytes: &[u8], source: bool) -> Result<InstallOutcome> {
     let entries = tar::extract(bytes)?;
-    let by_path: BTreeMap<String, &[u8]> = entries
-        .iter()
-        .map(|e| (e.path.clone(), e.data.as_slice()))
-        .collect();
-
-    let manifest_bytes = by_path
-        .get(MANIFEST_NAME)
-        .ok_or_else(|| anyhow!("bundle has no {MANIFEST_NAME}"))?;
-    let manifest: BundleManifest =
-        serde_json::from_slice(manifest_bytes).context("parsing bundle manifest")?;
-    if manifest.format != BUNDLE_FORMAT {
-        bail!(
-            "bundle format must be '{BUNDLE_FORMAT}', got '{}'",
-            manifest.format
-        );
-    }
-
-    // --- Hash verification, fail closed in both directions. ---
-    let mut declared: BTreeMap<String, String> = BTreeMap::new();
-    for f in &manifest.files {
-        if declared.insert(f.path.clone(), f.sha256.clone()).is_some() {
-            bail!("manifest lists '{}' twice", f.path);
-        }
-    }
-    for (path, expected) in &declared {
-        let data = by_path
-            .get(path)
-            .ok_or_else(|| anyhow!("manifest file '{path}' missing from archive"))?;
-        let actual = hex_sha256(data);
-        if !actual.eq_ignore_ascii_case(expected) {
-            bail!("sha256 mismatch for '{path}': manifest {expected}, actual {actual}");
-        }
-    }
-    for path in by_path.keys() {
-        if path != MANIFEST_NAME && !declared.contains_key(path) {
-            bail!("archive member '{path}' is not listed in the manifest");
-        }
-    }
-
-    let entry_bytes = *by_path
-        .get(&manifest.entry_flow)
-        .ok_or_else(|| anyhow!("entryFlow '{}' not in bundle", manifest.entry_flow))?;
-    let _registry_bytes = *by_path
-        .get(&manifest.task_registry)
-        .ok_or_else(|| anyhow!("taskRegistry '{}' not in bundle", manifest.task_registry))?;
-    let root_sha = hex_sha256(entry_bytes);
-
-    // Flow files must be named `<planId>.flow.yaml`: core's loader resolves
-    // `flowRef` siblings by plan id.
-    for (path, data) in &by_path {
-        if path.ends_with(".flow.yaml") {
-            let plan = ExecutionPlan::from_yaml_str(std::str::from_utf8(data)?)
-                .with_context(|| format!("parsing flow '{path}'"))?;
-            let stem = Path::new(path)
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("")
-                .trim_end_matches(".flow");
-            if plan.id != stem {
-                bail!("flow file '{path}' contains plan id '{}' — file must be named '<id>.flow.yaml'", plan.id);
-            }
-        }
-    }
+    let (manifest, by_path) = trollm_flow::archive::verify(&entries)?;
+    let manifest_bytes = by_path[MANIFEST_NAME];
+    let root_sha = hex_sha256(by_path[&manifest.entry_flow]);
 
     // --- Stage, validate, publish. ---
     let installation_sha = hex_sha256(manifest_bytes);
@@ -423,7 +343,7 @@ pub(crate) fn flow_has_declared_model_slots(
     Ok(has_slots(&plan))
 }
 
-fn inspect_installed_flow(
+pub(crate) fn inspect_installed_flow(
     base: &Path,
     flow_sha256: &str,
     source_installation_sha256: Option<&str>,

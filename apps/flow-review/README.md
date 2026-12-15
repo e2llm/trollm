@@ -1,4 +1,11 @@
-# trollm flow review
+# trollm Flow Editor and Review
+
+Open **Edit** to [copy Summarize text](../../docs/FLOW-EDITOR.md), **Review**
+to inspect a package or **Traces** to [open a Perfetto file](../../docs/PERFETTO.md).
+The 2.3.0 web client handles all three on the viewing device. The public
+image keeps the name **trollm-flow-review** for existing deployments.
+
+## Review a flow
 
 ![A flow graph with the selected step's instructions open in the inspector](../../docs/screenshots/flow-review.png)
 
@@ -65,12 +72,13 @@ access control, replacement, shutdown and the actual container smoke command.
 
 The default host bind is loopback. For a remote browser, configure the bind and
 your existing TLS/access-control proxy. The application has no built-in accounts
-or shared database. Package content goes to your own host; normal viewing does
-not send it to a public renderer or model provider.
+or shared database. Local review runs in the browser. For server inspection, open
+**Review → Use a self-hosted catalogue**. The browser sends files you open
+in this mode to the selected host. Check the address before opening files.
 
 ## Review loop
 
-1. Open a mounted package, upload an uncompressed `.tar` bundle, or select source
+1. For the hosted catalogue, choose a mounted package, upload an uncompressed `.tar` bundle, or select source
    files/a folder. Preserve relative prompt/subflow paths. If several roots or
    registries exist, choose the intended pair.
 2. Use the phase navigation and graph. Unassigned nodes remain available. Inspect
@@ -129,6 +137,10 @@ From `apps/flow-review/web`:
 
 ```sh
 npm ci
+rustup target add wasm32-unknown-unknown
+npm run prepare:editor
+cargo build --locked -p trollm-flow --bin trollm-flow
+node scripts/editor-parity.mjs
 npm run audit:prebuild
 npm run check
 npm run lint
@@ -137,6 +149,16 @@ npm run build
 npm run audit:final
 npm run test:browser
 ```
+
+Use Python 3.11+ for asset preparation. It compiles the Rust worker and
+checks the release checksum of the Perfetto UI. To use an existing download,
+pass `npm run prepare:editor -- --archive /path/to/perfetto-ui.zip`.
+The production `dist/` directory is also the static edition. Serve it from
+an HTTPS host or loopback with `application/wasm` for Wasm. Keep the
+licences, versioned viewer directory and offline worker with the assets.
+The site uses relative URLs and can be installed under a subdirectory.
+Static hosting provides local operations. Mounted packages and server
+inspection need the container API.
 
 Browser tests require Playwright Chromium or the executable override in
 `playwright.config.ts`. Unit tests, browser fixtures, real-server HTTP checks and
@@ -178,7 +200,8 @@ probe without a shell or curl.
 
 ## Code map
 
-- `server/`: catalog/import boundaries, canonical validation, presentation, HTTP.
+- [Portable Rust library](../../crates/trollm-flow/) for bundle checks, editing, review and packaging.
+- The server owns mounted files, transient uploads, full native validation and HTTP.
 - `web/`: overview, graph, inspector, feedback and comparison; own npm lockfile.
 - `deploy/`: portable pod specification, launcher and actual image smoke.
 - `Containerfile`: multi-stage build using the repository root as its context.

@@ -54,6 +54,7 @@ pub struct Host {
     pub(crate) connections: Arc<Connections>,
     pub(crate) models: Arc<ModelManager>,
     hosted_profiles: HostedProfiles,
+    perfetto_viewer: Option<String>,
     pub(crate) sessions: Sessions,
     pub(crate) login_slot: Arc<tokio::sync::Semaphore>,
     pub(crate) import_slot: Arc<tokio::sync::Semaphore>,
@@ -282,6 +283,25 @@ fn lock_desktop_data(data_dir: &Path, create: bool) -> anyhow::Result<File> {
     Ok(owner)
 }
 
+fn viewer_address(value: &str) -> anyhow::Result<String> {
+    let url = url::Url::parse(value).context("invalid Perfetto viewer URL")?;
+    let local = match url.host() {
+        Some(url::Host::Domain(name)) => name == "localhost",
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    };
+    ensure!(
+        (url.scheme() == "https" || (url.scheme() == "http" && local))
+            && url.host().is_some()
+            && url.username().is_empty() && url.password().is_none()
+            && url.query().is_none() && url.fragment().is_none()
+            && url.path().ends_with('/'),
+        "Set TROLLM_DESKTOP_PERFETTO_URL to a trusted HTTPS viewer directory or loopback HTTP URL ending in /."
+    );
+    Ok(url.to_string())
+}
+
 impl Host {
     /// Offline operator action. Older desktop hosts hold the same lock for
     /// their lifetime. Stop any separately launched tools using this data too.
@@ -322,6 +342,11 @@ impl Host {
         let connections = Connections::open(&data_dir, callback_url)?;
         let models = ModelManager::new(&data_dir)?;
         let hosted_profiles = HostedProfiles::from_environment()?;
+        let perfetto_viewer = std::env::var("TROLLM_DESKTOP_PERFETTO_URL")
+            .ok()
+            .filter(|url| !url.is_empty())
+            .map(|url| viewer_address(&url))
+            .transpose()?;
         let runtime = TrollmRuntime::new(
             data_dir
                 .to_str()
@@ -348,6 +373,7 @@ impl Host {
             connections,
             models,
             hosted_profiles,
+            perfetto_viewer,
             sessions: Sessions::new()?,
             login_slot: Arc::new(tokio::sync::Semaphore::new(1)),
             import_slot: Arc::new(tokio::sync::Semaphore::new(1)),
@@ -382,6 +408,19 @@ impl Host {
             .filter_map(|flow| self.load_flow(&flow.sha256).ok())
             .map(|flow| flow.info)
             .collect())
+    }
+
+    pub(crate) fn revisions(&self) -> Result<Vec<trollm_uniffi::PersonalRevision>> {
+        self.runtime
+            .personal_revisions()
+            .map_err(|_| ApiError::storage())
+    }
+
+    pub(crate) fn activate_revision(&self, sha: String, installation: String) -> Result<()> {
+        self.load_flow(&sha)?;
+        self.runtime
+            .activate_personal_revision(sha, installation)
+            .map_err(|_| ApiError::invalid_request())
     }
 
     pub(crate) fn import(&self, bytes: Vec<u8>) -> Result<FlowDto> {
@@ -762,7 +801,12 @@ impl Host {
             .runtime
             .run_perfetto_info(id.to_owned())
             .map_err(|_| ApiError::storage())?;
-        serde_json::from_str(&info).map_err(|_| ApiError::storage())
+        let mut result: serde_json::Value =
+            serde_json::from_str(&info).map_err(|_| ApiError::storage())?;
+        if let Some(viewer) = &self.perfetto_viewer {
+            result["viewerUrl"] = serde_json::Value::String(viewer.clone());
+        }
+        Ok(result)
     }
 
     pub(crate) fn open_perfetto(&self, id: &str) -> Result<Arc<PerfettoExport>> {
@@ -1119,5 +1163,30 @@ fn map_event(event: EventLine) -> EventDto {
         seq: event.seq,
         event_type: event.event_type,
         text,
+    }
+}
+
+#[cfg(test)]
+mod viewer_tests {
+    use super::viewer_address;
+    #[test]
+    fn viewer_requires_an_explicit_trusted_directory() {
+        for allowed in [
+            "https://example.org/trollm/perfetto/",
+            "http://127.0.0.1:8081/perfetto/",
+            "http://[::1]:8081/",
+        ] {
+            assert_eq!(viewer_address(allowed).unwrap(), allowed);
+        }
+        for invalid in [
+            "http://example.org/",
+            "https://operator@example.org/",
+            "https://example.org/?trace=secret",
+            "https://example.org/#foo",
+            "file:///tmp/",
+            "https://example.org/missing-slash",
+        ] {
+            assert!(viewer_address(invalid).is_err());
+        }
     }
 }

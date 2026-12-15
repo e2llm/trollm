@@ -135,7 +135,7 @@ old node aliases before an attempt; an old complete file cannot satisfy a new
 producer that returns no artifact.
 
 The present implementation sources are [executor](../crates/trollm-core/src/exec.rs),
-[task registry](../crates/trollm-core/src/registry.rs),
+[task registry](../crates/trollm-flow/src/registry.rs),
 [preparation context](../crates/trollm-mcp/src/preparation.rs), and
 [selected caller association](../crates/trollm-uniffi/src/collection_provider.rs).
 

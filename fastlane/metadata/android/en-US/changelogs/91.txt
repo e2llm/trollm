@@ -1,0 +1,1 @@
+Import personal flows made in the browser editor. Try a revision, choose the active copy for your library and shared text, and keep older runs pinned. Open View timeline in run history or prompt reruns to compare model phases, waits and hardware readings. Save the Perfetto trace for more detail.

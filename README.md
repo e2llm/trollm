@@ -69,6 +69,16 @@ history between sessions. To deploy the desktop and viewer in a Kubernetes or
 OKD project, use the optional Helm chart.
 [Start the desktop app](apps/desktop/README.md#install-and-start) · [Deploy with Helm](deploy/helm/trollm/README.md)
 
+## Customize a flow in the browser
+
+In 2.3.0, open **Edit → Make a copy** to turn **Summarize text** into
+a meeting action list. Change the instructions, select a model and preview
+a sample note. Download the bundle, then import and run it on the same
+phone or a Linux desktop. You can switch the active revision later. Saved
+runs keep their original files. [Try the meeting example](docs/FLOW-EDITOR.md)
+
+![Changing the instructions in a local copy of Summarize text](docs/screenshots/flow-editor.png)
+
 ## Inspect a flow on a desktop
 
 ![The Check a total graph and the calculator task selected in Flow Review](docs/screenshots/flow-review.png)
@@ -85,18 +95,20 @@ docker run --rm --detach --name trollm-flow-review --platform linux/amd64 \
   ghcr.io/e2llm/trollm-flow-review:latest
 ```
 
-Open `http://127.0.0.1:8080`. Choose **Open files / tar** for a downloaded
+Open `http://127.0.0.1:8080`. Choose **Review → Open files / tar** for a downloaded
 bundle or **Open folder** for flow source. Run the bundle on the phone or
 in the desktop app when you're ready to try it.
 [Flow Review setup and controls](apps/flow-review/deploy/README.md#start-the-viewer-with-docker)
 
 ## Improve flows with run evidence
 
-In a 2.2.0 build, choose **Measurements only** on Android or **Record a
+Starting with 2.2.0, choose **Measurements only** on Android or **Record a
 Perfetto trace** on Linux before starting a flow. Open its history entry
 afterward to save a `.pftrace`. Follow a model call from loading to the
 first token, compare it with device readings and see where a tool waited
-for a reply. [Record and read a Perfetto trace](docs/PERFETTO.md)
+for a reply. In 2.3.0, tap **View timeline** in Android history for a
+compact view, or choose **Traces → Open trace file…** in the browser for
+the full viewer. [Record and read a Perfetto trace](docs/PERFETTO.md)
 
 If a summary drops the meeting time, look at what the model saw. Choose
 **Save extra run details → Measurements and text** before the run. Afterward

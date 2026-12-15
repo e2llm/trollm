@@ -12,7 +12,9 @@ export default defineConfig({
   webServer: process.env.FLOW_REVIEW_BROWSER_URL
     ? undefined
     : {
-        command: "npm run dev -- --port 4173",
+        command: process.env.FLOW_REVIEW_PRODUCTION
+          ? "npm exec -- vite preview --host 127.0.0.1 --port 4173 --strictPort"
+          : "npm run dev -- --port 4173",
         url: "http://127.0.0.1:4173",
         reuseExistingServer: !process.env.CI,
       },

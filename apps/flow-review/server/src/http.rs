@@ -92,19 +92,50 @@ pub fn router(config: Config) -> Router {
         config,
         imports: Arc::new(Semaphore::new(2)),
     };
-    Router::new().route("/healthz", get(|| async { Json(json!({"status":"ok"})) }))
-        .route("/api/packages", get(packages)).route("/api/packages/{id}", get(mapped))
-        .route("/api/inspect", post(source)).route("/api/upload", post(upload))
+    Router::new()
+        .route("/healthz", get(|| async { Json(json!({"status":"ok"})) }))
+        .route("/api/packages", get(packages))
+        .route("/api/packages/{id}", get(mapped))
+        .route("/api/inspect", post(source))
+        .route("/api/upload", post(upload))
         .fallback_service(assets)
-        .layer(axum::middleware::from_fn_with_state(Arc::new(Semaphore::new(2)), admission))
+        .layer(axum::middleware::from_fn_with_state(
+            Arc::new(Semaphore::new(2)),
+            admission,
+        ))
         .layer(DefaultBodyLimit::max(MAX_BYTES))
         .layer(tower_http::limit::RequestBodyLimitLayer::new(MAX_BYTES))
-        .layer(TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, Duration::from_secs(60)))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            Duration::from_secs(60),
+        ))
         .layer(axum::middleware::from_fn(json_errors))
-        .layer(SetResponseHeaderLayer::if_not_present(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")))
-        .layer(SetResponseHeaderLayer::if_not_present(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer")))
-        .layer(SetResponseHeaderLayer::if_not_present(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        ))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::REFERRER_POLICY,
+            HeaderValue::from_static("no-referrer"),
+        ))
+        .layer(axum::middleware::from_fn(browser_policy))
         .with_state(state)
+}
+
+async fn browser_policy(request: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    // The pinned, local viewer is the only frame destination. Its bootstrap
+    // script is externalized at build time to avoid allowing inline scripts.
+    let policy = if request.uri().path().starts_with("/perfetto/") {
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'none'"
+    } else {
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+    };
+    let mut response = next.run(request).await;
+    response.headers_mut().insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(policy),
+    );
+    response
 }
 async fn packages(State(state): State<AppState>) -> ApiResult<serde_json::Value> {
     let config = state.config;

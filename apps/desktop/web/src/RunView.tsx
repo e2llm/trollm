@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { json, message, runPath, type Api, type PerfettoInfo, type Run, type RunEvent, type RunUpdates } from "./api";
 import { PageTitle, Problem, ReadFailure, runLabel, useResource } from "./common";
+import { openViewer } from "./perfetto";
 
 const retainedEvents = 160;
 
@@ -136,17 +137,22 @@ function PerfettoPanel({ api, id }: { api: Api; id: string }) {
   const download = useRef<AbortController | null>(null);
   useEffect(() => () => download.current?.abort(), []);
 
-  async function saveTrace() {
+  async function saveTrace(viewerUrl?: string) {
     if (download.current) return;
     const controller = new AbortController();
     download.current = controller;
     setBusy(true);
     setError("");
     try {
-      const blob = await api<Blob>(path, {
+      if (viewerUrl) {
+        await openViewer(api, path, viewerUrl, controller.signal);
+        return;
+      }
+      const response = await api<Response>(path, {
         signal: controller.signal,
         headers: { Accept: "application/octet-stream" },
       });
+      const blob = await response.blob();
       if (controller.signal.aborted) return;
       if (!blob.size) {
         setError("The trace file was empty. Try exporting it again.");
@@ -187,12 +193,17 @@ function PerfettoPanel({ api, id }: { api: Api; id: string }) {
     <div className="section-heading">
       <h2 id="trace-heading">Perfetto trace</h2>
       <div className="actions">
+        {info.workers > 0 && info.viewerUrl && <button className="secondary compact" disabled={busy || trace.loading || confirmDelete}
+          onClick={() => void saveTrace(info.viewerUrl)}>View in Perfetto</button>}
         {info.workers > 0 && <button className="secondary compact" disabled={busy || trace.loading || confirmDelete}
           onClick={() => void saveTrace()}>Download Perfetto trace</button>}
         {!confirmDelete && <button className="quiet compact" disabled={busy || trace.loading}
           onClick={() => setConfirmDelete(true)}>Delete trace…</button>}
       </div>
     </div>
+    {info.workers > 0 && info.viewerUrl && <p className="muted">
+      View in Perfetto opens {info.viewerUrl} and passes this trace to that viewer in your browser.
+    </p>}
     {info.workers > 0 && <p className="muted">
       Saved activity from {info.workers} {info.workers === 1 ? "worker" : "workers"}.
       Open the .pftrace file in Perfetto to inspect the timeline.

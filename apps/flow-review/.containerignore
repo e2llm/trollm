@@ -21,7 +21,13 @@ codebase-review
 .aws
 .ssh
 .gitlab-ci.yml
-apps/android
+apps/android/**
+!apps/android/app/
+!apps/android/app/src/
+!apps/android/app/src/main/
+!apps/android/app/src/main/assets/
+!apps/android/app/src/main/assets/flows/
+!apps/android/app/src/main/assets/flows/text-summary.tar
 docs
 # Keep only flows files included at compile time.
 flows/*

@@ -1,5 +1,10 @@
 # Install trollm on Android
 
+With a 2.3.0 build, use **Manage flows → Import flow file** to open
+a [personal flow from the browser editor](FLOW-EDITOR.md). The file
+picker works on the same phone. You can choose which revision receives
+shared text and open **View timeline** from recorded run history.
+
 Start with **Summarize text** on an Android 13 or newer phone. Download the
 model once, then try a short note offline. Sharing from another Android app
 and recording tool results for replay require trollm 2.1 or later.
@@ -74,7 +79,7 @@ settings and both recorded runs are available together.
 
 ## See where a run spent time
 
-On 2.2.0, choose **Save extra run details → Measurements only** before
+Starting with 2.2.0, choose **Save extra run details → Measurements only** before
 starting. When the worker stops, open its entry in **Run history** and
 tap **Save Perfetto trace…**. The file opens directly in Perfetto. Follow
 the model and tool steps alongside the device readings.

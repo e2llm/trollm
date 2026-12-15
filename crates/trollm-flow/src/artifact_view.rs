@@ -46,7 +46,7 @@ impl ArtifactView {
         );
         Ok(())
     }
-    pub(crate) fn apply(&self, value: &Value) -> anyhow::Result<Value> {
+    pub fn apply(&self, value: &Value) -> anyhow::Result<Value> {
         self.validate()?;
         fn project(
             value: &Value,

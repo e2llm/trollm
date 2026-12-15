@@ -95,6 +95,7 @@ impl Event {
 }
 
 pub(super) struct Trace<'a> {
+    preview: bool,
     output: &'a mut dyn Write,
     tracks: u64,
     pending: VecDeque<(u64, Event)>,
@@ -102,9 +103,10 @@ pub(super) struct Trace<'a> {
 }
 
 impl<'a> Trace<'a> {
-    pub(super) fn new(output: &'a mut dyn Write) -> Self {
+    pub(super) fn new(output: &'a mut dyn Write, preview: bool) -> Self {
         Self {
             output,
+            preview,
             tracks: 0,
             pending: VecDeque::new(),
             next_flow: 1,
@@ -124,6 +126,9 @@ impl<'a> Trace<'a> {
         unit: Option<&str>,
     ) -> io::Result<u64> {
         self.tracks += 1;
+        if self.preview {
+            return Ok(self.tracks);
+        }
         let mut descriptor = Message::default();
         descriptor.uint(1, self.tracks);
         descriptor.bytes(2, name.as_bytes());
@@ -142,6 +147,9 @@ impl<'a> Trace<'a> {
     }
 
     pub(super) fn clock_snapshot(&mut self, boot_ns: u64, real_ns: u64) -> io::Result<()> {
+        if self.preview {
+            return Ok(());
+        }
         const REALTIME: u64 = 1;
         let mut snapshot = Message::default();
         for (id, timestamp) in [(BOOTTIME, boot_ns), (REALTIME, real_ns)] {
@@ -157,6 +165,9 @@ impl<'a> Trace<'a> {
     }
 
     pub(super) fn event(&mut self, timestamp_ns: u64, mut event: Event) -> io::Result<()> {
+        if self.preview {
+            return Ok(());
+        }
         // Attach a separate flow ID for each causal edge, never a chain
         // through siblings. A small look-ahead permits adding IDs to earlier
         // begin or end records while streaming. The parentId annotation is

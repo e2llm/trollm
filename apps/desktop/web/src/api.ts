@@ -14,6 +14,14 @@ export interface InputField {
   maxLength: number;
 }
 
+export interface Revision {
+  flowId: string;
+  flowSha256: string;
+  installationSha256: string;
+  version: number;
+  active: boolean;
+}
+
 export interface Flow {
   sha256: string;
   installationSha256?: string;
@@ -83,6 +91,7 @@ export interface RunUpdates {
 }
 
 export interface PerfettoInfo {
+  viewerUrl?: string;
   workers: number;
   bytes: number;
   incompleteWorkers: number;
@@ -149,7 +158,9 @@ export async function request<T>(
     if (response.headers.get("Content-Type") !== "application/octet-stream") {
       throw new ApiError("The desktop service returned an invalid trace.", response.status, "INVALID_TRACE");
     }
-    return (await response.blob()) as T;
+    // Only the authenticated caller holds the response. It can transfer the
+    // body stream to a viewer without ever exposing the credential or URL.
+    return response as T;
   }
   return (await response.json()) as T;
 }

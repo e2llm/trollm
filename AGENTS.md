@@ -34,6 +34,7 @@ reserved. Android installs bundles with a manifest of member checksums.
 | Change | Start here |
 | --- | --- |
 | Shipped starters, prompts and model setup | [Flows](flows/README.md) and [flow prompting](docs/FLOW-PROMPTING.md) |
+| Shared validators, templates, personal bundles and browser Wasm | [Portable Rust library](crates/trollm-flow/src/) and [editor guide](docs/FLOW-EDITOR.md) |
 | Graph, bindings, artifacts, transitions and recovery | [Core executor](crates/trollm-core/src/) and the [runtime contracts](docs/ARCHITECTURE-ANDROID.md) |
 | Tool arguments, built-in operations and MCP policy | [Tool gateway](crates/trollm-mcp/src/) and [built-in tools](docs/BUILTIN-TOOLS.md) |
 | Chat templates, model slots and native inference | [Model crate](crates/trollm-models/src/) and [model support](docs/SUPPORTED-MODELS.md) |

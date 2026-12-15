@@ -35,7 +35,7 @@ test("real API mounted starter, graph, feedback, prompt revision and tar inspect
   ).json();
   expect(original.valid).toBe(true);
   expect(original.presentation?.phases).toHaveLength(3);
-  await page.goto(realURL!);
+  await page.goto(realURL! + "/#catalog");
   await page.getByLabel("Mounted packages").selectOption(mounted.id);
   await expect(
     page.getByRole("heading", { name: "Check a total", exact: true }),

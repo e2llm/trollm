@@ -70,7 +70,7 @@ fn validate_one(plan: &ExecutionPlan, problems: &mut Vec<String>) {
     // by the gateway's typed model, including when a custom gateway is supplied.
     let policies = serde_yaml::to_value(&plan.mcp.policies)
         .map_err(anyhow::Error::from)
-        .and_then(|value| trollm_mcp::PolicySet::from_yaml_value(&value));
+        .and_then(|value| crate::policy::PolicySet::from_yaml_value(&value));
     if let Err(error) = policies {
         problems.push(format!("plan '{}': {error:#}", plan.id));
     }
@@ -439,6 +439,17 @@ pub fn validate_with_registry(
     plan: &ExecutionPlan,
     registry: &TaskRegistry,
 ) -> Result<(), ValidationError> {
+    validate_with_prompts(plan, registry, &|task| {
+        registry.prompt_template(task).map(drop)
+    })
+}
+
+/// Validate prompt references against the same verified files the consumer reads.
+pub fn validate_with_prompts(
+    plan: &ExecutionPlan,
+    registry: &TaskRegistry,
+    prompt: &dyn Fn(&crate::registry::TaskDef) -> anyhow::Result<()>,
+) -> Result<(), ValidationError> {
     let mut problems = Vec::new();
     if let Err(error) = registry.validate_completion() {
         problems.push(error.to_string());
@@ -450,20 +461,25 @@ pub fn validate_with_registry(
             registry.schema_version
         ));
     }
-    fn visit(plan: &ExecutionPlan, registry: &TaskRegistry, problems: &mut Vec<String>) {
-        check_plan_against_registry(plan, registry, problems);
+    fn visit(
+        plan: &ExecutionPlan,
+        registry: &TaskRegistry,
+        problems: &mut Vec<String>,
+        prompt: &dyn Fn(&crate::registry::TaskDef) -> anyhow::Result<()>,
+    ) {
+        check_plan_against_registry(plan, prompt, registry, problems);
         for sub in plan.subflows.values() {
-            visit(sub, registry, problems);
+            visit(sub, registry, problems, prompt);
         }
     }
-    visit(plan, registry, &mut problems);
+    visit(plan, registry, &mut problems, prompt);
     if let Err(error) =
-        validate_task_result_artifacts(plan, registry, |_, _| trollm_mcp::policy::ToolClass::Read)
+        validate_task_result_artifacts(plan, registry, |_, _| crate::policy::ToolClass::Read)
     {
         problems.push(error.to_string());
     }
     if let Err(error) =
-        validate_mutation_safety(plan, registry, |_, _| trollm_mcp::policy::ToolClass::Read)
+        validate_mutation_safety(plan, registry, |_, _| crate::policy::ToolClass::Read)
     {
         problems.push(error.to_string());
     }
@@ -478,6 +494,7 @@ pub fn validate_with_registry(
 
 fn check_plan_against_registry(
     plan: &ExecutionPlan,
+    prompt: &dyn Fn(&crate::registry::TaskDef) -> anyhow::Result<()>,
     registry: &TaskRegistry,
     problems: &mut Vec<String>,
 ) {
@@ -567,7 +584,7 @@ fn check_plan_against_registry(
             }
         }
         if task.execution == crate::registry::TaskExecution::Model {
-            if let Err(e) = registry.prompt_template(task) {
+            if let Err(e) = prompt(task) {
                 problems.push(format!("task '{task_ref}': {e}"));
             }
         }
@@ -575,22 +592,22 @@ fn check_plan_against_registry(
 }
 
 /// Root storage policies govern every child and cannot be downgraded by adapters.
-pub(crate) fn validate_task_result_artifacts(
+pub fn validate_task_result_artifacts(
     root: &ExecutionPlan,
     registry: &TaskRegistry,
-    class: impl Fn(&str, &str) -> trollm_mcp::policy::ToolClass,
+    class: impl Fn(&str, &str) -> crate::policy::ToolClass,
 ) -> Result<(), ValidationError> {
     fn visit(
         plan: &ExecutionPlan,
         root: &ExecutionPlan,
         registry: &TaskRegistry,
-        class: &impl Fn(&str, &str) -> trollm_mcp::policy::ToolClass,
+        class: &impl Fn(&str, &str) -> crate::policy::ToolClass,
         owners: &mut std::collections::BTreeMap<String, String>,
         problems: &mut Vec<String>,
     ) {
         let policies = serde_yaml::to_value(&root.mcp.policies)
             .map_err(anyhow::Error::from)
-            .and_then(|v| trollm_mcp::PolicySet::from_yaml_value(&v));
+            .and_then(|v| crate::policy::PolicySet::from_yaml_value(&v));
         for (id, node) in &plan.nodes {
             let Some(task) = node.task_ref.as_deref().and_then(|n| registry.task(n)) else {
                 continue;
@@ -611,7 +628,7 @@ pub(crate) fn validate_task_result_artifacts(
             if let Err(e) = result {
                 problems.push(format!("plan '{}' node '{id}': {e:#}", plan.id));
             }
-            if class(server, method) != trollm_mcp::policy::ToolClass::Read {
+            if class(server, method) != crate::policy::ToolClass::Read {
                 problems.push(format!(
                     "task resultArtifact '{name}' requires actual gateway read classification"
                 ));
@@ -665,16 +682,16 @@ pub(crate) fn validate_task_result_artifacts(
 /// Also consult the actual gateway so composition overrides cannot downgrade
 /// mutation safety. Intent-log tasks conservatively disallow automatic retry,
 /// including those whose current grants are read-only.
-pub(crate) fn validate_mutation_safety(
+pub fn validate_mutation_safety(
     root: &ExecutionPlan,
     registry: &TaskRegistry,
-    class: impl Fn(&str, &str) -> trollm_mcp::policy::ToolClass,
+    class: impl Fn(&str, &str) -> crate::policy::ToolClass,
 ) -> Result<(), ValidationError> {
     fn visit(
         plan: &ExecutionPlan,
         root: &ExecutionPlan,
         registry: &TaskRegistry,
-        class: &impl Fn(&str, &str) -> trollm_mcp::policy::ToolClass,
+        class: &impl Fn(&str, &str) -> crate::policy::ToolClass,
         problems: &mut Vec<String>,
     ) {
         for (name, node) in &plan.nodes {
@@ -701,7 +718,7 @@ pub(crate) fn validate_mutation_safety(
                     .and_then(|p| p.get("class"))
                     .and_then(|c| c.as_str())
                     == Some("mutation")
-                    || class(server, tool_name) == trollm_mcp::policy::ToolClass::Mutation
+                    || class(server, tool_name) == crate::policy::ToolClass::Mutation
             });
             if mutation && !journaled {
                 problems.push(format!("plan '{}' node '{name}': task granted mutation tools requires mutations.idempotency=intent-log", plan.id));

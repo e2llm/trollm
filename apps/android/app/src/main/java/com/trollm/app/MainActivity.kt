@@ -217,7 +217,7 @@ class MainActivity : ComponentActivity() {
                     catchingOperation {
                         withContext(Dispatchers.IO) {
                             val enabled = (!modeActive || modeReady && modeSelection?.allowIncoming == true) &&
-                                runtime.listFlows().any { flow ->
+                                (if (modeActive) runtime.listFlows() else runtime.activeFlows()).any { flow ->
                                 if (modeActive && flow != modeSelection?.flow) return@any false
                                 catchingOperation {
                                     runtime.flowSetup(flow.sha256)?.let(FlowSetup::parse)
@@ -251,7 +251,7 @@ class MainActivity : ComponentActivity() {
                     catchingOperation {
                         StarterFlows.ensureInstalled(applicationContext, runtime)
                         withContext(Dispatchers.IO) {
-                            runtime.listFlows().mapNotNull { flow ->
+                            (if (modeActive) runtime.listFlows() else runtime.activeFlows()).mapNotNull { flow ->
                                 if (modeActive && flow != modeSelection?.flow) return@mapNotNull null
                                 catchingOperation {
                                     runtime.flowSetup(flow.sha256)?.let { FlowSetup.parse(it).matchShare(flow, share) }

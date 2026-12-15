@@ -53,6 +53,7 @@ fun InstallBundleScreen(
     var pendingPin by rememberSaveable { mutableStateOf<String?>(null) }
     val validPin = reviewPin.isEmpty() || Regex("[a-f0-9]{64}").matches(reviewPin)
 
+    var personalRevision by remember { mutableStateOf<Boolean?>(null) }
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -65,6 +66,7 @@ fun InstallBundleScreen(
         }
         busy = true
         installed = null
+        personalRevision = null
         failure = null
         scope.launch {
             val outcome = withContext(Dispatchers.IO) {
@@ -72,10 +74,12 @@ fun InstallBundleScreen(
                     val bytes = context.contentResolver.openInputStream(uri)?.use { BundleInput.read(it) }
                         ?: error("could not read selected file")
                     BundleInput.verifySelection(bytes, selectedPin)
-                    runtime.installFlowBundle(bytes)
+                    val result = runtime.installFlowBundle(bytes)
+                    result to runtime.personalRevisions().firstOrNull { it.flowSha256 == result.flowSha256 }?.active
                 }
             }
-            installed = outcome.getOrNull()
+            installed = outcome.getOrNull()?.first
+            personalRevision = outcome.getOrNull()?.second
             failure = outcome.exceptionOrNull()?.let { it.message ?: "Could not read or install this file." }
             busy = false
         }
@@ -133,6 +137,20 @@ fun InstallBundleScreen(
                 tone = StatusTone.SUCCESS,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
+            if (personalRevision == true) Text("This revision is active in the library and for sharing.")
+            if (personalRevision == false) {
+                Text("Your current revision is still active. You can try this one first or switch versions under Revisions.")
+                SecondaryAction("Make this revision active", enabled = !busy, onClick = {
+                    busy = true
+                    scope.launch {
+                        catchingOperation {
+                            withContext(Dispatchers.IO) { runtime.activatePersonalRevision(result.flowSha256, result.installationSha256) }
+                        }.onSuccess { personalRevision = true }.onFailure { failure = "Could not activate this revision." }
+                        busy = false
+                    }
+                })
+                failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
             if (onOpen != null) {
                 PrimaryAction("Open this flow", onClick = { onOpen(result.installedFlow()) })
             }

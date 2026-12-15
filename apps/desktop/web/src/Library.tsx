@@ -1,10 +1,27 @@
 import { useCallback, useState, type FormEvent } from "react";
-import { message, type Api, type Flow, type Run } from "./api";
+import { flowPath, json, message, type Revision, type Api, type Flow, type Run } from "./api";
 import { flowHref, PageTitle, Problem, ReadFailure, runHref, runLabel, useResource } from "./common";
 import type { PendingStart } from "./session";
 
-export function Library({ flows }: { flows: Flow[] }) {
-  const sorted = [...flows].sort((a, b) =>
+export function Library({ flows, revisions, api, refresh }: {
+  flows: Flow[]; revisions: Revision[]; api: Api; refresh: () => void;
+}) {
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  async function activate(revision: Revision) {
+    setSaving(true);
+    setError("");
+    try {
+      await api(flowPath(revision.flowSha256) + "/activate", json("POST", { installationSha256: revision.installationSha256 }));
+      refresh();
+    } catch (failure) {
+      setError(message(failure));
+    } finally {
+      setSaving(false);
+    }
+  }
+  const choices = new Map(revisions.map((r) => [r.flowSha256, r]));
+  const sorted = flows.filter((f) => choices.get(f.sha256)?.active !== false).sort((a, b) =>
     Number(b.id === "text-summary") - Number(a.id === "text-summary") ||
     a.title.localeCompare(b.title),
   );
@@ -15,6 +32,7 @@ export function Library({ flows }: { flows: Flow[] }) {
       description="Choose a flow, prepare its inputs, and follow it through to a report."
       actions={<a className="button secondary" href="#import">Import flow</a>}
     />
+    {error && <p role="alert">{error}</p>}
     {sorted.length ? (
       <ul className="flow-grid">
         {sorted.map((flow) => (
@@ -23,6 +41,16 @@ export function Library({ flows }: { flows: Flow[] }) {
               <h2><a href={flowHref(flow.sha256)}>{flow.title}</a></h2>
               {flow.description && <p>{flow.description}</p>}
             </div>
+            {choices.get(flow.sha256)?.active && <details>
+              <summary>Installed revisions</summary>
+              <p>Choose which revision opens from the library. Saved runs keep their original revision.</p>
+              {revisions.filter((r) => r.flowId === flow.id).sort((a, b) => b.version - a.version).map((r) =>
+                <div key={r.flowSha256} className="revision-choice">
+                  <a href={flowHref(r.flowSha256)}>{flows.find((f) => f.sha256 === r.flowSha256)?.title} · v{r.version} · {r.installationSha256.slice(0, 12)}</a>
+                  {r.active ? <strong>Active</strong> :
+                    <button className="secondary" disabled={saving} onClick={() => void activate(r)}>Make active</button>}
+                </div>)}
+            </details>}
             <div className="card-footer">
               {flow.version && <span>Version {flow.version}</span>}
               <a className="button secondary" href={flowHref(flow.sha256)} aria-label={`Open ${flow.title}`}>

@@ -3,18 +3,6 @@ ARG NODE_IMAGE=docker.io/library/node:22.22.2-bookworm-slim@sha256:9f6d5975c7dca
 ARG RUST_IMAGE=docker.io/library/rust:1.90.0-bookworm@sha256:3914072ca0c3b8aad871db9169a651ccfce30cf58303e5d6f2db16d1d8a7e58f
 ARG CC_RUNTIME_IMAGE=gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 ARG RUNTIME_IMAGE=gcr.io/distroless/base-nossl-debian13:nonroot@sha256:a6d287ece9070d33e24682f426e24c95f3ee30ca5a5ffc0826d6be87aba0441b
-FROM ${NODE_IMAGE} AS web
-WORKDIR /src/apps/flow-review/web
-COPY apps/flow-review/web/package*.json ./
-RUN npm ci --no-audit --no-fund --fetch-retries=2 --fetch-timeout=60000
-COPY apps/flow-review/web/ ./
-# Keep the receipt and built inventory in this same workdir. A cached prebuild
-# audit alone cannot qualify newly built assets.
-# CI rewrites this literal per job so the checks execute on a cache hit.
-RUN npm run audit:prebuild && npm run build && npm run audit:final && test -n TROLLM_CI_VERIFY_THIS_RUN \
-    && test -s dist/assets/trollm_fuzz-*.webp \
-    && test "$(sha256sum src/trollm_fuzz.webp | cut -d' ' -f1)" = "$(sha256sum dist/assets/trollm_fuzz-*.webp | cut -d' ' -f1)"
-
 FROM ${RUST_IMAGE} AS server
 WORKDIR /src
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
@@ -47,6 +35,27 @@ RUN test -n TROLLM_CI_VERIFY_THIS_RUN \
     && ! grep NEEDED /out-dependencies.txt | grep -Ev '\[(libgcc_s\.so\.1|libm\.so\.6|libc\.so\.6|ld-linux-x86-64\.so\.2)\]' \
     && mkdir -p /out/packages
 
+COPY apps/flow-review/web/scripts/prepare-assets.py apps/flow-review/web/scripts/
+COPY apps/android/app/src/main/assets/flows/text-summary.tar apps/android/app/src/main/assets/flows/text-summary.tar
+COPY LICENSE ./
+RUN export RUSTUP_TOOLCHAIN=1.90.0 CARGO_BUILD_JOBS=2 SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
+    && rustup target add wasm32-unknown-unknown \
+    && python3 apps/flow-review/web/scripts/prepare-assets.py --out /out/browser-assets
+
+FROM ${NODE_IMAGE} AS web
+WORKDIR /src/apps/flow-review/web
+COPY apps/flow-review/web/package*.json ./
+RUN npm ci --no-audit --no-fund --fetch-retries=2 --fetch-timeout=60000
+COPY apps/flow-review/web/ ./
+COPY --from=server /out/browser-assets/ ./node_modules/.cache/trollm-editor/
+# Keep the receipt and built inventory in this same workdir. A cached prebuild
+# audit alone cannot qualify newly built assets.
+# CI rewrites this literal per job so the checks execute on a cache hit.
+RUN npm run audit:prebuild && npm run build && npm run audit:final && test -n TROLLM_CI_VERIFY_THIS_RUN \
+    && test -s dist/editor/trollm-flow.wasm && test -s dist/perfetto/index.html \
+    && test -s dist/assets/trollm_fuzz-*.webp \
+    && test "$(sha256sum src/trollm_fuzz.webp | cut -d' ' -f1)" = "$(sha256sum dist/assets/trollm_fuzz-*.webp | cut -d' ' -f1)"
+
 # The Rust TLS stack does not link OpenSSL/zlib. Retain only its required
 # compiler runtime from the maintained cc image, including package/license data.
 FROM ${CC_RUNTIME_IMAGE} AS compiler-runtime
@@ -54,7 +63,7 @@ FROM ${RUNTIME_IMAGE}
 ARG SOURCE_REVISION=unknown
 LABEL org.opencontainers.image.source="https://github.com/e2llm/trollm" \
     org.opencontainers.image.revision="${SOURCE_REVISION}" \
-    org.opencontainers.image.description="Self-hosted trollm flow package review companion" \
+    org.opencontainers.image.description="trollm Flow Editor, package review and local Perfetto viewer" \
     org.opencontainers.image.licenses="Apache-2.0"
 COPY --from=compiler-runtime /usr/lib/x86_64-linux-gnu/libgcc_s.so.1 /usr/lib/x86_64-linux-gnu/libgcc_s.so.1
 COPY --from=compiler-runtime /var/lib/dpkg/status.d/libgcc-s1* /var/lib/dpkg/status.d/

@@ -91,6 +91,11 @@ impl TrollmRuntime {
         .map_err(|_| TrollmError::Run("cannot read trace coverage".into()))
     }
 
+    pub fn run_timeline_summary(&self, run_id: String) -> Result<String, TrollmError> {
+        let workers = self.inactive_trace(&run_id, hardware_timeline::workers)?;
+        perfetto::compact(workers).map_err(|_| TrollmError::Run("timeline unavailable".into()))
+    }
+
     pub fn open_run_perfetto(&self, run_id: String) -> Result<Arc<PerfettoExport>, TrollmError> {
         let workers = self.inactive_trace(&run_id, hardware_timeline::workers)?;
         PerfettoExport::stream(move |out| perfetto::export(workers, out))

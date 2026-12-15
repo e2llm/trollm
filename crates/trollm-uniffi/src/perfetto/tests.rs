@@ -216,3 +216,67 @@ fn rejects_detached_workers_backwards_time_and_reused_open_ids() {
         assert!(export(vec![worker(rows)], &mut Vec::new()).is_err());
     }
 }
+
+#[test]
+fn compact_view_uses_paired_events_and_separates_coverage_from_inference() {
+    let mut start = header(WORKER, 1_000);
+    start["prompt"] = json!("PRIVATE");
+    let mut later = header(OTHER, 200);
+    later["bootId"] = json!("other");
+    let mut stop = footer(208);
+    stop["droppedPolls"] = json!(2);
+    let worker_one = worker(vec![
+        start,
+        phase(1, "start", 1_020),
+        phase(2, "start", 1_030),
+        json!({"type":"boundary","edge":"instant","kind":"instant","track":"model_phase","label":"First sampled token","timestampNs":1040}),
+        phase(2, "end", 1_053),
+        phase(1, "end", 1_060),
+        json!({"type":"poll", "startedNs":1045, "readings":[{"readStartedNs":1046,"observedAtNs":1047,"metric":"battery_temperature","value":278,"source":"PRIVATE"}]}),
+        phase(3, "start", 1_067),
+        json!({"type":"gap","timestampNs":1070,"droppedPolls":1,"droppedBoundaries":2}),
+    ]);
+    let two = worker(vec![
+        later,
+        phase(1, "start", 202),
+        phase(1, "end", 206),
+        stop,
+    ]);
+    let result = compact(vec![worker_one, two]).unwrap();
+    assert!(!result.contains("PRIVATE"));
+    let data: Value = serde_json::from_str(&result).unwrap();
+    let first = &data[0];
+    assert_eq!(first["observedNs"], 70);
+    assert_eq!(first["spans"][0]["durationNs"], 40);
+    assert_eq!(first["spans"][1]["offsetNs"], 30);
+    assert_eq!(first["spans"][1]["durationNs"], 23);
+    assert_eq!(first["firstTokenNs"], 40);
+    assert_eq!(first["readings"]["battery_temperature"]["peakAtNs"], 47);
+    assert_eq!(first["readings"]["battery_temperature"]["maximum"], 278.0);
+    assert_eq!(first["footer"], false);
+    assert_eq!(first["incomplete"], 1);
+    assert_eq!(first["unfinished"][0]["offsetNs"], 67);
+    assert_eq!(first["droppedEvents"], 2);
+    assert_eq!(data[1]["separateClock"], true);
+    assert_eq!(data[1]["clockSegment"], 2);
+    assert_eq!(data[1]["droppedPolls"], 2);
+    assert_eq!(data[1]["spans"][0]["offsetNs"], 2);
+    assert_eq!(data[1]["spans"][0]["durationNs"], 4);
+}
+
+#[test]
+fn compact_view_keeps_the_longest_slices_and_is_bounded_on_large_inputs() {
+    let mut rows = vec![header(WORKER, 1000)];
+    for id in 1..=8000 {
+        let start = 1000 + id * 10_000;
+        rows.push(phase(id, "start", start));
+        rows.push(phase(id, "end", start + id));
+    }
+    rows.push(footer(82_000_000));
+    let view = compact(vec![worker(rows)]).unwrap();
+    assert!(view.len() < 16 * 1024);
+    let data: Value = serde_json::from_str(&view).unwrap();
+    assert_eq!(data[0]["intervals"], 8000);
+    assert_eq!(data[0]["spans"].as_array().unwrap().len(), 48);
+    assert_eq!(data[0]["spans"][47]["durationNs"], 8000);
+}

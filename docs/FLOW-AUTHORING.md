@@ -1,5 +1,10 @@
 # Authoring a flow with an LLM
 
+For one text task, [make a personal copy in Flow Editor](FLOW-EDITOR.md).
+Change the instructions and model in your browser and download the
+installable bundle. Use this source guide for new steps, tool permissions,
+branching and recovery.
+
 Start from the outcome, design focused tasks, then express them in the current
 plan/registry/prompt contracts. This guide explains that authoring method and its
 model-testing loop. It distinguishes today's individual contracts and helpers

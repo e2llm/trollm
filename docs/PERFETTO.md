@@ -1,6 +1,6 @@
 # Find where a flow spent its time
 
-In a 2.2.0 build you can save a run as a Perfetto trace directly from Android
+Starting with 2.2.0, you can save a run as a Perfetto trace directly from Android
 or the Linux desktop. Open the `.pftrace` file in [Perfetto](https://ui.perfetto.dev/)
 with **Open trace file**. You can inspect overlapping work, waits, failures and
 device readings without connecting a debugger or recording model text.
@@ -24,6 +24,43 @@ saved run. **Delete trace…** removes the local recording and disables further
 collection for that run. On Android, deleting saved diagnostic data removes the
 associated timelines. Deleting a prompt rerun removes its recording. Any files
 you already exported stay where you saved them.
+
+## View a recording in 2.3.0
+
+On Android, choose **View timeline** beside the export action for a stopped
+run or prompt rerun. Start with **Slowest steps** to see the longest finished
+node attempts first. **Time order** shows the same selection by start time.
+Tap a row for exact nanoseconds since boot, duration and available attempt
+or token counts. Overlapping bars show work in progress at the same time.
+For a single summary step, compare model loading, waiting, prefill and
+decoding. The first sampled token is timed from this worker's capture start.
+
+Each worker has a separate view. A shared boot clock allows a measured gap
+or overlap. An unknown end stays open. The phone keeps up to 48 of the
+longest finished intervals per group, with separate groups for steps,
+tools, model calls, inference phases, waits and other work. It also shows
+up to 12 unfinished starts, loss counts and hardware ranges over the worker.
+A range describes available samples. It cannot establish what happened
+between polls. Use the full file to inspect other events and exact samples.
+
+In [Flow Editor](FLOW-EDITOR.md), choose **Traces → Open trace file…** and
+select a local file. The browser loads Perfetto v59.1 on demand. Turn the
+phone sideways to see more time on each track. Tap the run and then a
+worker to expand its tracks. On short screens the viewer hides the overview
+and, when needed, the status strip to make room for those tracks. Turn the
+phone upright to see both again. **Close trace** returns to the editor
+controls. The viewer reads the selected file in blocks
+of up to 8 MiB on browsers that support stream transfer. The compatibility
+path buffers at most 32 MiB. In both cases, the bundled viewer keeps the
+recording out of its recent-trace cache. Reopen the original file to
+inspect it again. Trace Processor needs additional memory
+for its tables. If the device runs out of memory, keep the file and open
+it on a larger machine.
+
+Linux Desktop also offers **View in Perfetto** when the operator configured
+a trusted viewer. Check the displayed URL. Your browser gives that viewer
+the selected trace. It keeps the desktop login and API address out of the
+message. The trace itself contains identifiers. [Configure the viewer](../apps/desktop/README.md#container-settings)
 
 ## Read a trace
 

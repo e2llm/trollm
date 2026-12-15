@@ -44,11 +44,11 @@
 }
 body {
   margin: 0;
-  min-width: 1180px;
+
 }
 #root {
   height: 100dvh;
-  min-height: 600px;
+
   display: flex;
   flex-direction: column;
 }

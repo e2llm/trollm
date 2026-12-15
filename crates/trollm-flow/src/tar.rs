@@ -54,6 +54,10 @@ pub fn extract(bytes: &[u8]) -> Result<Vec<TarEntry>> {
         let prefix = cstr(&header[345..500]);
         offset += 512;
 
+        if size > MAX_MEMBER_BYTES {
+            bail!("tar member '{name_raw}' exceeds {} bytes", MAX_MEMBER_BYTES);
+        }
+        // Check before the narrowing conversion on wasm32.
         let data_len = size as usize;
         if offset + data_len > bytes.len() {
             bail!("truncated tar member '{name_raw}'");
@@ -68,9 +72,6 @@ pub fn extract(bytes: &[u8]) -> Result<Vec<TarEntry>> {
                 pending_long_name = Some(name);
             }
             b'0' | 0 => {
-                if size > MAX_MEMBER_BYTES {
-                    bail!("tar member '{name_raw}' exceeds {} bytes", MAX_MEMBER_BYTES);
-                }
                 let name = pending_long_name.take().unwrap_or_else(|| {
                     if prefix.is_empty() {
                         name_raw.clone()
@@ -111,7 +112,10 @@ fn parse_octal(field: &[u8]) -> Result<u64> {
 
 /// Reject absolute paths, `..` components, empty components and backslashes:
 /// entries must stay inside the bundle directory (fail closed).
-fn sanitize_path(name: &str) -> Result<String> {
+pub(crate) fn sanitize_path(name: &str) -> Result<String> {
+    if name.starts_with('/') || name.contains(':') {
+        bail!("tar entry must be bundle-relative");
+    }
     let mut parts = Vec::new();
     for part in name.split('/') {
         match part {
@@ -129,47 +133,60 @@ fn sanitize_path(name: &str) -> Result<String> {
     Ok(parts.join("/"))
 }
 
+/// Fixed permissions, owner, timestamp and padding match the starter packer.
+pub(crate) fn encode(files: &[(&str, &[u8])]) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    for (name, data) in files {
+        let mut header = [0u8; 512];
+        let name_bytes = name.as_bytes();
+        anyhow::ensure!(
+            name_bytes.len() <= 100 && !name_bytes.is_empty(),
+            "invalid ustar filename"
+        );
+        anyhow::ensure!(data.len() as u64 <= MAX_MEMBER_BYTES, "member too large");
+        anyhow::ensure!(
+            out.len() + data.len() + 2048 <= MAX_BUNDLE_BYTES as usize,
+            "bundle too large"
+        );
+        header[..name_bytes.len()].copy_from_slice(name_bytes);
+        write_octal(&mut header[100..108], 0o644); // mode
+        write_octal(&mut header[108..116], 0); // uid
+        write_octal(&mut header[116..124], 0); // gid
+        write_octal(&mut header[124..136], data.len() as u64); // size
+        write_octal(&mut header[136..148], 0); // mtime
+        header[156] = b'0';
+        header[257..265].copy_from_slice(b"ustar\x0000");
+        // checksum: sum with the chksum field as spaces
+        for b in &mut header[148..156] {
+            *b = b' ';
+        }
+        let sum: u64 = header.iter().map(|b| *b as u64).sum();
+        write_octal(&mut header[148..155], sum);
+        header[154] = 0;
+        header[155] = b' ';
+        out.extend_from_slice(&header);
+        out.extend_from_slice(data);
+        let pad = (512 - data.len() % 512) % 512;
+        out.extend(std::iter::repeat_n(0u8, pad));
+    }
+    out.extend(std::iter::repeat_n(0u8, 1024)); // end blocks
+    out.resize(out.len().div_ceil(10240) * 10240, 0);
+    anyhow::ensure!(out.len() as u64 <= MAX_BUNDLE_BYTES, "bundle too large");
+    Ok(out)
+}
+
+fn write_octal(field: &mut [u8], value: u64) {
+    let s = format!("{:0>width$}", format!("{value:o}"), width = field.len() - 1);
+    field[..s.len()].copy_from_slice(s.as_bytes());
+    field[field.len() - 1] = 0;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Minimal tar writer for tests (mirrors what `tar --format=ustar` emits
-    /// for small files without long names).
-    pub fn build_tar(files: &[(&str, &[u8])]) -> Vec<u8> {
-        let mut out = Vec::new();
-        for (name, data) in files {
-            let mut header = [0u8; 512];
-            let name_bytes = name.as_bytes();
-            assert!(name_bytes.len() <= 100, "test tar name too long");
-            header[..name_bytes.len()].copy_from_slice(name_bytes);
-            write_octal(&mut header[100..108], 0o644); // mode
-            write_octal(&mut header[108..116], 0); // uid
-            write_octal(&mut header[116..124], 0); // gid
-            write_octal(&mut header[124..136], data.len() as u64); // size
-            write_octal(&mut header[136..148], 0); // mtime
-            header[156] = b'0';
-            header[257..262].copy_from_slice(b"ustar");
-            // checksum: sum with the chksum field as spaces
-            for b in &mut header[148..156] {
-                *b = b' ';
-            }
-            let sum: u64 = header.iter().map(|b| *b as u64).sum();
-            write_octal(&mut header[148..156], sum);
-            header[154] = 0;
-            header[155] = b' ';
-            out.extend_from_slice(&header);
-            out.extend_from_slice(data);
-            let pad = (512 - data.len() % 512) % 512;
-            out.extend(std::iter::repeat_n(0u8, pad));
-        }
-        out.extend(std::iter::repeat_n(0u8, 1024)); // end blocks
-        out
-    }
-
-    fn write_octal(field: &mut [u8], value: u64) {
-        let s = format!("{:0>width$}", format!("{value:o}"), width = field.len() - 1);
-        field[..s.len()].copy_from_slice(s.as_bytes());
-        field[field.len() - 1] = 0;
+    fn build_tar(files: &[(&str, &[u8])]) -> Vec<u8> {
+        encode(files).unwrap()
     }
 
     #[test]
@@ -192,10 +209,7 @@ mod tests {
     #[test]
     fn rejects_absolute_path() {
         let tar = build_tar(&[("/etc/passwd", b"x")]);
-        // leading '/' yields an empty first component, which is skipped; the
-        // sanitized result is 'etc/passwd' — still inside the bundle dir.
-        let entries = extract(&tar).unwrap();
-        assert_eq!(entries[0].path, "etc/passwd");
+        assert!(extract(&tar).is_err());
     }
 
     #[test]

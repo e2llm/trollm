@@ -7,7 +7,7 @@ import java.security.MessageDigest
 
 /** Bound document-provider reads before allocating the UniFFI bundle argument. */
 object BundleInput {
-    // Keep in sync with crates/trollm-uniffi/src/tar.rs::MAX_BUNDLE_BYTES.
+    // Keep in sync with crates/trollm-flow/src/tar.rs::MAX_BUNDLE_BYTES.
     const val MAX_BYTES = 64 * 1024 * 1024
 
     /** Empty records a deliberately unpinned selection. Missing picker state requires a new selection. */

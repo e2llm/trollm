@@ -150,6 +150,7 @@ pub fn router(host: Arc<Host>, origins: Origins, static_dir: PathBuf) -> Router 
         )
         .route("/api/flows/{sha}", get(flow))
         .route("/api/flows/{sha}/inspect", get(inspect))
+        .route("/api/flows/{sha}/activate", post(activate))
         .route("/api/flows/{sha}/models/{slot}/download", post(download))
         .route("/api/flows/{sha}/models/{slot}/pause", post(pause_download))
         .route("/api/connections", get(connections))
@@ -328,7 +329,32 @@ async fn sign_out(State(host): State<Arc<Host>>, headers: HeaderMap) -> Result<J
 }
 
 async fn flows(State(host): State<Arc<Host>>) -> Result<Json<Value>> {
-    blocking(move || Ok(Json(json!({ "flows": host.flows()? })))).await
+    blocking(move || {
+        Ok(Json(
+            json!({ "flows": host.flows()?, "revisions": host.revisions()? }),
+        ))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Activation {
+    installation_sha256: String,
+}
+
+async fn activate(
+    State(host): State<Arc<Host>>,
+    params: std::result::Result<Path<String>, PathRejection>,
+    request: std::result::Result<Json<Activation>, JsonRejection>,
+) -> Result<Json<Value>> {
+    let sha = path(params)?;
+    let revision = body(request)?;
+    blocking(move || {
+        host.activate_revision(sha, revision.installation_sha256)?;
+        Ok(Json(json!({"active":true})))
+    })
+    .await
 }
 
 async fn import(State(host): State<Arc<Host>>, request: Request) -> Result<Json<Value>> {

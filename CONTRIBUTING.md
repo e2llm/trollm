@@ -74,7 +74,9 @@ of contributions; label synthetic examples as synthetic.
 
 ## Find the implementation
 
-- `crates/trollm-core`: execution plans, validation, execution and durable state.
+- [Portable flow library](crates/trollm-flow/) for native and browser contracts,
+  local review, prompt rendering and deterministic personal bundles.
+- `crates/trollm-core` for execution and durable state.
 - `crates/trollm-models`: model slots, scripted behavior and optional llama backend.
 - `crates/trollm-mcp`: MCP gateway, transport, policy and cache.
 - `crates/trollm-uniffi`: Android bridge and bundle handling.

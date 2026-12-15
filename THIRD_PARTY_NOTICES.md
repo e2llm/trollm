@@ -283,3 +283,22 @@ upstream revisions and retained texts are in [the supplemental inventory](licens
 This includes UniFFI's MPL-2.0 text and source reference, the llama Rust wrappers,
 SIMD helpers, jsonschema helpers, and JNA/libffi. No GGUF weights are included in
 the APK or the notice bundle. Model downloads retain their own terms and pins.
+
+## Flow Editor and trace viewer
+
+The browser distribution includes the Rust editor and its dependency
+and toolchain notices in `editor/LICENSE.txt`. The build reads the package
+manifests reported by Cargo for the Wasm target. Browser JavaScript
+dependency notices are in `third-party-notices.txt`.
+
+The on-demand viewer uses the [Perfetto v59.1 release](https://github.com/google/perfetto/releases/tag/v59.1).
+The build checks the exact archive digest, keeps the
+[upstream license and third-party notices](licenses/upstream/perfetto-v59.1-LICENSE.txt)
+in `perfetto/LICENSE.txt`, moves the inline bootstrap to a local script,
+disables an optional internal extension loader and replaces the example
+token with a plain text hint. The bundled viewer uses the editor's static
+asset cache and disables Perfetto's recent-trace storage. Its loading error
+page omits the site storage dump and the site-wide reset action.
+The embedded layout hides the overview and status strip when height is limited.
+The [preparation script](apps/flow-review/web/scripts/prepare-assets.py)
+records the unmodified release checksum and these changes.

@@ -1,5 +1,11 @@
 # Use and build trollm on Android
 
+In the 2.3.0 source, a personal flow has one active revision in the library
+and normal sharing. The first import activates it. **Revisions** lets you
+open an older copy or choose a new default. **View timeline** works for
+stopped recorded runs and prompt reruns. [Customize a flow](../../docs/FLOW-EDITOR.md)
+· [Explore recorded time](../../docs/PERFETTO.md)
+
 The ordinary trollm 2.1 app uses package ID `com.trollm.app` and runs on
 Android 13 or newer. For a first run, open **Summarize text** in the
 **Flow library**, enter a short passage and let the app download and verify

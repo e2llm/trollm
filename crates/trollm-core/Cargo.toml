@@ -8,6 +8,7 @@ license.workspace = true
 llama = ["trollm-models/llama"]
 
 [dependencies]
+trollm-flow = { path = "../trollm-flow" }
 anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }

@@ -246,7 +246,7 @@ impl TaskDef {
             "generationTimeoutS must be 1 through 600"
         );
         if let Some(name) = &self.result_artifact {
-            trollm_mcp::policy::validate_task_result_artifact_name(name)?;
+            crate::policy::validate_task_result_artifact_name(name)?;
             anyhow::ensure!(
                 self.completion == TaskCompletion::ToolResult
                     && self.tools.len() == 1
@@ -271,7 +271,13 @@ impl TaskDef {
                 ..
             } = output
             {
+                #[cfg(not(target_arch = "wasm32"))]
                 trollm_mcp::ArtifactSchema::compile(schema)?;
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let _ = schema;
+                    anyhow::bail!("Use native review for an output with a JSON Schema");
+                }
             }
             if let OutputSpec::FromArtifact {
                 view: Some(view), ..
@@ -534,7 +540,7 @@ impl TaskRegistry {
         self.tasks.get(task_ref)
     }
 
-    pub(crate) fn validate_completion(&self) -> anyhow::Result<()> {
+    pub fn validate_completion(&self) -> anyhow::Result<()> {
         for (name, task) in &self.tasks {
             task.validate_completion()
                 .map_err(|error| anyhow::anyhow!("task '{name}': {error}"))?;

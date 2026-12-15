@@ -2232,7 +2232,7 @@ dependencies = [
 
 [[package]]
 name = "trollm-core"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "anyhow",
  "libc",
@@ -2241,6 +2241,7 @@ dependencies = [
  "serde_yaml",
  "sha2",
  "thiserror 2.0.21",
+ "trollm-flow",
  "trollm-mcp",
  "trollm-models",
  "uuid",
@@ -2248,7 +2249,7 @@ dependencies = [
 
 [[package]]
 name = "trollm-desktop"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2269,6 +2270,7 @@ dependencies = [
  "tower",
  "tower-http",
  "trollm-core",
+ "trollm-flow",
  "trollm-mcp",
  "trollm-uniffi",
  "url",
@@ -2277,8 +2279,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "trollm-flow"
+version = "2.3.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sha2",
+ "thiserror 2.0.21",
+ "trollm-mcp",
+]
+
+[[package]]
 name = "trollm-flow-review"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2292,13 +2308,14 @@ dependencies = [
  "tower",
  "tower-http",
  "trollm-core",
+ "trollm-flow",
  "trollm-mcp",
  "trollm-uniffi",
 ]
 
 [[package]]
 name = "trollm-mcp"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "anyhow",
  "bytes",
@@ -2322,7 +2339,7 @@ dependencies = [
 
 [[package]]
 name = "trollm-models"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "anyhow",
  "getrandom 0.4.3",
@@ -2340,7 +2357,7 @@ dependencies = [
 
 [[package]]
 name = "trollm-uniffi"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2352,6 +2369,7 @@ dependencies = [
  "sha2",
  "thiserror 2.0.21",
  "trollm-core",
+ "trollm-flow",
  "trollm-mcp",
  "trollm-models",
  "uniffi",

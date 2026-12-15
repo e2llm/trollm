@@ -19,12 +19,13 @@ import {
   taskUses,
   taskExecutionLabel,
 } from "./model";
+import { inspectBundle, inspectLocal } from "./editor";
 import "./style.css";
 const Graph = lazy(() => import("./Graph"));
 
 const themeKey = "trollm.flow-review.theme";
 
-function ColorTheme() {
+export function ColorTheme() {
   const [theme, setTheme] = useState(() => {
     try {
       const saved = localStorage.getItem(themeKey);
@@ -95,7 +96,9 @@ function Download({
     </button>
   );
 }
-export function App() {
+export function App({ local = false }: { local?: boolean }) {
+  const inspectSources = local ? inspectLocal : inspectFiles;
+  const [connected, setConnected] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<
     "node" | "package" | "source" | "feedback" | "changes"
   >("node");
@@ -184,13 +187,22 @@ export function App() {
       taskRegistry: next.taskRegistry ?? "",
     });
   };
-  const loadCatalog = () =>
-    request<{ packages: typeof catalog }>("/api/packages").then((d) =>
-      setCatalog(d.packages),
-    );
+  const loadCatalog = async () => {
+    setConnected(false);
+    const result = await request<{ packages: typeof catalog }>("/api/packages");
+    if (!Array.isArray(result.packages))
+      throw new Error("No package catalogue at this address.");
+    setCatalog(result.packages);
+    setConnected(true);
+  };
   useEffect(() => {
-    loadCatalog().catch((e) => setError(String(e)));
-  }, []);
+    if (!local)
+      loadCatalog().catch(() =>
+        setError(
+          "The package server is unavailable here. Choose Review locally or open a self-hosted installation.",
+        ),
+      );
+  }, [local]);
   const plan = doc?.plans.find((p) => p.id === flow),
     node = plan?.nodes[selected],
     task =
@@ -272,19 +284,25 @@ export function App() {
       const entries = Array.from(files);
       if (entries.length === 1 && entries[0].name.endsWith(".tar")) {
         accept(
-          await request<Inspection>("/api/upload", {
-            method: "POST",
-            headers: { "Content-Type": "application/octet-stream" },
-            body: entries[0],
-          }),
+          local
+            ? await inspectBundle(entries[0])
+            : await request<Inspection>("/api/upload", {
+                method: "POST",
+                headers: { "Content-Type": "application/octet-stream" },
+                body: entries[0],
+              }),
         );
         return;
       }
       if (
         entries.length > 1024 ||
-        entries.reduce((n, f) => n + f.size, 0) > 32 * 1024 * 1024
+        entries.reduce((n, f) => n + f.size, 0) > (local ? 2 : 32) * 1024 * 1024
       )
-        throw new Error("Select at most 1024 text files and 32 MiB.");
+        throw new Error(
+          local
+            ? "Select at most 1024 text files and 2 MiB for local review."
+            : "Select at most 1024 text files and 32 MiB.",
+        );
       const relative = entries.map((f) => f.webkitRelativePath || f.name);
       const root = relative.every(
         (p) => p.includes("/") && p.split("/")[0] === relative[0].split("/")[0],
@@ -295,7 +313,7 @@ export function App() {
           content: await f.text(),
         })),
       );
-      accept(await inspectFiles(texts));
+      accept(await inspectSources(texts));
     });
   };
   const phaseSelect = (id: string) => {
@@ -335,7 +353,7 @@ export function App() {
   }, [selected, flow, source, inspectorTab]);
   return (
     <>
-      <header>
+      <header className="review-tools">
         <div className="brand">
           <img src={fuzz} alt="" width={44} height={44} />
           trollm <span>FLOW REVIEW</span>
@@ -345,7 +363,7 @@ export function App() {
             Open files / tar
             <input
               aria-label="Open files or tar"
-              disabled={busy}
+              disabled={busy || (!local && !connected)}
               type="file"
               multiple
               onChange={(e) => {
@@ -358,7 +376,7 @@ export function App() {
             Open folder
             <input
               aria-label="Open folder"
-              disabled={busy}
+              disabled={busy || (!local && !connected)}
               type="file"
               multiple
               {...{ webkitdirectory: "" }}
@@ -382,40 +400,57 @@ export function App() {
             name="flow-review-feedback.md"
             label="Export feedback"
           />
+          <a href="#edit" className="review-nav">
+            Edit
+          </a>
+          <a href="#traces" className="review-nav">
+            Traces
+          </a>
           <ColorTheme />
         </div>
       </header>
       <main aria-busy={busy} className={doc ? "has-package" : ""}>
         <section className="catalog">
-          <label>
-            Mounted packages{" "}
-            <select
-              aria-label="Mounted packages"
-              value=""
-              disabled={busy}
-              onChange={(e) => {
-                const id = e.target.value;
-                if (id)
-                  void run(async () =>
-                    accept(
-                      await request<Inspection>(
-                        `/api/packages/${encodeURIComponent(id)}`,
-                      ),
-                    ),
-                  );
-              }}
-            >
-              <option value="">Choose a package…</option>
-              {catalog.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({p.kind})
-                </option>
-              ))}
-            </select>
-          </label>
-          <button disabled={busy} onClick={() => void run(loadCatalog)}>
-            Refresh catalog
-          </button>
+          {local ? (
+            <>
+              <strong>Local review</strong>
+              <span>Files stay in this browser.</span>
+              <a href="#catalog">Use a self-hosted catalogue</a>
+            </>
+          ) : (
+            <>
+              <label>
+                Mounted packages{" "}
+                <select
+                  aria-label="Mounted packages"
+                  value=""
+                  disabled={busy}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    if (id)
+                      void run(async () =>
+                        accept(
+                          await request<Inspection>(
+                            `/api/packages/${encodeURIComponent(id)}`,
+                          ),
+                        ),
+                      );
+                  }}
+                >
+                  <option value="">Choose a package…</option>
+                  {catalog.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.kind})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button disabled={busy} onClick={() => void run(loadCatalog)}>
+                Refresh catalog
+              </button>
+              <a href="#review">Review locally</a>
+            </>
+          )}
           {busy && <span role="status">Inspecting package…</span>}
         </section>
         {error && (
@@ -428,13 +463,16 @@ export function App() {
             <div>
               <h1>Open a flow to review</h1>
               <p>
-                Choose a mounted package or open a source folder, text files or
-                an uncompressed trollm tar bundle. Select a step to inspect its
-                prompts, tools and transitions.
+                Open a source folder, text files or an uncompressed trollm tar
+                bundle. Select a step to inspect its prompts, tools and
+                transitions.
               </p>
               <p className="hint">
-                This server inspects your files. Comments and baselines stay in
-                this tab. Export feedback before closing it.
+                {local
+                  ? "The browser checks the flow structure. The installer verifies platform setup."
+                  : "This server inspects your files."}{" "}
+                Comments and baselines stay in this tab. Export feedback before
+                closing it.
               </p>
             </div>
             <img src={fuzz} alt="" width={176} height={176} />
@@ -455,12 +493,14 @@ export function App() {
                 onClick={() => setInspectorTab("package")}
               >
                 {doc.valid
-                  ? "Execution validation passed"
+                  ? local
+                    ? "Flow structure checked"
+                    : "Execution validation passed"
                   : "Execution validation incomplete / failed"}
                 <small>
                   {allNodes.length} {allNodes.length === 1 ? "node" : "nodes"} ·{" "}
-                  {doc.plans.length} {doc.plans.length === 1 ? "flow" : "flows"} ·{" "}
-                  {doc.diagnostics.length}{" "}
+                  {doc.plans.length} {doc.plans.length === 1 ? "flow" : "flows"}{" "}
+                  · {doc.diagnostics.length}{" "}
                   {doc.diagnostics.length === 1 ? "diagnostic" : "diagnostics"}
                 </small>
               </button>
@@ -705,8 +745,7 @@ export function App() {
                       ) : (
                         <>
                           <p className="badge">
-                            {String(node.kind)} ·{" "}
-                            {taskExecutionLabel(task)}
+                            {String(node.kind)} · {taskExecutionLabel(task)}
                           </p>
                           <button
                             className="comment-node"
@@ -749,10 +788,10 @@ export function App() {
                             <>
                               <h3>Instructions · static preview</h3>
                               <p className="hint">
-                                Runtime bindings are unresolved placeholders. This
-                                preview does not execute templates or include live
-                                observations. Runtime context is appended for nodes
-                                with supplements or routes.
+                                Runtime bindings are unresolved placeholders.
+                                This preview does not execute templates or
+                                include live observations. Runtime context is
+                                appended for nodes with supplements or routes.
                               </p>
                             </>
                           )}
@@ -849,9 +888,15 @@ export function App() {
                               outputContract: task?.outputContract,
                             }}
                           />
-                          <h3>{task?.execution === "tool" ? "Execution limits" : "Generation / task-loop limits"}</h3>
+                          <h3>
+                            {task?.execution === "tool"
+                              ? "Execution limits"
+                              : "Generation / task-loop limits"}
+                          </h3>
                           {task?.execution === "tool" ? (
-                            <p>Uses the flow's step, time and artifact limits.</p>
+                            <p>
+                              Uses the flow's step, time and artifact limits.
+                            </p>
                           ) : task ? (
                             <p>
                               Output ceiling:{" "}
@@ -957,7 +1002,9 @@ export function App() {
                         <p className="revision">Revision {doc.packageId}</p>
                         <p className="badge">
                           {doc.valid
-                            ? "Execution validation passed"
+                            ? local
+                              ? "Flow structure checked"
+                              : "Execution validation passed"
                             : "Execution validation incomplete / failed"}
                         </p>
                         <p>
@@ -997,8 +1044,13 @@ export function App() {
                               Model slots:{" "}
                               {[
                                 ...new Set(
-                                  Object.values(doc.registry?.tasks ?? {}).flatMap(
-                                    (t) => t.execution !== "tool" && typeof t.model === "string" ? [t.model] : [],
+                                  Object.values(
+                                    doc.registry?.tasks ?? {},
+                                  ).flatMap((t) =>
+                                    t.execution !== "tool" &&
+                                    typeof t.model === "string"
+                                      ? [t.model]
+                                      : [],
                                   ),
                                 ),
                               ].join(", ") || "None"}
@@ -1060,7 +1112,9 @@ export function App() {
                           Validation · {doc.diagnostics.length} diagnostics
                         </summary>
                         <p>
-                          Execution and package checks:{" "}
+                          {local
+                            ? "Structure and file checks "
+                            : "Execution and package checks "}
                           {doc.valid ? "passed" : "incomplete / failed"}.
                           Presentation diagnostics are listed separately by
                           their presentation- code.
@@ -1123,7 +1177,7 @@ export function App() {
                             onClick={() =>
                               void run(async () =>
                                 accept(
-                                  await inspectFiles(
+                                  await inspectSources(
                                     doc.files.map(({ path, content }) => ({
                                       path,
                                       content,

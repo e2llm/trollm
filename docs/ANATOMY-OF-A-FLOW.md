@@ -150,9 +150,9 @@ existing hash-pinned bundle format; see the
 an installable bundle.
 
 For current details, consult the [execution-plan schema](../schemas/execution-plan.v1.schema.json),
-[plan parser](../crates/trollm-core/src/plan.rs),
-[registry reader](../crates/trollm-core/src/registry.rs),
-[validator](../crates/trollm-core/src/validate.rs) and
+[plan parser](../crates/trollm-flow/src/plan.rs),
+[registry reader](../crates/trollm-flow/src/registry.rs),
+[validator](../crates/trollm-flow/src/validate.rs) and
 [executor](../crates/trollm-core/src/exec.rs), alongside the implementation
 qualifications and setup additions in the
 [architecture](ARCHITECTURE-ANDROID.md). The

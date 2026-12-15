@@ -13,6 +13,7 @@ license.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+trollm-flow = { path = "../trollm-flow" }
 base64 = "=0.22.1"
 trollm-core = { path = "../trollm-core" }
 trollm-models = { path = "../trollm-models" }

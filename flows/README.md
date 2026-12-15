@@ -169,7 +169,7 @@ cargo test --locked -p trollm-core --test local_starter --no-default-features
 Android installation requires an uncompressed ustar archive with a manifest
 listing the entry flow, registry and per-file SHA-256 hashes. The format is
 implemented in [bundle.rs](../crates/trollm-uniffi/src/bundle.rs) and
-[tar.rs](../crates/trollm-uniffi/src/tar.rs). The helper above packages the named
+[tar.rs](../crates/trollm-flow/src/tar.rs). The helper above packages the named
 starters; a general command for packing arbitrary flows is not provided yet.
 See the [Android guide](../apps/android/README.md) for installation
 and the [architecture](../docs/ARCHITECTURE-ANDROID.md) for authoring contracts.

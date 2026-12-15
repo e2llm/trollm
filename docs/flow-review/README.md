@@ -1,5 +1,9 @@
 # Flow Review companion
 
+The [2.3.0 editor](../FLOW-EDITOR.md) adds constrained personal copies and
+local, browser-based inspection to this companion. The earlier design and
+the server API below describe the full self-hosted review workflow.
+
 Open a source folder or bundle in Flow Review to see which steps the runtime
 can take, what each model receives and which tools it may call. You can attach
 comments to a particular revision, export feedback and compare two packages on

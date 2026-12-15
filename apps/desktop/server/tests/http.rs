@@ -1211,3 +1211,78 @@ async fn desktop_import_verifies_the_pinned_bitnet_file_and_generates_prose() {
         "desktop must keep optional receipts off"
     );
 }
+
+#[tokio::test]
+async fn active_revision_is_an_authenticated_exact_manifest_choice() {
+    let base = tempfile::tempdir().unwrap();
+    let app = open(&base.path().join("data"));
+    let token = login(&app).await;
+    let starter = fs::read(starters().join("text-summary.tar")).unwrap();
+    let doc = trollm_flow::editor::open(&starter).unwrap();
+    let id = "personal-1234567890abcdef1234567890abcdef";
+    let first = doc.export(id, &doc.settings).unwrap();
+    let copy = trollm_flow::editor::open(&first).unwrap();
+    let mut change = copy.settings.clone();
+    change.before = "Only dates\n".into();
+    let second = copy.export(id, &change).unwrap();
+    let (status, one) = send(&app, import_request(&token, first)).await;
+    assert_eq!(status, StatusCode::OK, "{one}");
+    let (status, two) = send(&app, import_request(&token, second)).await;
+    assert_eq!(status, StatusCode::OK, "{two}");
+    let sha = two["flow"]["sha256"].as_str().unwrap();
+    let endpoint = format!("/api/flows/{sha}/activate");
+    let selection =
+        |source: &Value| Some(json!({"installationSha256":source["flow"]["installationSha256"]}));
+    assert_eq!(
+        send(&app, request("POST", &endpoint, None, selection(&two)))
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        send(
+            &app,
+            request("POST", &endpoint, Some(&token), selection(&one))
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    let active = |body: &Value| {
+        body["revisions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["active"] == true)
+            .map(|r| r["flowSha256"].clone())
+            .collect::<Vec<_>>()
+    };
+    let list = || request("GET", "/api/flows", Some(&token), None);
+    assert_eq!(
+        active(&send(&app, list()).await.1),
+        [one["flow"]["sha256"].clone()]
+    );
+    assert_eq!(
+        send(
+            &app,
+            request("POST", &endpoint, Some(&token), selection(&two))
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        active(&send(&app, list()).await.1),
+        [two["flow"]["sha256"].clone()]
+    );
+    let original = one["flow"]["sha256"].as_str().unwrap();
+    assert_eq!(
+        send(
+            &app,
+            request("GET", &format!("/api/flows/{original}"), Some(&token), None)
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+}

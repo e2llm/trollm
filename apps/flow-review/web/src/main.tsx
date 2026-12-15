@@ -1,8 +1,95 @@
-import { StrictMode } from "react";
+import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "./App";
+import { App, ColorTheme } from "./App";
+import { Editor } from "./Editor";
+import { Traces } from "./Traces";
+import fuzz from "./trollm_fuzz.webp";
+import "./editor.css";
+
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  // A denied cache must never prevent opening or exporting a draft.
+  void navigator.serviceWorker
+    .register("./offline.js", { scope: "./" })
+    .catch(() => {});
+}
+
+function tab() {
+  return location.hash === "#catalog"
+    ? "catalog"
+    : location.hash === "#traces"
+      ? "traces"
+      : location.hash === "#review"
+        ? "review"
+        : "edit";
+}
+function Workspace() {
+  const [page, setPage] = useState(tab);
+  const [review, setReview] = useState<"catalog" | "review" | undefined>(() =>
+    page === "catalog" || page === "review" ? page : undefined,
+  );
+  useEffect(() => {
+    function changed() {
+      const next = tab();
+      if (next === "review" || next === "catalog") setReview(next);
+      setPage(next);
+      window.scrollTo(0, 0);
+    }
+    window.addEventListener("hashchange", changed);
+    return () => window.removeEventListener("hashchange", changed);
+  }, []);
+  const reviewing = page === "review" || page === "catalog";
+  return (
+    <>
+      <div className="studio" hidden={reviewing}>
+        {!reviewing && (
+          <header>
+            <a href="#edit" className="brand">
+              <img src={fuzz} width="42" height="42" alt="" />
+              trollm
+            </a>
+            <nav aria-label="Workspace" className="header-actions">
+              <a
+                aria-current={page === "edit" ? "page" : undefined}
+                href="#edit"
+              >
+                Edit
+              </a>
+              <a href="#review">Review</a>
+              <a
+                aria-current={page === "traces" ? "page" : undefined}
+                href="#traces"
+              >
+                Traces
+              </a>
+              {!reviewing && <ColorTheme />}
+            </nav>
+          </header>
+        )}
+        <div className="studio-main" role="main" hidden={page !== "edit"}>
+          <Editor />
+        </div>
+        {page === "traces" && (
+          <div className="studio-main" role="main">
+            <Traces />
+          </div>
+        )}
+        <footer>
+          Local processing · <a href="editor/LICENSE.txt">Editor licenses</a> ·{" "}
+          <a href="third-party-notices.txt">Web licenses</a> ·{" "}
+          <a href="perfetto/LICENSE.txt">Perfetto license</a>
+        </footer>
+      </div>
+      {review && (
+        <div className="review-workspace" hidden={!reviewing}>
+          <App key={review} local={review === "review"} />
+        </div>
+      )}
+    </>
+  );
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <Workspace />
   </StrictMode>,
 );

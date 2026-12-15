@@ -254,3 +254,5 @@ pre.source { max-height: 32rem; padding: 0.9rem; background: var(--background); 
   .theme-picker select { font-size: 0.8rem; }
   .event-list li { grid-template-columns: 1fr; gap: 0.2rem; }
 }
+.revision-choice { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem; margin-top:.7rem; }
+.revision-choice a { overflow-wrap:anywhere; }

@@ -529,3 +529,46 @@ test("simulated import sends the tar directly and opens the installed flow", asy
   await page.getByRole("button", { name: "Import bundle" }).click();
   await expect(page.getByRole("heading", { name: "Summarize text", exact: true })).toBeVisible();
 });
+
+test("Perfetto receives only a chosen trace from the authenticated browser", async ({ page, context }) => {
+  const state = await simulate(page);
+  await setup(page);
+  await page.getByRole("link", { name: "Open Summarize text" }).click();
+  await page.getByLabel("Short text to summarize").fill("Only the timing data goes to the viewer.");
+  await page.getByRole("checkbox", { name: "Record a Perfetto trace" }).check();
+  await page.getByRole("button", { name: "Start run" }).click();
+  await expect(page.getByText("Writing a summary")).toBeVisible();
+  state.run = { ...state.run!, phase: "succeeded", workerActive: false, report };
+  state.trace = {
+    workers: 1, bytes: 4, incompleteWorkers: 0, droppedBoundaries: 0,
+    droppedPolls: 0, active: false, unavailable: false,
+    viewerUrl: "https://viewer.example.org/perfetto/",
+  };
+  let navigations = 0;
+  await context.route("https://viewer.example.org/**", async route => {
+    navigations++;
+    const req = route.request();
+    expect(req.url()).toBe(state.trace?.viewerUrl);
+    expect(req.headers().authorization).toBeUndefined();
+    await route.fulfill({contentType:"text/html",body: '<!doctype html><body><script>' +
+      'window.onmessage=async e=>{' +
+      'if(e.data==="PING"){e.source.postMessage("PONG",e.origin);return}' +
+      'const trace=e.data.perfetto;const bytes=new Uint8Array(trace.buffer??await new Response(trace.stream).arrayBuffer());' +
+      'document.body.textContent=JSON.stringify({trace,bytes:[...bytes]})}' +
+      '</script></body>'});
+  });
+  await page.getByRole("link", { name: "Run history" }).click();
+  await page.getByRole("link", { name: "Summarize text", exact: true }).click();
+  const view = page.getByRole("button", { name: "View in Perfetto" });
+  await expect(view).toBeVisible();
+  expect(navigations).toBe(0);
+  const popup = page.waitForEvent("popup");
+  await view.click();
+  const target = await popup;
+  await expect(target.locator("body")).toContainText('"bytes":[10,2,64,1]');
+  const text = await target.locator("body").innerText();
+  expect(text).not.toContain(simulatedToken);
+  expect(text).not.toContain(runId);
+  expect(text).not.toContain("Only the timing");
+  expect(navigations).toBe(1);
+});

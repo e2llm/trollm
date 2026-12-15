@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ApiError, json, message, request, type Api, type Bootstrap, type Flow, type Run } from "./api";
+import { ApiError, json, message, request, type Api, type Bootstrap, type Flow, type Revision, type Run } from "./api";
 import { flowHref, PageTitle, Problem, ReadFailure, runHref, useResource } from "./common";
 import { Inspect } from "./Inspect";
 import { History, ImportFlow, Library } from "./Library";
@@ -192,7 +192,7 @@ function Desktop({
 }) {
   const hash = useHash();
   const route = readRoute(hash);
-  const loadFlows = useCallback((signal: AbortSignal) => api<{ flows: Flow[] }>("/flows", { signal }), [api]);
+  const loadFlows = useCallback((signal: AbortSignal) => api<{ flows: Flow[]; revisions?: Revision[] }>("/flows", { signal }), [api]);
   const library = useResource(loadFlows);
   const [drafts, setDrafts] = useState(new Map<string, Draft>());
   const [pending, setPending] = useState(readPendingStart);
@@ -274,7 +274,7 @@ function Desktop({
     body = <>
       {library.loading && !library.value && <p role="status">Loading flows…</p>}
       {library.error && <ReadFailure text={library.error} retry={library.refresh} />}
-      {library.value && <Library flows={flows} />}
+      {library.value && <Library flows={flows} revisions={library.value.revisions ?? []} api={api} refresh={library.refresh} />}
     </>;
   }
 

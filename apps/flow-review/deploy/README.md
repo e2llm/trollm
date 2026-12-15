@@ -10,8 +10,8 @@ viewer and scan the image before publishing it to GitHub Container Registry.
 ## Start the viewer with Docker
 
 Run these commands on the machine running Docker. If the Linux desktop
-runtime is using port 8080, stop it first. The viewer accepts uploaded
-packages from the browser.
+runtime is using port 8080, substitute 8081 for the published host port
+and open the corresponding address. Keep the internal port at 8080.
 
 ```sh
 docker pull --platform linux/amd64 ghcr.io/e2llm/trollm-flow-review:latest &&
@@ -21,7 +21,9 @@ docker run --detach --rm --name trollm-flow-review --platform linux/amd64 \
   ghcr.io/e2llm/trollm-flow-review:latest
 ```
 
-Open `http://127.0.0.1:8080`. Choose **Open files / tar** to load an
+Open `http://127.0.0.1:8080`. In 2.3.0 use **Edit** to
+[customize a flow](../../../docs/FLOW-EDITOR.md) or **Traces** to view a
+local recording. Choose **Review → Open files / tar** to load an
 uncompressed flow bundle or **Open folder** to load its source directory.
 When finished, run `docker stop trollm-flow-review`. The container is removed
 when it stops. To update the viewer, stop it and repeat the pull and run commands.

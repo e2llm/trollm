@@ -20,6 +20,12 @@ desktop. The two web applications also gain the Android mascot and a choice
 of system, light or dark theme. Check the release page for the downloadable
 build matching your platform. [Record a trace](PERFETTO.md)
 
+The **2.3.0 source** adds a browser [Flow Editor](FLOW-EDITOR.md), active
+personal revisions, an offline Android timeline and browser visualization
+for [Perfetto traces](PERFETTO.md). Personal bundles use existing v1 reader
+contracts. Library revision selection and the Android timeline require the
+updated app.
+
 ## Android release uploads
 
 Download these three files from the same Android release.

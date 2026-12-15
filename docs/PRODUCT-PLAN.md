@@ -7,6 +7,13 @@ Android’s share sheet, or record tool replies to test a revised flow on a
 workstation. Check the release notes for the features in the APK you
 download. [First run](INSTALL-ANDROID.md#first-run) · [Replay recorded tools](RECORDED-TOOL-REPLAY.md) · [Releases](https://github.com/e2llm/trollm/releases)
 
+## Editing and timing
+
+The 2.3.0 source supports [personal text flows](FLOW-EDITOR.md) and
+[a compact Android timeline](PERFETTO.md). Browser processing keeps the
+editor useful on a static site and in the self-hosted image. Workflows with
+tool permissions or branching still use the source authoring process.
+
 ## Available now
 
 - **The Android app** is available as an experimental signed APK for Android

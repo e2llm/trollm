@@ -32,6 +32,8 @@ mod history;
 mod model_check;
 mod observation;
 mod perfetto;
+mod personal;
+pub use personal::PersonalRevision;
 mod trace_export;
 pub use trace_export::PerfettoExport;
 mod recording_export;
@@ -40,7 +42,7 @@ mod selected_start;
 pub mod setup;
 mod sharing;
 mod source_report;
-pub mod tar;
+pub use trollm_flow::tar;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -340,6 +342,7 @@ pub struct TrollmRuntime {
     /// Serializes start/resume admission and registration. Workers run
     /// independently once registered.
     resume_lock: Mutex<()>,
+    install_lock: Mutex<()>,
     observations: Mutex<observation::ColdCache>,
     frozen_replay: Mutex<Option<Arc<frozen_replay::ReplaySession>>>,
 }
@@ -393,6 +396,7 @@ impl TrollmRuntime {
             token_provider: Mutex::new(token_provider.map(Arc::new)),
             runs: RunRegistry::default(),
             resume_lock: Mutex::new(()),
+            install_lock: Mutex::new(()),
             observations: Mutex::new(observation::ColdCache::default()),
             frozen_replay: Mutex::new(None),
         }))
@@ -436,7 +440,13 @@ impl TrollmRuntime {
     /// manifest and the plan must pass core validation, or nothing is
     /// installed.
     pub fn install_flow_bundle(&self, bytes: Vec<u8>) -> Result<InstallResult, TrollmError> {
+        let _guard = self
+            .install_lock
+            .lock()
+            .map_err(|_| TrollmError::Io("library unavailable".into()))?;
         let outcome = bundle::install_bundle(&self.base, &bytes).map_err(TrollmError::bundle)?;
+        self.register_personal(&outcome, &bytes)
+            .map_err(TrollmError::bundle)?;
         Ok(InstallResult {
             installation_sha256: outcome.installation_sha256,
             archive_sha256: outcome.archive_sha256,

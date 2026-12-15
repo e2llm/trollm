@@ -25,7 +25,7 @@ test("theme follows the OS and keeps only the explicit color preference", async 
   await page.route("**/api/packages", (route) =>
     route.fulfill({ json: { packages: [] } }),
   );
-  await page.goto("/");
+  await page.goto("/#catalog");
   const theme = page.getByLabel("Color theme");
   const root = page.locator("html");
   await expect(theme).toHaveValue("system");
@@ -72,7 +72,7 @@ test("import, inspect shared prompt, comment, export, compare and keep anchors",
     expect(body.files[0].path).toBe("main.flow.yaml");
     await route.fulfill({ json: doc });
   });
-  await page.goto("/");
+  await page.goto("/#catalog");
   await page.getByLabel("Open files or tar").setInputFiles({
     name: "main.flow.yaml",
     mimeType: "text/plain",
@@ -152,7 +152,7 @@ test("incomplete packages keep diagnostics, source and explicit root selection",
   await page.route("**/api/packages/mounted", (route) =>
     route.fulfill({ json: doc }),
   );
-  await page.goto("/");
+  await page.goto("/#catalog");
   await page.getByLabel("Mounted packages").selectOption("mounted");
   await expect(page.getByText("Choose root and registry")).toBeVisible();
   await expect(page.getByLabel("Root flow")).toBeVisible();
@@ -192,7 +192,7 @@ test("large cyclic package keeps graph visible and reveals navigation progressiv
   await page.route("**/api/packages/large", (route) =>
     route.fulfill({ json: doc }),
   );
-  await page.goto("/");
+  await page.goto("/#catalog");
   await page.getByLabel("Mounted packages").selectOption("large");
   await expect(page.locator(".react-flow")).toBeVisible();
   await expect(page.locator(".react-flow__node.selected")).toContainText("n0");
@@ -259,7 +259,7 @@ test("folder imports preserve package paths and tar imports send raw bytes", asy
       tarSeen = true;
       return route.fulfill({ json: fixture() });
     });
-    await page.goto("/");
+    await page.goto("/#catalog");
     await page.getByLabel("Open folder").setInputFiles(directory);
     await expect(
       page.getByRole("heading", { name: "Review example", exact: true }),
@@ -328,7 +328,7 @@ test("default failure notices, authored at-sign graph nodes and multiline compar
   await page.route("**/api/packages/fixture", (route) =>
     route.fulfill({ json: doc }),
   );
-  await page.goto("/");
+  await page.goto("/#catalog");
   await page.getByLabel("Mounted packages").selectOption("fixture");
   await expect(
     page.getByRole("note", { name: "Effective task failure defaults" }),
@@ -405,7 +405,7 @@ for (const viewport of [
     await page.route("**/api/packages/desktop", (route) =>
       route.fulfill({ json: doc }),
     );
-    await page.goto("/");
+    await page.goto("/#catalog");
     await page.getByLabel("Mounted packages").selectOption("desktop");
     const canvas = page.locator(".graph-canvas");
     const inspector = page.getByRole("complementary", { name: "Inspector" });

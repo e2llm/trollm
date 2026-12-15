@@ -1,5 +1,10 @@
 # Linux desktop preview
 
+In 2.3.0, import an [editor bundle](../../docs/FLOW-EDITOR.md) to try a
+personal copy. **Installed revisions** lists previous versions. **Make active**
+chooses which copy opens by default. Saved runs continue to reference their
+original revisions. [Explore a recorded timeline](../../docs/PERFETTO.md)
+
 ![Setting up a browser flow in the desktop app with simulated models](../../docs/screenshots/linux-desktop-setup.png)
 
 Try a phone flow at a keyboard. Start the desktop container on 64-bit x86 or ARM Linux,
@@ -73,7 +78,7 @@ an authenticated local session.
 
 ### Record a Perfetto trace
 
-On a 2.2.0 desktop, select **Record a Perfetto trace** before **Start run**.
+Starting with 2.2.0, select **Record a Perfetto trace** before **Start run**.
 When the worker stops, open the run in **History** and select **Download
 Perfetto trace**. You can see the time spent on local inference, tool
 attempts, storage, pauses and retry waits alongside Linux memory readings.
@@ -308,6 +313,21 @@ docker compose --file apps/desktop/compose.yaml down
 | `TROLLM_DESKTOP_WEB` | Built browser assets | `/app/web` |
 | `TROLLM_DESKTOP_STARTERS` | Checked starter bundles | `/app/starters` |
 | `TROLLM_DESKTOP_HOSTED_MODELS_FILE` | Operator-supplied hosted model profiles | unset |
+| `TROLLM_DESKTOP_PERFETTO_URL` | Trusted Perfetto UI directory for explicit viewing | unset |
+
+To open recorded traces directly, run the Flow Editor container on a separate
+port such as 8081. Set the URL below on the **desktop** container, using a
+viewer directory reachable from the browser. The trailing slash is required.
+
+```sh
+--env TROLLM_DESKTOP_PERFETTO_URL=http://127.0.0.1:8081/perfetto/
+```
+
+HTTPS works on remote hosts. Plain HTTP is limited to loopback. Select a
+viewer you trust to receive the whole trace. On a recording in History,
+**View in Perfetto** opens a new window, checks the viewer's origin and
+passes the trace through the browser. Allow pop-ups for the desktop or
+use **Download Perfetto trace** and open it manually.
 
 The health command is `/app/trollm-desktop --healthcheck`. Dependency notices are
 under `/app/notices`; browser notices are also included with the static assets.

@@ -1,5 +1,6 @@
 //! Streaming export of one run. Keep the recovery journals out of the trace:
 //! only the content-free worker stream provides event times and arguments.
+mod summary;
 mod wire;
 
 use crate::hardware_timeline::{HardwareMetric, WorkerSource};
@@ -11,8 +12,22 @@ use std::io::Write;
 use wire::{Event, Trace, Type};
 
 pub(crate) fn export(workers: Vec<WorkerSource>, out: &mut dyn Write) -> Result<()> {
+    interpret(workers, out, None)
+}
+
+pub(crate) fn compact(workers: Vec<WorkerSource>) -> Result<String> {
+    let mut results = Vec::new();
+    interpret(workers, &mut std::io::sink(), Some(&mut results))?;
+    Ok(serde_json::to_string(&results)?)
+}
+
+fn interpret(
+    workers: Vec<WorkerSource>,
+    out: &mut dyn Write,
+    mut results: Option<&mut Vec<summary::Worker>>,
+) -> Result<()> {
     let run = workers.first().context("no recorded trace")?.run_id.clone();
-    let mut trace = Trace::new(out);
+    let mut trace = Trace::new(out, results.is_some());
     let root = trace.track(&format!("trollm run {run}"), None, None)?;
     let mut clock = Clock::default();
     for (index, mut source) in workers.into_iter().enumerate() {
@@ -42,6 +57,9 @@ pub(crate) fn export(workers: Vec<WorkerSource>, out: &mut dyn Write) -> Result<
         );
         let worker = trace.track(&name, Some(root), None)?;
         let mut tracks = Tracks::new(worker);
+        if results.is_some() {
+            tracks.preview = Some(summary::Worker::new(segment, clock.segment, legacy));
+        }
         let mut coverage = Event::new(worker, Type::Begin, "Worker capture");
         coverage.text("runId", &run);
         coverage.text("workerId", &source.worker_id);
@@ -90,6 +108,9 @@ pub(crate) fn export(workers: Vec<WorkerSource>, out: &mut dyn Write) -> Result<
                     let timestamp = segment.at(number(&row, "timestampNs")?)?;
                     let polls = number(&row, "droppedPolls")?;
                     let boundaries = number(&row, "droppedBoundaries")?;
+                    if let Some(preview) = &mut tracks.preview {
+                        preview.loss(polls, boundaries, false)
+                    }
                     tracks.marker(&mut trace, timestamp, "Capture loss", |event| {
                         event.number("droppedPolls", polls);
                         event.number("droppedBoundaries", boundaries);
@@ -101,6 +122,9 @@ pub(crate) fn export(workers: Vec<WorkerSource>, out: &mut dyn Write) -> Result<
                     let mut end = Event::new(worker, Type::End, "");
                     let polls = number(&row, "droppedPolls")?;
                     let boundaries = number(&row, "droppedBoundaries")?;
+                    if let Some(preview) = &mut tracks.preview {
+                        preview.loss(polls, boundaries, true)
+                    }
                     end.number("droppedPolls", polls);
                     end.number("droppedBoundaries", boundaries);
                     tracks.summarize(&mut end);
@@ -131,6 +155,9 @@ pub(crate) fn export(workers: Vec<WorkerSource>, out: &mut dyn Write) -> Result<
             tracks.summarize(&mut lost);
             lost.flag("captureComplete", false);
             trace.event(observed_end, lost)?;
+        }
+        if let (Some(results), Some(preview)) = (results.as_deref_mut(), tracks.preview.take()) {
+            results.push(preview.finish(&tracks, observed_end));
         }
         trace.finish_worker()?;
     }
@@ -292,6 +319,7 @@ impl Key {
 }
 
 struct Open {
+    attempt: Option<u64>,
     track: u64,
     start: u64,
     name: String,
@@ -305,6 +333,7 @@ struct Lanes {
 }
 
 struct Tracks {
+    preview: Option<summary::Worker>,
     root: u64,
     lanes: HashMap<String, Lanes>,
     open: HashMap<Key, Open>,
@@ -319,6 +348,7 @@ impl Tracks {
     fn new(root: u64) -> Self {
         Self {
             root,
+            preview: None,
             lanes: HashMap::new(),
             open: HashMap::new(),
             counters: HashMap::new(),
@@ -378,6 +408,9 @@ impl Tracks {
         title: &str,
         extra: impl FnOnce(&mut Event),
     ) -> Result<()> {
+        if let Some(preview) = &mut self.preview {
+            preview.marker(timestamp, title)
+        }
         let track = self.lane(trace, "Coverage", timestamp, true)?;
         let mut event = Event::new(track, Type::Instant, title);
         extra(&mut event);
@@ -402,6 +435,9 @@ impl Tracks {
                             open.start <= timestamp && open.name == title && open.group == group,
                             "inconsistent trace boundary"
                         );
+                        if let Some(preview) = &mut self.preview {
+                            preview.complete(&open, timestamp, row)
+                        }
                         let lanes = self.lanes.get_mut(&group).context("missing trace track")?;
                         lanes.available.push(Reverse((timestamp, open.track)));
                         let mut end = Event::new(open.track, Type::End, "");
@@ -425,9 +461,14 @@ impl Tracks {
                 let mut event = Event::new(track, kind, &title);
                 identity(&mut event, row)?;
                 event.link(row["spanId"].as_u64(), row["parentId"].as_u64());
-                if !instant {
+                if instant {
+                    if let Some(preview) = &mut self.preview {
+                        preview.marker(timestamp, &title)
+                    }
+                } else {
                     let key = Key::from_row(row, legacy)?;
                     let open = Open {
+                        attempt: row["attempt"].as_u64(),
                         track,
                         start: timestamp,
                         name: title,
@@ -514,6 +555,9 @@ impl Tracks {
                 id
             };
             self.latest = self.latest.max(timestamp);
+            if let Some(preview) = &mut self.preview {
+                preview.reading(metric, timestamp, value)?
+            }
             trace.event(timestamp, Event::counter(track, value))?;
         }
         Ok(())

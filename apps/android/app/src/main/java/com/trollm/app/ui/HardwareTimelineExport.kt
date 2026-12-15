@@ -130,6 +130,7 @@ internal fun HardwareTimelineExport(runtime: TrollmRuntime, runId: String, activ
         coverage?.let { Text(it) }
         if (workers.isNotEmpty()) {
             Text("Includes run and step IDs, tool names, model digests, timings and device readings from all recorded workers.")
+            TimelineButton(runId, enabled) { runtime.runTimelineSummary(runId) }
             SecondaryAction("Save Perfetto trace…", enabled = enabled, onClick = {
                 pendingRun = runId
                 saveTrace.launch("trollm-$runId.pftrace")
