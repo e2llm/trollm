@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -92,6 +92,8 @@ test("actual desktop host opens an installed flow and runs it explicitly", async
     await page.getByRole("button", { name: "Unlock" }).click();
   }
   await expect(page.getByRole("heading", { name: "Flow library" })).toBeVisible({ timeout: 10000 });
+  await expect(page.getByRole("combobox", { name: "Color theme" })).toBeVisible();
+  await expect.poll(() => page.locator(".brand img").evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
 
   const pilot = expectedBackend === "bitnet";
   const name = native ? (process.env.TROLLM_DESKTOP_BROWSER_FLOW ?? (pilot ? "BitNet prose reasoning" : "Summarize text")) : "Add two amounts";
@@ -118,6 +120,7 @@ test("actual desktop host opens an installed flow and runs it explicitly", async
 
   const start = page.getByRole("button", { name: "Start run" });
   await expect(start).toBeEnabled();
+  await page.getByRole("checkbox", { name: "Record a Perfetto trace" }).check();
   await start.click();
   await expect(page.getByText("Completed", { exact: true })).toBeVisible({ timeout: native ? 200000 : 10000 });
   if (native) await expect(page.locator(".report-text")).toHaveText(/\S/);
@@ -126,5 +129,15 @@ test("actual desktop host opens an installed flow and runs it explicitly", async
   await expect(saved).toBeVisible();
   await saved.click();
   await expect(page.getByText("Completed", { exact: true })).toBeVisible();
+  const pending = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download Perfetto trace" }).click();
+  const trace = await pending;
+  expect(trace.suggestedFilename()).toMatch(/\.pftrace$/);
+  expect(await trace.failure()).toBeNull();
+  const bytes = readFileSync(await trace.path());
+  expect(bytes[0]).toBe(10); // A protobuf Trace.packet
+  expect(bytes.includes(native ? "model " : "local.calculate")).toBe(true);
+  const privateInput = bitnetFlow ? "The receipt is" : native ? "This local test uses" : "39.99";
+  expect(bytes.includes(privateInput)).toBe(false);
   if (native) await expect(page.getByRole("heading", { name: "Run report" })).toBeVisible();
 });

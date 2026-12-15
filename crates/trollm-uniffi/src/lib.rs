@@ -31,6 +31,9 @@ mod hardware_timeline;
 mod history;
 mod model_check;
 mod observation;
+mod perfetto;
+mod trace_export;
+pub use trace_export::PerfettoExport;
 mod recording_export;
 pub mod run;
 mod selected_start;
@@ -745,7 +748,7 @@ impl TrollmRuntime {
         user_input: String,
     ) -> Result<String, TrollmError> {
         let provider = self.token_provider.lock().unwrap().clone();
-        self.start_ordinary(flow_sha256, user_input, None, provider, false)
+        self.start_ordinary(flow_sha256, user_input, None, provider, false, false)
     }
 
     /// Start with app-resolved model files and connection overrides. The
@@ -765,6 +768,7 @@ impl TrollmRuntime {
             Some(configuration),
             provider,
             false,
+            false,
         )
     }
 
@@ -782,7 +786,14 @@ impl TrollmRuntime {
             .transpose()
             .map_err(|e| TrollmError::Run(format!("invalid run configuration: {e}")))?;
         let provider = self.token_provider.lock().unwrap().clone();
-        self.start_ordinary(flow_sha256, user_input, configuration, provider, true)
+        self.start_ordinary(
+            flow_sha256,
+            user_input,
+            configuration,
+            provider,
+            true,
+            false,
+        )
     }
 
     /// Complete manifest identity for an installed Android flow.
@@ -1234,12 +1245,33 @@ impl TrollmRuntime {
         provider: Box<dyn TokenProvider>,
         record_tool_calls: bool,
     ) -> Result<String, TrollmError> {
+        self.start_run_configured_with_provider_trace(
+            flow_sha256,
+            user_input,
+            configuration,
+            provider,
+            record_tool_calls,
+            false,
+        )
+    }
+
+    /// Desktop traces are opt-in independently from replay data.
+    pub fn start_run_configured_with_provider_trace(
+        &self,
+        flow_sha256: String,
+        user_input: String,
+        configuration: configuration::RunConfiguration,
+        provider: Box<dyn TokenProvider>,
+        record_tool_calls: bool,
+        record_perfetto: bool,
+    ) -> Result<String, TrollmError> {
         self.start_ordinary(
             flow_sha256,
             user_input,
             Some(configuration),
             Some(Arc::new(provider)),
             record_tool_calls,
+            record_perfetto,
         )
     }
 
@@ -1284,27 +1316,19 @@ impl TrollmRuntime {
         configuration: Option<configuration::RunConfiguration>,
         provider: Option<SharedTokenProvider>,
         record_tool_calls: bool,
+        record_perfetto: bool,
     ) -> Result<String, TrollmError> {
         let _start = self.resume_lock.lock().unwrap();
         self.check_model_check_overlap(false)?;
-        let spawned = if record_tool_calls {
-            run::spawn_tool_recording_run(
-                self.base.clone(),
-                flow_sha256,
-                user_input,
-                provider,
-                configuration,
-            )
-        } else {
-            run::spawn_run(
-                self.base.clone(),
-                flow_sha256,
-                user_input,
-                provider,
-                None,
-                configuration,
-            )
-        }
+        let spawned = run::spawn_ordinary_run(
+            self.base.clone(),
+            flow_sha256,
+            user_input,
+            provider,
+            configuration,
+            record_tool_calls,
+            record_perfetto,
+        )
         .map_err(TrollmError::run)?;
         let run_id = spawned.run_id.clone();
         self.runs.insert(run_id.clone(), spawned.handle);

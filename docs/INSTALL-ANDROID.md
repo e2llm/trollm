@@ -72,6 +72,14 @@ settings and both recorded runs are available together.
 
 <a id="try-a-saved-prompt-again-in-v2"></a>
 
+## See where a run spent time
+
+On 2.2.0, choose **Save extra run details → Measurements only** before
+starting. When the worker stops, open its entry in **Run history** and
+tap **Save Perfetto trace…**. The file opens directly in Perfetto. Follow
+the model and tool steps alongside the device readings.
+[Inspect a timeline and its coverage](PERFETTO.md)
+
 ## Try a saved prompt again
 
 Before starting a summary, open **Save extra run details** and choose

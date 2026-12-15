@@ -8,6 +8,7 @@ use crate::local;
 use crate::policy::{split_policy_key, OnMiss, PolicySet, ShapePolicy, ToolClass, ToolPolicy};
 use crate::preparation::{CallPreparer, PreparationContext, PreparedCall, PreparedDispatch};
 use crate::schema::ToolSchema;
+use crate::trace;
 use crate::transport::{
     extract_tool_payload, find_items_field, required_grant_token, McpClient, RootCertificates,
     TokenGetter,
@@ -278,6 +279,7 @@ impl ServerEntry {
     }
     fn require_credentials(&self) -> Result<()> {
         if self.config.grant_bound {
+            let _phase = trace::phase("transport", "Check credentials");
             required_grant_token(self.config.token_getter.as_ref())?;
         }
         Ok(())
@@ -337,6 +339,7 @@ impl ServerEntry {
         deadline: Option<Instant>,
         mut visit: impl FnMut(&str, &Value, &Value) -> Result<()>,
     ) -> Result<usize> {
+        let _phase = trace::phase("gateway", "Discover tools");
         const MAX_PAGES: usize = 16;
         const MAX_TOOLS: usize = 1024;
         const MAX_BYTES: usize = 4 * 1024 * 1024;
@@ -812,7 +815,9 @@ impl McpGateway {
 
     fn emit(&self, event: ProxyEvent) -> Result<()> {
         self.require_audit()?;
+        trace::proxy(&event);
         if let Some(sink) = &self.sink {
+            let _phase = trace::phase("storage", "Append proxy journal");
             let result = sink
                 .lock()
                 .map_err(|_| anyhow!("proxy audit sink lock poisoned"))
@@ -861,7 +866,7 @@ impl McpGateway {
         self.require_audit()?;
         self.validate_arguments(server, tool, args)?;
         let timeout = Some(self.bounded_timeout(Duration::from_secs(timeout_s.unwrap_or(30)))?);
-        let result = self.measured("transport", || {
+        let result = self.measured("Transport", || {
             self.server(server)?.with_client(|client| {
                 let call = ToolCall {
                     server: server.into(),
@@ -1370,15 +1375,16 @@ impl ToolGateway for McpGateway {
 }
 
 impl McpGateway {
-    fn measured<T>(&self, phase: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
+    fn measured<T>(&self, phase: &'static str, f: impl FnOnce() -> Result<T>) -> Result<T> {
+        let _phase = trace::phase("gateway_processing", phase);
         let started = std::time::Instant::now();
         let result = f();
         let mut metrics = self.timings.get();
         let target = match phase {
-            "transport" => &mut metrics.transport,
-            "cache" => &mut metrics.cache_read,
-            "admission" => &mut metrics.prepare_result,
-            "finish" => &mut metrics.finish_result,
+            "Transport" => &mut metrics.transport,
+            "Read cache" => &mut metrics.cache_read,
+            "Admit result" => &mut metrics.prepare_result,
+            "Process result" => &mut metrics.finish_result,
             _ => unreachable!("internal timing phase"),
         };
         *target = Some(target.unwrap_or_default().saturating_add(started.elapsed()));
@@ -1497,11 +1503,14 @@ impl McpGateway {
                         args_hash,
                     })?;
                     if call.tool == local::INSPECT_ATTACHMENTS_TOOL {
-                        let (payload, original) =
-                            local::shared_files::inspect(&call.args, &self.artifact_dir)?;
+                        let (payload, original) = {
+                            let _phase = trace::phase("gateway", "Inspect shared files");
+                            local::shared_files::inspect(&call.args, &self.artifact_dir)?
+                        };
                         let mut result =
                             self.finish_result(call, policy.as_ref(), payload, Provenance::Local)?;
                         if let Some(bytes) = original {
+                            let _phase = trace::phase("storage", "Write original file");
                             let path = self.artifact_dir.join("shared-original.bin");
                             let meta = self.artifact_dir.join("shared-original.bin.meta.json");
                             write_file_atomic(&meta, br#"{"complete":false}"#)?;
@@ -1511,7 +1520,10 @@ impl McpGateway {
                         }
                         return Ok(result);
                     }
-                    let payload = local::invoke(&call.tool, &call.args)?;
+                    let payload = {
+                        let _phase = trace::phase("gateway", "Invoke local tool");
+                        local::invoke(&call.tool, &call.args)?
+                    };
                     return self.finish_result(call, policy.as_ref(), payload, Provenance::Local);
                 }
                 let payload = self.call_live(
@@ -1557,6 +1569,7 @@ impl McpGateway {
     /// serveFrom: resolve `match` from args, find the item in the source
     /// tool's complete cache; `onMiss` governs absence.
     fn call_serve_from(&mut self, call: &ToolCall, policy: &ToolPolicy) -> Result<ToolResult> {
+        let _phase = trace::phase("gateway", "Serve from file");
         let serve = policy.serve_from.as_ref().expect("checked by dispatch");
         let (src_server, src_tool) = split_policy_key(&serve.fetched_by).ok_or_else(|| {
             anyhow!(
@@ -1572,7 +1585,7 @@ impl McpGateway {
             .ok_or_else(|| anyhow!("args missing match field '{}'", serve.match_field))?;
 
         for entry in self.cache.fresh_entries_for_tool(src_server, src_tool)? {
-            for item in self.measured("cache", || {
+            for item in self.measured("Read cache", || {
                 self.cache.read_items(src_server, src_tool, &entry.hash)
             })? {
                 if item.get(&serve.match_field) == Some(&match_value) {
@@ -1615,6 +1628,7 @@ impl McpGateway {
     /// Fetch the complete bounded dataset before returning its requested page.
     /// Completeness is required by the workflow's worklist artifact contract.
     fn call_paginated(&mut self, call: &ToolCall, policy: &ToolPolicy) -> Result<ToolResult> {
+        let _phase = trace::phase("gateway", "Paginated read");
         const MAX_PAGES: u32 = 256;
         const MAX_ITEMS: usize = 100_000;
         const MAX_BYTES: usize = 32 * 1024 * 1024;
@@ -1652,12 +1666,13 @@ impl McpGateway {
                 {
                     bail!("pagination exceeded page or time limit");
                 }
+                let _page = trace::phase("gateway", "Fetch page");
                 self.validate_arguments(&call.server, &call.tool, &args)?;
                 let remaining = Duration::from_secs(120).saturating_sub(started.elapsed());
                 let timeout = self.bounded_timeout(
                     Duration::from_secs(policy.timeout_s.unwrap_or(30)).min(remaining),
                 )?;
-                let result = self.measured("transport", || {
+                let result = self.measured("Transport", || {
                     self.server(&call.server)?.with_client(|client| {
                         let check = || {
                             if let Some(gate) = &self.send_gate {
@@ -1747,6 +1762,7 @@ impl McpGateway {
                 bail!("pagination exceeded time limit");
             }
             let field = field.context("pagination has no field")?;
+            let write = trace::phase("storage", "Write paginated cache");
             self.cache.begin_paginated(
                 &call.server,
                 &call.tool,
@@ -1767,6 +1783,7 @@ impl McpGateway {
                 cache_policy.ttl_s,
                 &call.args,
             )?;
+            drop(write);
             self.emit(ProxyEvent::FetchComplete {
                 server: call.server.clone(),
                 tool: call.tool.clone(),
@@ -1782,7 +1799,7 @@ impl McpGateway {
             })?;
         }
         let (items, index, has_next, collection_bytes) = self
-            .measured("cache", || {
+            .measured("Read cache", || {
                 self.cache
                     .read_page_with_size(&call.server, &call.tool, &hash, requested_page)
             })?
@@ -1832,6 +1849,7 @@ impl McpGateway {
     }
 
     fn publish_worklist(&self, call: &ToolCall, hash: &str) -> Result<PathBuf> {
+        let _phase = trace::phase("storage", "Publish worklist");
         let entry = self
             .cache
             .complete_entry(&call.server, &call.tool, hash)?
@@ -1860,6 +1878,7 @@ impl McpGateway {
 
     /// Simple cached read: hit → provenance Cache; miss → live call, fill cache.
     fn call_cached_read(&mut self, call: &ToolCall, policy: &ToolPolicy) -> Result<ToolResult> {
+        let _phase = trace::phase("gateway", "Cached read");
         let cache_policy = policy.cache.as_ref().expect("checked by dispatch");
         let hash = CacheStore::hash_args(&call.args, Some(&cache_policy.key), None);
 
@@ -1868,7 +1887,7 @@ impl McpGateway {
             .fresh_entry(&call.server, &call.tool, &hash)?
             .is_some()
         {
-            let items = self.measured("cache", || {
+            let items = self.measured("Read cache", || {
                 self.cache.read_items(&call.server, &call.tool, &hash)
             })?;
             if let Some(payload) = items.into_iter().next() {
@@ -1897,6 +1916,7 @@ impl McpGateway {
             // artifact even when this replacement cannot be admitted.
             self.prepare_result(call, Some(policy), &payload)?;
         }
+        let write = trace::phase("storage", "Write cache");
         self.cache.write_single(
             &call.server,
             &call.tool,
@@ -1905,6 +1925,7 @@ impl McpGateway {
             cache_policy.ttl_s,
             &call.args,
         )?;
+        drop(write);
         self.finish_result(call, Some(policy), payload, Provenance::Live)
     }
 
@@ -1916,7 +1937,7 @@ impl McpGateway {
         policy: Option<&ToolPolicy>,
         payload: &Value,
     ) -> Result<Option<PathBuf>> {
-        self.measured("admission", || {
+        self.measured("Admit result", || {
             self.require_tool_credentials(&call.server, &call.tool)?;
             let selected = self.prepared_for(call)?;
             let result_path = policy
@@ -1962,7 +1983,7 @@ impl McpGateway {
         payload: Value,
         provenance: Provenance,
     ) -> Result<ToolResult> {
-        self.measured("finish", || {
+        self.measured("Process result", || {
             if provenance != Provenance::Live {
                 self.response_size(
                     &call.server,
@@ -1976,6 +1997,7 @@ impl McpGateway {
             let mut artifacts = Vec::new();
             let result_path = self.prepare_result(call, policy, &payload)?;
             if let Some(path) = &result_path {
+                let _phase = trace::phase("storage", "Write result artifact");
                 let bytes = serde_json::to_vec(&payload)?;
                 if self.prepared_for(call)?.is_some() {
                     crate::cache::write_file_new_atomic(path, &bytes)?;
@@ -2019,6 +2041,7 @@ impl McpGateway {
         tool: &str,
         artifacts: &mut Vec<PathBuf>,
     ) -> Result<Value> {
+        let _phase = trace::phase("gateway_processing", "Shape result");
         self.shape_walk(&mut payload, shape, server, tool, artifacts)?;
         Ok(payload)
     }

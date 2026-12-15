@@ -34,6 +34,10 @@ desktop passphrase. It protects saved connection credentials and unlocks the
 app again after a restart. Use your E2LLM account separately for browser flows
 that need it.
 
+The 2.2.0 web interface uses the Android mascot and board colors. Choose
+**System**, **Light** or **Dark** in the header. The browser remembers your
+choice for this desktop.
+
 Docker stores installed flows, models, credentials and run history in the
 named volume `trollm-desktop-data`. Model weights are downloaded separately.
 The preparation screen shows their sizes. Memory needs depend on the models
@@ -66,6 +70,16 @@ The browser interface is for one local user and one active run. It does not
 provide a multi-user service or remote administration interface. Use the
 configured loopback origin; the API rejects other browser origins and requires
 an authenticated local session.
+
+### Record a Perfetto trace
+
+On a 2.2.0 desktop, select **Record a Perfetto trace** before **Start run**.
+When the worker stops, open the run in **History** and select **Download
+Perfetto trace**. You can see the time spent on local inference, tool
+attempts, storage, pauses and retry waits alongside Linux memory readings.
+An interrupted run keeps its recording choice across Resume. **Delete
+trace…** removes the saved trace and turns recording off for future workers
+of that run. [Read the timeline and coverage markers](../../docs/PERFETTO.md)
 
 ### Save tool calls for replay
 

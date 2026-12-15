@@ -13,7 +13,9 @@ COPY apps/desktop/web/ ./
 COPY scripts/make_desktop_web_notices.mjs /src/scripts/
 COPY apps/flow-review/web/scripts/build-notices.mjs /src/apps/flow-review/web/scripts/
 # CI rewrites this literal per job so the checks execute on a cache hit.
-RUN test -n TROLLM_CI_VERIFY_THIS_RUN && npm audit --audit-level=low && npm run build
+RUN test -n TROLLM_CI_VERIFY_THIS_RUN && npm audit --audit-level=low && npm run build \
+    && test -s dist/assets/trollm_fuzz-*.webp \
+    && test "$(sha256sum src/trollm_fuzz.webp | cut -d' ' -f1)" = "$(sha256sum dist/assets/trollm_fuzz-*.webp | cut -d' ' -f1)"
 
 FROM ${RUST_IMAGE} AS server
 ARG TARGETARCH

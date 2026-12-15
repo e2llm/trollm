@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import fuzz from "./trollm_fuzz.webp";
 import {
   type Comment,
   type Inspection,
@@ -20,6 +21,46 @@ import {
 } from "./model";
 import "./style.css";
 const Graph = lazy(() => import("./Graph"));
+
+const themeKey = "trollm.flow-review.theme";
+
+function ColorTheme() {
+  const [theme, setTheme] = useState(() => {
+    try {
+      const saved = localStorage.getItem(themeKey);
+      if (saved === "light" || saved === "dark") return saved;
+    } catch {
+      // Private browsing may restrict persistent preferences.
+    }
+    return "system";
+  });
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+  return (
+    <label className="theme-control" title="Color theme">
+      <select
+        aria-label="Color theme"
+        value={theme}
+        onChange={(event) => {
+          const value = event.target.value;
+          setTheme(value);
+          try {
+            if (value === "system") localStorage.removeItem(themeKey);
+            else localStorage.setItem(themeKey, value);
+          } catch {
+            // Keep the choice for this tab.
+          }
+        }}
+      >
+        <option value="system">System</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </label>
+  );
+}
+
 function Detail({ title, value }: { title: string; value: unknown }) {
   return (
     <details>
@@ -296,6 +337,7 @@ export function App() {
     <>
       <header>
         <div className="brand">
+          <img src={fuzz} alt="" width={44} height={44} />
           trollm <span>FLOW REVIEW</span>
         </div>
         <div className="header-actions">
@@ -340,6 +382,7 @@ export function App() {
             name="flow-review-feedback.md"
             label="Export feedback"
           />
+          <ColorTheme />
         </div>
       </header>
       <main aria-busy={busy} className={doc ? "has-package" : ""}>
@@ -382,21 +425,19 @@ export function App() {
         )}
         {!doc ? (
           <section className="welcome">
-            <p className="eyebrow">AUTHOR WITH AN LLM · REVIEW WITH PEOPLE</p>
-            <h1>
-              Understand the flow.
-              <br />
-              Give precise feedback.
-            </h1>
-            <p>
-              Open a source folder, text files or an uncompressed trollm tar
-              bundle. Review the business phases, inspect the executable
-              instructions, and export comments for the authoring LLM.
-            </p>
-            <p className="hint">
-              Inspection runs on this server. Comments and baselines stay in
-              this browser session; export feedback before closing the page.
-            </p>
+            <div>
+              <h1>Open a flow to review</h1>
+              <p>
+                Choose a mounted package or open a source folder, text files or
+                an uncompressed trollm tar bundle. Select a step to inspect its
+                prompts, tools and transitions.
+              </p>
+              <p className="hint">
+                This server inspects your files. Comments and baselines stay in
+                this tab. Export feedback before closing it.
+              </p>
+            </div>
+            <img src={fuzz} alt="" width={176} height={176} />
           </section>
         ) : (
           <>
@@ -410,14 +451,17 @@ export function App() {
               </div>
               <button
                 className="validation-status"
+                data-valid={doc.valid}
                 onClick={() => setInspectorTab("package")}
               >
                 {doc.valid
                   ? "Execution validation passed"
                   : "Execution validation incomplete / failed"}
                 <small>
-                  {allNodes.length} nodes · {doc.plans.length} flows ·{" "}
-                  {doc.diagnostics.length} diagnostics
+                  {allNodes.length} {allNodes.length === 1 ? "node" : "nodes"} ·{" "}
+                  {doc.plans.length} {doc.plans.length === 1 ? "flow" : "flows"} ·{" "}
+                  {doc.diagnostics.length}{" "}
+                  {doc.diagnostics.length === 1 ? "diagnostic" : "diagnostics"}
                 </small>
               </button>
             </div>
@@ -473,7 +517,8 @@ export function App() {
                         onClick={() => phaseSelect(`@authored:${p.id}`)}
                       >
                         <span className="eyebrow">
-                          PHASE {i + 1} · {p.nodes.length} NODES
+                          PHASE {i + 1} · {p.nodes.length}{" "}
+                          {p.nodes.length === 1 ? "NODE" : "NODES"}
                         </span>
                         <strong>{p.title}</strong>
                         <span>{p.description}</span>

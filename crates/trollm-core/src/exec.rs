@@ -342,6 +342,7 @@ struct ToolDispatchInputs<'a> {
     fp: &'a FramePlan,
     bound_arguments: &'a BoundToolArguments,
     origin: trollm_mcp::preparation::CallOrigin,
+    model_span_id: Option<u64>,
     diagnostic: Option<(&'a GenerateRequest, &'a trollm_models::GenerateResponse)>,
 }
 
@@ -404,6 +405,7 @@ fn elapsed_ns(start: Instant) -> u64 {
 pub struct Executor<M: ModelSlot, G: ToolGateway> {
     timeline: Option<hardware_timeline::Sink>,
     timeline_position: Identity,
+    timeline_outcome: Option<&'static str>,
     model_call_receipts: bool,
     model_call_capture: Option<crate::evidence::ModelCallCapture>,
     model_call_sink: Option<crate::evidence::CommittedModelCallSink>,
@@ -620,6 +622,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         Ok(Self {
             timeline: None,
             timeline_position: Identity::default(),
+            timeline_outcome: None,
             model_call_receipts: false,
             model_call_capture: None,
             model_call_sink: None,
@@ -687,19 +690,36 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         self.timeline = Some(sink);
     }
 
-    fn timeline_span(&self, kind: Kind, ordinal: Option<u32>, label: Option<&str>) -> Option<Span> {
-        let sink = self.timeline.as_ref()?;
-        let mut identity = self.timeline_position.clone();
-        identity.ordinal = ordinal;
-        match kind {
-            Kind::Model => identity.slot = label.map(hardware_timeline::authored_id),
-            Kind::Tool => identity.tool = label.map(hardware_timeline::authored_id),
-            _ => {}
+    fn timeline_identity(&self) -> Identity {
+        if self.observation_context.is_some() {
+            self.timeline_position.clone()
+        } else {
+            Identity {
+                epoch: Some(self.observation_epoch.clone()),
+                ..Identity::default()
+            }
         }
+    }
+
+    fn phase(&self, track: &'static str, label: &'static str) -> Option<Span> {
+        Span::phase(
+            self.timeline.as_ref()?,
+            track,
+            label,
+            self.timeline_identity(),
+        )
+    }
+
+    fn timeline_span(
+        &self,
+        kind: Kind,
+        identity: impl FnOnce(&hardware_timeline::Sink) -> Identity,
+    ) -> Option<Span> {
+        let sink = self.timeline.as_ref()?;
         Span::begin(
             sink.clone(),
             kind,
-            identity,
+            identity(sink),
             Details {
                 journal_seq: Some(self.log.last_seq()),
                 ..Details::default()
@@ -879,6 +899,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
     // dispatch
 
     fn dispatch(&mut self) -> anyhow::Result<RunStatus> {
+        let mut previous_node = None;
         loop {
             match self.state.status {
                 StateStatus::Paused => {
@@ -928,24 +949,41 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                 let position = &mut self.timeline_position;
                 position.frames.truncate(depth);
                 position.frames.resize(depth, self.observation_attempt);
+                position.item_index = self.state.stack.iter().rev().find_map(|frame| {
+                    frame
+                        .foreach_cursors
+                        .get(&frame.node)
+                        .map(|cursor| cursor.index as u64)
+                });
+                position.retry = (self.node_retries > 0).then_some(self.node_retries);
+                self.timeline_outcome = None;
                 position.epoch = Some(self.observation_epoch.clone());
                 position.attempt = Some(self.observation_attempt);
                 position.plan = Some(hardware_timeline::authored_id(&plan_id));
                 position.node = Some(hardware_timeline::authored_id(&node_id));
                 position.task = node.task_ref.as_deref().map(hardware_timeline::authored_id);
             }
-            let node_span = self.timeline_span(Kind::Node, None, None);
+            let node_span = self.timeline_span(Kind::Node, |_| Identity {
+                parent_id: previous_node,
+                ..self.timeline_identity()
+            });
             let result = match node.kind {
                 NodeKind::Task => self.step_task(&node_id, &node, &fp),
                 NodeKind::Foreach => self.step_foreach(&node_id, &node, &fp),
                 NodeKind::End => self.step_end(&node_id, &node, &fp),
             };
             if let Some(span) = node_span {
+                previous_node = Some(span.id());
                 span.finish(
                     hardware_timeline::boottime_ns(),
                     Details {
                         returned: Some(result.is_ok()),
                         journal_seq: Some(self.log.last_seq()),
+                        outcome: if result.is_err() {
+                            Some("error")
+                        } else {
+                            self.timeline_outcome.or(Some("advanced"))
+                        },
                         ..Details::default()
                     },
                 );
@@ -1017,7 +1055,50 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                 fields.insert("measurement".into(), self.attempt_measurement(None, false));
             }
         }
-        self.log.append(ty, fields)
+        // Sample event time before journal I/O. Link only successfully
+        // committed sequence numbers, preserving the original append result.
+        let observed = self.timeline.as_ref().and_then(|_| {
+            let timestamp = hardware_timeline::boottime_ns()?;
+            let mut identity = self.timeline_identity();
+            if self.observation_context.is_none() {
+                identity.plan = fields["plan"].as_str().map(hardware_timeline::authored_id);
+                identity.node = fields["node"].as_str().map(hardware_timeline::authored_id);
+            }
+            identity.ordinal = fields["callContext"]["call"]
+                .as_u64()
+                .or_else(|| fields["modelCallOrdinal"].as_u64())
+                .and_then(|n| u32::try_from(n).ok());
+            let details = hardware_timeline::journal_details(ty, &fields);
+            Some((timestamp, identity, details))
+        });
+        let append = self.phase("storage", "Append journal");
+        let result = self.log.append(ty, fields);
+        if let (Some(sink), Some((timestamp, identity, mut details))) = (&self.timeline, observed) {
+            let seq = result.as_ref().ok().copied();
+            if let Some(span) = append {
+                span.finish(
+                    hardware_timeline::boottime_ns(),
+                    Details {
+                        journal_seq: seq,
+                        returned: Some(result.is_ok()),
+                        ..Details::default()
+                    },
+                );
+            }
+            details.journal_seq = seq;
+            if matches!(ty, EventType::Paused | EventType::RunEnded) {
+                self.timeline_outcome = details.outcome;
+            }
+            hardware_timeline::instant_at(
+                sink,
+                timestamp,
+                "journal",
+                ty.as_str(),
+                identity,
+                details,
+            );
+        }
+        result
     }
 
     fn emit_model_call(
@@ -1123,12 +1204,15 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
     fn write_snapshot(&self) -> anyhow::Result<()> {
         let mut metrics = self.snapshot_metrics.get();
         metrics.attempts = metrics.attempts.saturating_add(1);
+        let serialization = self.phase("storage", "Serialize snapshot");
         let started = Instant::now();
         let bytes = serde_json::to_vec_pretty(&self.state);
         metrics.serialize_ns = metrics.serialize_ns.saturating_add(elapsed_ns(started));
+        drop(serialization);
         let result = match bytes {
             Err(error) => Err(anyhow::Error::from(error)),
             Ok(bytes) => {
+                let write = self.phase("storage", "Write snapshot");
                 let started = Instant::now();
                 let path = self.run_dir.snapshot_path();
                 let tmp = path.with_extension("tmp");
@@ -1136,6 +1220,16 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                     std::fs::write(&tmp, &bytes).and_then(|_| std::fs::rename(&tmp, &path));
                 metrics.write_rename_ns =
                     metrics.write_rename_ns.saturating_add(elapsed_ns(started));
+                if let Some(span) = write {
+                    span.finish(
+                        hardware_timeline::boottime_ns(),
+                        Details {
+                            returned: Some(result.is_ok()),
+                            bytes: Some(bytes.len() as u64),
+                            ..Details::default()
+                        },
+                    );
+                }
                 if result.is_ok() {
                     metrics.writes = metrics.writes.saturating_add(1);
                     metrics.bytes = metrics.bytes.saturating_add(bytes.len() as u64);
@@ -1278,6 +1372,8 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         } else {
             // flowRef return (§4.4): hand the child frame's node outputs to the
             // parent foreach for §4.6 aggregation.
+            let _returning = self.phase("executor", "Return child");
+            self.timeline_outcome = Some("child_return");
             let exports = self
                 .plan
                 .find_plan(&fp.id)
@@ -1343,6 +1439,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
     /// Store complete bound node outputs once before an explicit return discards them.
     /// Logical gateway files are deliberately not references in this payload.
     fn archive_child_outputs(&mut self, fp: &FramePlan) -> anyhow::Result<ChildEvidence> {
+        let _phase = self.phase("storage", "Archive child outputs");
         use std::io::Write;
         const MAX_RETURNS: u32 = 128;
         const MAX_BYTES: u64 = 64 * 1024 * 1024;
@@ -1649,11 +1746,13 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                 .insert("runtime".into(), runtime.clone());
         }
         let bound_arguments = self.resolve_tool_arguments(task, &frame_vars)?;
+        let assembly = self.phase("executor", "Assemble prompt");
         let prompt_started = Instant::now();
         let template_text = self
             .registry
             .prompt_template(task)
             .map_err(|e| TaskFailure::new(ErrorClass::ArtifactIo, format!("prompt: {e}")))?;
+        let rendering = self.phase("executor", "Render prompt");
         let render_started = Instant::now();
         let mut context =
             template::render(&template_text, &frame_vars, &self.user_input).map_err(|e| {
@@ -1700,6 +1799,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         };
 
         let prompt_render_ns = elapsed_ns(render_started);
+        drop(rendering);
         // Project only model-owned top-level fields. The gateway still validates
         // the original wire schema after deterministic arguments are injected.
         let mut model_argument_schemas = BTreeMap::new();
@@ -1910,6 +2010,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         let mut prose: Option<String> = None;
 
         let prompt_assembly_ns = elapsed_ns(prompt_started);
+        drop(assembly);
         for model_ordinal in 1..=max_steps {
             self.check_deadline(node_id)?;
             self.check_step_budget(node_id, task, fp)?;
@@ -1937,6 +2038,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                 }
                 max_tokens = max_tokens.min(u32::try_from(remaining).unwrap_or(u32::MAX));
             }
+            let build_request = self.phase("executor", "Build model request");
             let req = GenerateRequest {
                 prompt: context.clone(),
                 grammar_gbnf: if task.tools.is_empty() {
@@ -1978,11 +2080,22 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                 ),
                 stop: Vec::new(),
             };
+            drop(build_request);
             let mut timing = trollm_models::ModelCallTiming::default();
             let observe = self.model_call_receipts
                 || self.model_call_capture.is_some()
-                || self.model_call_sink.is_some();
-            let model_span = self.timeline_span(Kind::Model, Some(model_ordinal), Some(slot_name));
+                || self.model_call_sink.is_some()
+                || self.timeline.is_some();
+            let model_span = self.timeline_span(Kind::Model, |sink| {
+                let identity = Identity {
+                    slot: Some(hardware_timeline::authored_id(slot_name)),
+                    ordinal: Some(model_ordinal),
+                    ..self.timeline_identity()
+                };
+                timing.observer = hardware_timeline::model_observer(sink, identity.clone());
+                identity
+            });
+            let model_span_id = model_span.as_ref().map(Span::id);
             let t0 = Instant::now();
             let (resp, model_end, verified_weight_sha256) = {
                 let slot = self.models.get_mut(slot_name).ok_or_else(|| {
@@ -2000,6 +2113,9 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                     slot.generate(req.clone())
                 };
                 let end = hardware_timeline::end_timestamp(&model_span);
+                if let Some(span) = model_span.as_ref() {
+                    span.detach();
+                }
                 let digest = end.and_then(|_| {
                     hardware_timeline::hex_identity(slot.verified_weight_sha256(), 64)
                 });
@@ -2025,8 +2141,8 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                     if let Some(span) = model_span {
                         span.finish(
                             model_end,
-                            model_timeline_details(
-                                &receipt,
+                            hardware_timeline::model_details(
+                                receipt.as_ref().ok().copied(),
                                 diagnostics.as_ref(),
                                 verified_weight_sha256,
                                 None,
@@ -2096,8 +2212,8 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             if let Some(span) = model_span {
                 span.finish(
                     model_end,
-                    model_timeline_details(
-                        &receipt,
+                    hardware_timeline::model_details(
+                        receipt.as_ref().ok().copied(),
                         resp.diagnostics.as_ref(),
                         verified_weight_sha256,
                         Some(&resp),
@@ -2171,6 +2287,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                 }
             }
 
+            let parsing = self.phase("executor", "Parse model reply");
             let mut calls =
                 fence::extract_tool_calls_with_closed_arguments(&resp.text, &closed_arguments)
                     .map_err(|e| {
@@ -2184,6 +2301,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                         );
                         TaskFailure::new(ErrorClass::ToolCallParse, e.to_string())
                     })?;
+            drop(parsing);
             // Control and action calls may never share a generation. Validate
             // this before any gateway preflight or dispatch.
             if calls.iter().any(|c| c.server == "flow") {
@@ -2207,11 +2325,14 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                         "unauthorized flow control tool",
                     ));
                 }
-                let tool_span = self.timeline_span(
-                    Kind::Tool,
-                    Some(self.observation_call.saturating_add(1)),
-                    Some("flow.choose"),
-                );
+                let tool_span = self.timeline_span(Kind::Tool, |_| Identity {
+                    parent_id: model_span_id,
+                    origin: Some("control"),
+                    ordinal: Some(self.observation_call.saturating_add(1)),
+                    model_ordinal: Some(model_ordinal),
+                    tool: Some("flow.choose".to_owned()),
+                    ..self.timeline_identity()
+                });
                 let route = call
                     .args
                     .as_object()
@@ -2242,6 +2363,10 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                         hardware_timeline::boottime_ns(),
                         Details {
                             returned: Some(route.is_ok()),
+                            route: route
+                                .as_ref()
+                                .ok()
+                                .map(|name| hardware_timeline::authored_id(name)),
                             ..Details::default()
                         },
                     );
@@ -2333,6 +2458,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                         task,
                         fp,
                         bound_arguments: &bound_arguments,
+                        model_span_id,
                         origin: trollm_mcp::preparation::CallOrigin::Model {
                             slot: task.model_slot().expect("validated model task").to_owned(),
                             ordinal: model_ordinal,
@@ -2386,6 +2512,10 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         task: &TaskDef,
         frame_vars: &Value,
     ) -> Result<BoundToolArguments, TaskFailure> {
+        let _phase = task
+            .tool_arguments
+            .as_ref()
+            .and_then(|_| self.phase("executor", "Resolve tool bindings"));
         let mut bound_arguments = BTreeMap::new();
         if let Some(bindings) = &task.tool_arguments {
             let input = if bindings.values().any(|rule| !rule.from_input.is_empty()) {
@@ -2467,6 +2597,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                         task,
                         fp,
                         bound_arguments: &bindings,
+                        model_span_id: None,
                         origin: trollm_mcp::preparation::CallOrigin::Tool,
                         diagnostic: None,
                     },
@@ -2501,10 +2632,12 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             fp,
             bound_arguments,
             origin,
+            model_span_id,
             diagnostic,
         } = input;
         let task_ref = node.task_ref.clone().unwrap_or_default();
         let direct = origin.model_identity().is_none();
+        let binding = self.phase("executor", "Check grant and bind arguments");
         let model_proposal = call.clone();
         let fqn = format!("{}.{}", call.server, call.tool);
         if !task.tools.iter().any(|t| t == &fqn) {
@@ -2550,6 +2683,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             }
         }
 
+        drop(binding);
         if direct {
             self.gateway
                 .validate_direct_call(call)
@@ -2593,6 +2727,33 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             .set_deadline(Instant::now().checked_add(self.remaining_duration()));
         let call_context = self.next_call_context();
         self.gateway.set_call_context(Some(call_context.clone()));
+        let call_identity = if self.timeline.is_some() {
+            Identity {
+                tool: Some(hardware_timeline::authored_id(&fqn)),
+                ordinal: Some(call_context.call),
+                origin: Some(if direct { "direct" } else { "model" }),
+                model_ordinal: origin.model_identity().map(|(_, ordinal)| ordinal),
+                ..self.timeline_identity()
+            }
+        } else {
+            Identity::default()
+        };
+        let _attempt = self.timeline.as_ref().and_then(|sink| {
+            Span::phase(
+                sink,
+                "executor",
+                "Tool attempt",
+                Identity {
+                    parent_id: model_span_id,
+                    ..call_identity.clone()
+                },
+            )
+        });
+        let _gateway = self
+            .timeline
+            .as_ref()
+            .map(|sink| hardware_timeline::gateway_scope(sink, call_identity.clone()));
+        let preparation = self.phase("gateway", "Prepare tool call");
         let preparation_context = trollm_mcp::preparation::PreparationContext {
             run_id: self.state.run_id.clone(),
             node: node_id.to_owned(),
@@ -2692,6 +2853,8 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             *call = prepared.call;
             selected_prepared = true;
         }
+        drop(preparation);
+        let validation = self.phase("gateway", "Validate tool call");
         self.gateway.validate_call(call).map_err(|e| {
             if let Some((req, resp)) = diagnostic {
                 self.save_model_failure_diagnostic(node_id, node, task, fp, req, Some(resp));
@@ -2699,6 +2862,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             let failure = gateway_failure(e, ErrorClass::ToolCallParse, &format!("{fqn}: "));
             self.replay_preflight_error(call, &preparation_context, "validate", failure)
         })?;
+        drop(validation);
         let replay = self.gateway.replay_dispatch().cloned();
         let simulated = matches!(replay, Some(trollm_mcp::ReplayDispatch::Recorded { .. }));
 
@@ -2778,7 +2942,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                 )
             })?;
         self.selected_call_pending |= selected_prepared;
-        let tool_span = self.timeline_span(Kind::Tool, Some(call_context.call), Some(&fqn));
+        let tool_span = self.timeline_span(Kind::Tool, |_| call_identity);
         let t0 = Instant::now();
         let result = self
             .gateway
@@ -2788,6 +2952,12 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                 hardware_timeline::boottime_ns(),
                 Details {
                     returned: Some(result.is_ok()),
+                    outcome: Some(match &result {
+                        Ok(_) if simulated => "simulated",
+                        Ok(_) => "returned",
+                        Err(_) if is_mutation => "unknown",
+                        Err(_) => "failed",
+                    }),
                     ..Details::default()
                 },
             );
@@ -2824,6 +2994,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         };
         let call_ms = t0.elapsed().as_millis() as u64;
 
+        let postprocess = self.phase("executor", "Process tool response");
         let gateway_result_bytes = crate::json_size::compact_json_bytes(&result.content_for_model)
             .map_err(|e| TaskFailure::new(ErrorClass::ArtifactIo, e.to_string()))?;
         let tool_context = (!matches!(
@@ -2868,6 +3039,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         let retained_result_seq = self
             .emit(EventType::ToolCallResult, fields)
             .map_err(|e| TaskFailure::new(ErrorClass::ArtifactIo, e.to_string()))?;
+        drop(postprocess);
         if let Some(seq) = intent_seq.filter(|_| is_mutation) {
             self.pending_uncertain.retain(|intent| intent.seq != seq);
             self.unsafe_completed_replay = true;
@@ -2881,6 +3053,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         }
 
         for art in &result.artifacts {
+            let _phase = self.phase("storage", "Read and hash artifact");
             if let Ok(bytes) = std::fs::read(art) {
                 let sha = hex_sha256(&bytes);
                 self.emit(
@@ -3286,6 +3459,20 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         });
         if self.node_retries < policy.retry {
             self.node_retries += 1;
+            self.timeline_outcome = Some("retry");
+            if let Some(sink) = &self.timeline {
+                hardware_timeline::instant(
+                    sink,
+                    "control",
+                    "Retry scheduled",
+                    self.timeline_identity(),
+                    Details {
+                        outcome: Some(failure.class.as_str()),
+                        value: Some(self.node_retries.into()),
+                        ..Details::default()
+                    },
+                );
+            }
             if self.control_cancelled() {
                 return self.finish_cancelled();
             }
@@ -3293,6 +3480,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                 return self.apply_run_limit(fp, &failure.detail);
             }
             if policy.backoff_s > 0 {
+                let backoff = self.phase("control", "Retry backoff");
                 let remaining_duration = self.remaining_duration();
                 let deadline = Instant::now().checked_add(remaining_duration);
                 let delay = Duration::from_secs(policy.backoff_s).min(remaining_duration);
@@ -3315,6 +3503,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                 self.retry_wait_ns = self
                     .retry_wait_ns
                     .saturating_add(elapsed_ns(wait_started).saturating_sub(held));
+                drop(backoff);
                 if cancelled {
                     return self.finish_cancelled();
                 }
@@ -3330,6 +3519,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             Ok(())
         } else {
             self.node_retries = 0;
+            self.timeline_outcome = Some("on_error");
             self.transit("onError", &policy.then)
         }
     }
@@ -3343,6 +3533,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         task: &TaskDef,
         outcome: &TaskOutcome,
     ) -> Result<(), TaskFailure> {
+        let _phase = self.phase("executor", "Verify outputs and bind");
         let contract = &task.output_contract;
         if let Some(name) = &task.result_artifact {
             if !outcome.artifacts.contains_key(name) {
@@ -3695,9 +3886,11 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
 
         // Snapshot the items once, into the run artifact store (§4.4
         // foreachCursors snapshotRef).
+        let snapshot = self.phase("storage", "Write item snapshot");
         let written =
             artifacts::write_foreach_snapshot(&self.run_dir.artifacts_dir(), node_id, &items)
                 .map_err(|e| anyhow!("snapshot artifact for foreach '{node_id}': {e}"))?;
+        drop(snapshot);
         let file_name = written
             .path
             .file_name()
@@ -3765,6 +3958,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         }
 
         // Push the body frame (§4.4).
+        let _phase = self.phase("executor", "Enter item flow");
         let item = items[index].clone();
         {
             let frame = self.state.stack.last_mut().unwrap();
@@ -3878,6 +4072,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         items: &[Value],
         only_when_more: bool,
     ) -> anyhow::Result<()> {
+        let collecting = self.phase("executor", "Collect child result");
         let returned = self.take_child_return(node_id)?;
         let outputs = returned.outputs;
         let outcome = returned.outcome;
@@ -3934,6 +4129,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             cur.session_items += 1;
         }
 
+        drop(collecting);
         if let Some(target) = outcome_transition {
             let cur = self.cursors_mut().get_mut(node_id).unwrap();
             cur.index += 1;
@@ -3952,6 +4148,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             .as_ref()
             .filter(|_| !only_when_more || new_index_done < items.len())
         {
+            let _phase = self.phase("executor", "Enter between flow");
             // The between flow sees the foreach progress as
             // `{{ <foreachId>.cursor }}` / `{{ <foreachId>.snapshot_len }}`.
             let mut child_vars = Map::new();
@@ -4017,6 +4214,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
     }
 
     fn read_snapshot(&self, node_id: &str, content_addressed: bool) -> anyhow::Result<Vec<Value>> {
+        let _phase = self.phase("storage", "Read item snapshot");
         let cur = self
             .cursors()
             .get(node_id)
@@ -4087,6 +4285,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
     /// On resume, an intent without a result triggers the task's onUncertain
     /// policy (§6).
     fn handle_recovery(&mut self) -> anyhow::Result<()> {
+        let _phase = self.phase("executor", "Recover run");
         if self.selected_call_pending {
             return self.finish_failed(
                 "selected preparation outcome acknowledgement pending; execution replay refused",
@@ -4176,46 +4375,6 @@ fn collect_pins(plan: &ExecutionPlan, out: &mut Vec<(String, String)>) {
 
 pub fn plan_id_of_pin(pin: &str) -> String {
     pin.split('@').next().unwrap_or(pin).to_string()
-}
-
-fn model_timeline_details(
-    receipt: &std::io::Result<u64>,
-    diagnostics: Option<&trollm_models::GenerationDiagnostics>,
-    verified_weight_sha256: Option<String>,
-    response: Option<&trollm_models::GenerateResponse>,
-) -> Details {
-    // Some adapters return zero placeholders when usage is unavailable.
-    let measured = response.filter(|r| {
-        !r.finish.eq(&FinishReason::Timeout)
-            || diagnostics.is_some_and(|d| d.prepare_ms.is_some() || d.prefill_ms.is_some())
-    });
-    let measured = measured.filter(|_| {
-        diagnostics
-            .and_then(|d| d.hosted.as_ref())
-            .is_none_or(|hosted| hosted.provider_reported_usage)
-    });
-    Details {
-        journal_seq: receipt.as_ref().ok().copied(),
-        returned: Some(response.is_some()),
-        finish: Some(match response.map(|r| r.finish) {
-            Some(FinishReason::Stop) => "stop",
-            Some(FinishReason::Length) => "length",
-            Some(FinishReason::GrammarReject) => "grammar_reject",
-            Some(FinishReason::Timeout) => "timeout",
-            None => "error",
-        }),
-        verified_weight_sha256,
-        trace_call_id: hardware_timeline::hex_identity(
-            diagnostics.and_then(|d| d.trace_call_id.as_deref()),
-            32,
-        ),
-        trace_preparation_id: hardware_timeline::hex_identity(
-            diagnostics.and_then(|d| d.trace_preparation_id.as_deref()),
-            32,
-        ),
-        tokens_in: measured.map(|r| r.tokens_in),
-        tokens_out: measured.map(|r| r.tokens_out),
-    }
 }
 
 fn fp_node<'a>(root: &'a ExecutionPlan, plan_id: &str, node_id: &str) -> anyhow::Result<&'a Node> {
@@ -5095,7 +5254,41 @@ mod recovery_regressions {
                     pair[1].details.returned,
                     Some(call.attempt == calls[1].attempt)
                 );
+                let model = owned
+                    .iter()
+                    .find(|edge| {
+                        matches!(edge.kind, Kind::Model)
+                            && edge.edge == "end"
+                            && edge.identity.attempt == Some(call.attempt)
+                    })
+                    .unwrap();
+                let attempt = owned
+                    .iter()
+                    .find(|edge| {
+                        edge.identity.label == Some("Tool attempt")
+                            && edge.edge == "start"
+                            && edge.identity.attempt == Some(call.attempt)
+                    })
+                    .unwrap();
+                assert_eq!(attempt.identity.parent_id, model.identity.span_id);
+                assert_eq!(attempt.identity.model_ordinal, model.identity.ordinal);
+                assert_eq!(pair[0].identity.parent_id, attempt.identity.span_id);
+                assert_eq!(pair[0].identity.origin, Some("model"));
+                assert!(model.timestamp_ns <= attempt.timestamp_ns);
             }
+            let nodes: Vec<_> = owned
+                .iter()
+                .filter(|edge| matches!(edge.kind, Kind::Node) && edge.edge == "end")
+                .collect();
+            assert_eq!(nodes[0].details.outcome, Some("retry"));
+            assert_eq!(nodes[1].identity.retry, Some(1));
+            assert_eq!(nodes[1].identity.parent_id, nodes[0].identity.span_id);
+            assert_eq!(nodes[2].details.outcome, Some("succeeded"));
+            let encoded = serde_json::to_string(&*owned).unwrap();
+            assert!(!encoded.contains("synthetic response lost"));
+            assert!(!encoded.contains("invoke the granted tool"));
+            assert!(!encoded.contains("<tool_call>"));
+            assert_eq!(hardware_timeline::current_parent_id(), None);
         }
         let events = EventLog::read_all(&run.events_path()).unwrap();
         let failure = events
@@ -6050,7 +6243,9 @@ nodes:
             let leaves: Vec<_> = owned
                 .iter()
                 .filter(|edge| {
-                    edge.edge == "start" && edge.identity.plan.as_deref() == Some("leaf")
+                    matches!(edge.kind, Kind::Node)
+                        && edge.edge == "start"
+                        && edge.identity.plan.as_deref() == Some("leaf")
                 })
                 .map(|edge| &edge.identity.frames)
                 .collect();
@@ -6060,6 +6255,16 @@ nodes:
             assert_ne!(leaves[0][1], leaves[1][1]);
             assert_eq!(leaves[1][1], leaves[2][1]);
             assert_ne!(leaves[1][2], leaves[2][2]);
+            let indices: Vec<_> = owned
+                .iter()
+                .filter(|edge| {
+                    matches!(edge.kind, Kind::Node)
+                        && edge.edge == "end"
+                        && edge.identity.plan.as_deref() == Some("leaf")
+                })
+                .map(|edge| edge.identity.item_index)
+                .collect();
+            assert_eq!(indices, vec![Some(0), Some(0), Some(1)]);
         }
         drop(exec);
         std::fs::remove_dir_all(base).unwrap();

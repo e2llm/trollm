@@ -53,7 +53,14 @@ class Trace:
         self.descriptors.append(blob(1, blob(60, descriptor)))
         return track
 
-    def event(self, track, timestamp, kind, *, name=None, args=None, value=None):
+    def clock_sample(self, sample):
+        snapshot = integer(2, self.clock_id)
+        for clock, ns in ((self.clock_id, sample["clockSampleNs"]), (1, sample["wallTimeMs"] * 1_000_000)):
+            snapshot += blob(1, integer(1, clock) + integer(2, ns))
+        self.events.append((sample["clockSampleNs"], blob(1, blob(6, snapshot))))
+
+    def event(self, track, timestamp, kind, *, name=None, args=None, value=None,
+              flows=(), terminate=None):
         event = integer(9, kind) + integer(11, track)
         if name is not None:
             event += string(23, name)
@@ -61,6 +68,11 @@ class Trace:
             event += b"".join(blob(4, annotation(k, v)) for k, v in args.items() if v is not None)
         if value is not None:
             event += varint(44 << 3 | 1) + pack("<d", value)
+        # TrackEvent.flow_ids and terminating_flow_ids are repeated fixed64.
+        if flows:
+            event += b"".join(varint(47 << 3 | 1) + pack("<Q", flow_id) for flow_id in flows)
+        if terminate is not None:
+            event += varint(48 << 3 | 1) + pack("<Q", terminate)
         packet = integer(8, timestamp) + integer(10, 1) + integer(58, self.clock_id) + blob(11, event)
         self.events.append((timestamp, blob(1, packet)))
 

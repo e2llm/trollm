@@ -16,6 +16,34 @@ test.beforeEach(async ({ page }) => {
 test.afterEach(async ({ page }) => {
   expect(browserErrors.get(page)).toEqual([]);
 });
+
+test("theme follows the OS and keeps only the explicit color preference", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1180, height: 800 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.route("**/api/packages", (route) =>
+    route.fulfill({ json: { packages: [] } }),
+  );
+  await page.goto("/");
+  const theme = page.getByLabel("Color theme");
+  const root = page.locator("html");
+  await expect(theme).toHaveValue("system");
+  await expect(root).toHaveCSS("background-color", "rgb(23, 18, 23)");
+  await expect(page.locator(".brand img")).toHaveJSProperty("naturalWidth", 480);
+  await theme.selectOption("light");
+  await expect(root).toHaveCSS("background-color", "rgb(255, 246, 249)");
+  await page.reload();
+  await expect(theme).toHaveValue("light");
+  await theme.selectOption("dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(root).toHaveCSS("background-color", "rgb(23, 18, 23)");
+  await theme.selectOption("system");
+  await expect(root).toHaveCSS("background-color", "rgb(255, 246, 249)");
+  expect(await page.evaluate(() => localStorage.length)).toBe(0);
+  expect(await page.evaluate(() => document.body.scrollWidth)).toBe(1180);
+});
+
 async function openNodes(page: import("@playwright/test").Page) {
   if (
     !(await page

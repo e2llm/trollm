@@ -50,21 +50,19 @@ python3 integrations/evidence/hardware_profile.py saved-worker.json --output har
 
 ## Correlate a model step with hardware readings
 
-With **Measurements only** or **Measurements and text** enabled, a flow worker
-also records a hardware timeline. After the worker stops, open the run
-diagnostics and choose **Save hardware timeline…**. A cold resume has its own
-worker file. The timeline contains authored step IDs, model digests, timings,
-token counts and hardware observations. The text capture and the normal run
-journal stay in their existing files. Older runs can still open and may have
-only their original checkpoint.
+With **Measurements only** or **Measurements and text** enabled, the
+worker also records a timeline. In 2.2.0, open the stopped run in **Run
+history** and choose **Save Perfetto trace…**. Open that file directly
+in Perfetto. Select a model slice to see its invocation, verified weights
+and token counts where available. Compare its start and end with the
+battery and thermal counters. [Read a run trace](../../docs/PERFETTO.md)
 
-Convert the saved file on a workstation. Open the resulting `timeline.pftrace`
-in Perfetto and select a model slice to inspect the invocation, its verified
-weights, its token counts and the number of readings in that slice. The
-device readings appear on counter tracks. The two CSV tables use the same boot
-timestamps. `capture.json` lists retained poll counts, long poll gaps, dropped
-records if known and incomplete intervals.
-[Perfetto track events](https://perfetto.dev/docs/instrumentation/track-events)
+For tables, expand **Raw timelines** and save one worker's JSONL. In 2.1,
+use **Save hardware timeline…**. The same workstation command reads v1 and
+v2 recordings and writes a single-worker `timeline.pftrace`,
+`intervals.csv`, `observations.csv` and `capture.json`. The v2 interval
+table includes instant markers. Check `coverageComplete`, `pollGaps`,
+`captureGaps` and the drop counts before drawing conclusions.
 
 ```sh
 python3 integrations/evidence/hardware_timeline.py worker.jsonl hardware-export
@@ -92,24 +90,18 @@ timestamp, so `sensorTimestampNs` is empty. A repeated sticky battery value
 means Android returned that value again at the observed poll time.
 [Android clock API](https://developer.android.com/reference/android/os/SystemClock) · [Android 13 clock implementation](https://android.googlesource.com/platform/system/core/+/refs/heads/android13-gsi/libutils/SystemClock.cpp)
 
-The timeline retains up to 3,600 polls, 8,192 boundaries and 6 MiB per worker,
-and up to eight workers per run. A queue or storage limit can leave gaps.
-A hard kill preserves available rows and leaves the capture end and final
-drop counts unknown. A tool can complete between polls. A missing interval
-endpoint prevents an in-interval join. The capture window follows the active
-worker, so baseline and recovery windows report only observations that the
-worker actually captured. The separate diagnostic checkpoint still retains
-up to 300 summary samples.
+For the 2.2.0 storage choices, see [clocks and missing data](../../docs/PERFETTO.md#clocks-and-missing-data).
+Earlier 2.1 files were limited to 3,600 polls, 8,192 boundaries and 6 MiB
+per worker. The separate diagnostic checkpoint retains up to 300 summary
+samples. A short tool call can complete between polls. A missing interval
+endpoint prevents an in-interval join. Baseline and recovery windows show
+only the observations that were actually captured.
 
-Model slices cover the slot call, which can include preparation wait and
-executor holds. Verification and loading have tracks per slot, with their
-existing native trace IDs when system tracing supplied them. Gateway slices
-span the call as observed at dispatch and can include external waiting. A
-selected call's earlier setup and durable intent work are visible in its
-enclosing node. Native prefill and decode and any kernel temperature sources
-remain available through a separate local system capture when the device
-supports them. Battery temperature, Android thermal status and kernel
-thermal zones have different units and scopes. Keep the system trace private.
+A model slice can include preparation wait and user holds. Local 2.2.0
+traces show native preparation, prefill and decode as individual slices.
+The separate lab capture can supply scheduling and kernel temperature
+sources on supported devices. Battery temperature, Android thermal status
+and kernel thermal zones have different units and scopes.
 [Native phase trace and optional device counters](ANDROID-PERFETTO.md)
 
 To qualify the 2B case, use the pinned Qwen3.5-2B Q3_K_M and the Qwen3.5-0.8B

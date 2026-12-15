@@ -3,6 +3,7 @@
 //! tools/call. Synchronous, on reqwest::blocking, so the public ToolGateway
 //! trait stays sync.
 
+use crate::trace;
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
 use std::io::Read;
@@ -264,6 +265,7 @@ impl McpClient {
         if self.initialized {
             return Ok(());
         }
+        let _phase = trace::phase("transport", "Initialize MCP session");
         let started = Instant::now();
         let result = self.rpc_raw(
             "initialize",
@@ -392,6 +394,7 @@ impl McpClient {
     }
 
     fn notify(&mut self, method: &str, params: Value, timeout: Option<Duration>) -> Result<()> {
+        let _phase = trace::phase("transport", "Notify initialized");
         let started = Instant::now();
         let body = json!({ "jsonrpc": "2.0", "method": method, "params": params });
         let mut req = self
@@ -468,6 +471,17 @@ impl McpClient {
             req = req.header("MCP-Protocol-Version", &self.protocol_version);
         }
         req = self.with_auth(req)?;
+        // Start before the final cancellation and timeout checks so observation
+        // never inserts work between the selected-write gate and its send.
+        let request = trace::phase(
+            "transport",
+            match method {
+                "tools/list" => "List tools",
+                "tools/call" => "Call tool",
+                "initialize" => "Initialize",
+                _ => "MCP request",
+            },
+        );
         if !first_write {
             if let Some(check) = before_send {
                 check()?;
@@ -532,6 +546,8 @@ impl McpClient {
                 .map_err(|error| post_send_error(error, &format!("MCP {method} POST failed")))?;
             read_http_response(resp).map_err(|error| with_rpc_method(error, method))?
         };
+        drop(request);
+        let _phase = trace::phase("transport", "Process MCP response");
         if !(200..300).contains(&status) {
             let mut capture = HttpResponseCapture::new(status, &headers);
             capture.observe(&bytes);
@@ -589,6 +605,7 @@ impl McpClient {
         &self,
         req: reqwest::blocking::RequestBuilder,
     ) -> Result<reqwest::blocking::RequestBuilder> {
+        let _phase = trace::phase("transport", "Resolve credentials");
         if self.require_token {
             return Ok(req.bearer_auth(required_grant_token(self.token_getter.as_ref())?));
         }
@@ -714,6 +731,7 @@ pub fn find_items_field(payload: &Value) -> Option<(String, Vec<Value>)> {
 fn read_http_response(
     resp: reqwest::blocking::Response,
 ) -> Result<(u16, reqwest::header::HeaderMap, Vec<u8>)> {
+    let _phase = trace::phase("transport", "Read response body");
     let status = resp.status().as_u16();
     let headers = resp.headers().clone();
     const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;

@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc,
+    Arc, Mutex,
 };
 use trollm_core::{artifacts, ExecutionPlan, Executor, RunDir, RunStatus, SlotMap, TaskRegistry};
 use trollm_mcp::{EventSink, McpGateway, PolicySet, ProxyEvent, ServerConfig};
@@ -148,6 +148,14 @@ tasks:
     )
     .unwrap();
 
+    let boundaries = Arc::new(Mutex::new(Vec::new()));
+    let captured = boundaries.clone();
+    executor.set_hardware_timeline(Arc::new(move |row| {
+        captured
+            .lock()
+            .unwrap()
+            .push(serde_json::to_value(row).unwrap());
+    }));
     assert_eq!(executor.run_until_blocked().unwrap(), RunStatus::Succeeded);
     assert!(saw_retained_intent.load(Ordering::SeqCst));
     assert_eq!(server.count("initialize"), 1);
@@ -205,4 +213,64 @@ tasks:
     assert_eq!(result["callContext"], intent["callContext"]);
     assert_eq!(result["provenance"], "Live");
     assert!(intent["seq"].as_u64().unwrap() < result["seq"].as_u64().unwrap());
+
+    if trollm_core::hardware_timeline::boottime_ns().is_some() {
+        let rows = boundaries.lock().unwrap();
+        let journal: Vec<_> = rows
+            .iter()
+            .filter(|row| row["track"] == "journal")
+            .collect();
+        assert_eq!(journal.len(), records.len());
+        for (point, event) in journal.iter().zip(&records) {
+            assert_eq!(point["label"], event["type"]);
+            assert_eq!(point["journalSeq"], event["seq"]);
+        }
+        let at = |label: &str| {
+            rows.iter()
+                .find(|row| row["label"] == label && row["node"] == "close")
+                .unwrap_or_else(|| panic!("missing {label}"))["timestampNs"]
+                .as_u64()
+                .unwrap()
+        };
+        assert!(at("tool_call_intent") <= at("mutation_passthrough"));
+        assert!(at("mutation_passthrough") <= at("Call tool"));
+        assert!(at("Call tool") <= at("Read response body"));
+        assert!(at("Read response body") <= at("tool_call_result"));
+        assert!(at("tool_call_result") <= at("Verify outputs and bind"));
+        let call = &intent["callContext"];
+        for proxy in rows
+            .iter()
+            .filter(|row| row["track"] == "proxy" && row["node"] == "close")
+        {
+            assert_eq!(proxy["epoch"], call["epoch"]);
+            assert_eq!(proxy["attempt"], call["attempt"]);
+            assert_eq!(proxy["ordinal"], call["call"]);
+            assert_eq!(proxy["origin"], "direct");
+        }
+        let mut open = std::collections::HashMap::new();
+        for row in rows.iter() {
+            let timestamp = row["timestampNs"].as_u64().unwrap();
+            match row["edge"].as_str().unwrap() {
+                "start" => assert!(open
+                    .insert(row["spanId"].as_u64().unwrap(), timestamp)
+                    .is_none()),
+                "end" => {
+                    assert!(open.remove(&row["spanId"].as_u64().unwrap()).unwrap() <= timestamp)
+                }
+                "instant" => {}
+                other => panic!("unexpected {other}"),
+            }
+        }
+        assert!(open.is_empty());
+        let trace = serde_json::to_string(&*rows).unwrap();
+        for private in [
+            &server.url[..],
+            "Issue 7",
+            "live body",
+            "confirmed",
+            "issue_id",
+        ] {
+            assert!(!trace.contains(private));
+        }
+    }
 }

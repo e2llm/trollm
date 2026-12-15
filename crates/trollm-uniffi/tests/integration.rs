@@ -2566,6 +2566,14 @@ fn android_diagnostic_checks_consent_and_exports_original_event_links() {
         )
         .unwrap();
     finish(&rt, &capped);
+    if trollm_core::hardware_timeline::boottime_ns().is_some() {
+        let trace = read_trace(&rt, &capped);
+        let trace = String::from_utf8_lossy(&trace);
+        assert!(trace.contains("model greet coder"));
+        assert!(trace.contains("Build model request"));
+        assert!(!trace.contains("sample-testing-secret"));
+        assert!(!trace.contains("stub model response"));
+    }
     let parse = |run: &str, content| -> Value {
         serde_json::from_str(
             &rt.read_run_diagnostic(run.into(), content)
@@ -2689,6 +2697,8 @@ fn android_diagnostic_checks_consent_and_exports_original_event_links() {
         }
     };
     let original = paused_report(&rt, None);
+    assert!(rt.open_run_perfetto(paused.clone()).is_err());
+    assert!(rt.delete_run_perfetto(paused.clone()).is_err());
     drop(rt);
     let reopened = TrollmRuntime::new(base.to_string_lossy().to_string(), None).unwrap();
     assert!(!reopened.run_worker_active(&paused));
@@ -2711,6 +2721,16 @@ fn android_diagnostic_checks_consent_and_exports_original_event_links() {
     while reopened.run_worker_active(&paused) {
         assert!(Instant::now() < deadline);
         thread::sleep(Duration::from_millis(10));
+    }
+    if trollm_core::hardware_timeline::boottime_ns().is_some() {
+        let trace = read_trace(&reopened, &paused);
+        let trace = String::from_utf8_lossy(&trace);
+        assert!(trace.contains(original["workerId"].as_str().unwrap()));
+        assert!(trace.contains(resumed["workerId"].as_str().unwrap()));
+        assert!(trace.contains("Cold resume requested"));
+        assert!(trace.contains("Authored pause"));
+        reopened.delete_run_diagnostic(paused.clone()).unwrap();
+        assert!(reopened.open_run_perfetto(paused).is_err());
     }
     std::fs::remove_dir_all(base).unwrap();
 }
@@ -3885,6 +3905,21 @@ fn shared_files_survive_process_death_and_explicit_cold_resume() {
     std::fs::remove_dir_all(temp).unwrap();
 }
 
+fn read_trace(runtime: &TrollmRuntime, run: &str) -> Vec<u8> {
+    let stream = runtime.open_run_perfetto(run.into()).unwrap();
+    let mut output = Vec::new();
+    loop {
+        let chunk = stream.next_chunk().unwrap();
+        assert!(chunk.len() <= 64 * 1024);
+        if chunk.is_empty() {
+            break;
+        }
+        output.extend(chunk);
+    }
+    assert!(stream.next_chunk().unwrap().is_empty());
+    output
+}
+
 #[test]
 fn verified_ordinary_start_records_imported_tool_calls_with_independent_measurements() {
     use trollm_uniffi::{
@@ -3985,6 +4020,59 @@ fn verified_ordinary_start_records_imported_tool_calls_with_independent_measurem
         .unwrap()
         .next()
         .is_some());
+    if trollm_core::hardware_timeline::boottime_ns().is_some() {
+        let workers = rt.list_run_hardware_timelines(run.clone()).unwrap();
+        let worker = workers.first().unwrap().clone();
+        let raw = rt
+            .read_run_hardware_timeline(run.clone(), worker.clone())
+            .unwrap();
+        let stream = rt.open_run_hardware_timeline(run.clone(), worker).unwrap();
+        let mut copy = Vec::new();
+        loop {
+            let bytes = stream.next_chunk().unwrap();
+            if bytes.is_empty() {
+                break;
+            }
+            copy.extend(bytes);
+        }
+        assert_eq!(raw, copy);
+        let rows = std::str::from_utf8(&raw)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+            .collect::<Vec<_>>();
+        let journal = rows
+            .iter()
+            .filter(|e| e["track"] == "journal")
+            .collect::<Vec<_>>();
+        assert_eq!(journal.len(), events.len());
+        for (event, observed) in events.iter().zip(journal) {
+            assert_eq!(observed["label"], event["type"]);
+            assert_eq!(observed["journalSeq"], event["seq"]);
+            assert!(
+                observed["timestampNs"].as_u64().unwrap()
+                    >= rows[0]["captureStartedNs"].as_u64().unwrap()
+            );
+        }
+        let info: serde_json::Value =
+            serde_json::from_str(&rt.run_perfetto_info(run.clone()).unwrap()).unwrap();
+        assert_eq!(info["incompleteWorkers"], 0);
+        let bytes = read_trace(&rt, &run);
+        let trace = String::from_utf8_lossy(&bytes);
+        for expected in [
+            "run_started",
+            "direct_tool_step",
+            "local_call",
+            "tool_call_result",
+            "run_ended",
+        ] {
+            assert!(trace.contains(expected), "missing {expected}");
+        }
+        assert!(!trace.contains("%PDF-1.4") && !trace.contains(&input));
+        if let Some(path) = std::env::var_os("TROLLM_PERFETTO_RUN") {
+            std::fs::write(path, &bytes).unwrap();
+        }
+    }
     let archives: serde_json::Value =
         serde_json::from_str(&rt.list_diagnostic_archives(run).unwrap()).unwrap();
     assert!(!archives.as_array().unwrap().is_empty());

@@ -16,6 +16,12 @@ comments for the author, then load the next package and open **Changes**
 to compare revisions. Run the flow in the Android or desktop app when
 you're ready. [Viewer design and package contracts](../../docs/flow-review/README.md)
 
+The 2.2.0 viewer uses the same pink mascot and board colors as the Android
+app. Choose **System**, **Light** or **Dark** in the header. The browser
+remembers this color preference independently of the desktop app.
+For a timeline of what happened during execution, open the corresponding
+run in Android or the desktop app. [Perfetto export](../../docs/PERFETTO.md)
+
 ## Get the public image
 
 The [Docker quick start](deploy/README.md#start-the-viewer-with-docker) pulls

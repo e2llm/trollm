@@ -18,7 +18,7 @@ export function Library({ flows }: { flows: Flow[] }) {
     {sorted.length ? (
       <ul className="flow-grid">
         {sorted.map((flow) => (
-          <li className="panel flow-card" key={flow.sha256}>
+          <li className={`panel flow-card${flow.id === "text-summary" ? " featured" : ""}`} key={flow.sha256}>
             <div>
               <h2><a href={flowHref(flow.sha256)}>{flow.title}</a></h2>
               {flow.description && <p>{flow.description}</p>}

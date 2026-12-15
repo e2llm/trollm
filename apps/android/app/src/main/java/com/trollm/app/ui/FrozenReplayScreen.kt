@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +67,14 @@ internal fun FrozenReplayScreen(viewModel: FrozenReplayViewModel, onBack: () -> 
         uri?.let(viewModel::importPack)
     }
     val save = rememberLauncherForActivityResult(remember { CreateLocalEvidenceDocument("application/json") }, viewModel::save)
+    var pendingTrace by rememberSaveable { mutableStateOf<String?>(null) }
+    val saveTrace = rememberLauncherForActivityResult(
+        remember { CreateLocalEvidenceDocument("application/octet-stream") },
+    ) { uri ->
+        val id = pendingTrace
+        pendingTrace = null
+        if (id != null && uri != null) viewModel.savePerfetto(id, uri)
+    }
 
     LaunchedEffect(viewModel, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -171,7 +180,7 @@ internal fun FrozenReplayScreen(viewModel: FrozenReplayViewModel, onBack: () -> 
                     }
                     SectionHeading("Save on this device")
                     Text(
-                        "Measurements include timing and available device readings. Choose whether to keep the new replies too.",
+                        "Measurements include a Perfetto trace of model phases and available device readings. Choose whether to keep the new replies too.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     if (BuildConfig.DIAGNOSTIC) Text(SYSTEM_TRACE_DISCLOSURE, style = MaterialTheme.typography.bodySmall)
@@ -241,6 +250,14 @@ internal fun FrozenReplayScreen(viewModel: FrozenReplayViewModel, onBack: () -> 
                         onClick = { viewModel.cancel(entry.id) },
                     )
                     if (it.canInspect) {
+                        it.perfetto?.let(::traceCoverageMessage)?.let { warning -> Text(warning) }
+                        if (it.canExportTrace) SecondaryAction(
+                            "Save Perfetto trace…", enabled = !state.busy && !entry.stale && pendingTrace == null,
+                            onClick = {
+                                pendingTrace = entry.id
+                                saveTrace.launch("trollm-rerun-${entry.id}.pftrace")
+                            },
+                        )
                         SecondaryAction("Review measurements", enabled = !state.busy,
                             onClick = { viewModel.review(entry.id, includeContent = false) })
                         if (it.contentCaptured) SecondaryAction("Review with replies", enabled = !state.busy,

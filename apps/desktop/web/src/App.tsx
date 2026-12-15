@@ -6,13 +6,54 @@ import { History, ImportFlow, Library } from "./Library";
 import { emptyDraft, Prepare, type Draft } from "./Preparation";
 import { RunView } from "./RunView";
 import { readPendingStart, readToken, savePendingStart, saveToken, type PendingStart } from "./session";
+import fuzz from "./trollm_fuzz.webp";
 
 const knownStartRejections = new Set([
   "FLOW_NOT_FOUND", "FLOW_NOT_READY", "INVALID_INPUT", "INVALID_REQUEST",
-  "REQUEST_ID_CONFLICT", "RUN_ACTIVE", "SESSION_REQUIRED", "UNSUPPORTED_PROFILE",
+  "REQUEST_ID_CONFLICT", "RUN_ACTIVE", "SESSION_REQUIRED", "UNSUPPORTED_PROFILE", "TRACE_DISABLED",
 ]);
 const signInAutocomplete = "current-password";
 const loadBootstrap = (signal: AbortSignal) => request<Bootstrap>("/bootstrap", { signal });
+
+const themeKey = "trollm.desktop.theme";
+
+function ThemePicker() {
+  const [theme, setTheme] = useState(() => {
+    try {
+      const saved = localStorage.getItem(themeKey);
+      if (saved === "light" || saved === "dark") return saved;
+    } catch {
+      // The system setting is available even with browser storage disabled.
+    }
+    return "system";
+  });
+  useEffect(() => {
+    const system = window.matchMedia("(prefers-color-scheme: dark)");
+    function apply() {
+      const dark = theme === "system" ? system.matches : theme === "dark";
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+    }
+    apply();
+    system.addEventListener("change", apply);
+    return () => system.removeEventListener("change", apply);
+  }, [theme]);
+
+  return <label className="theme-picker">
+    <select aria-label="Color theme" value={theme} onChange={(event) => {
+      const choice = event.target.value;
+      setTheme(choice);
+      try {
+        localStorage.setItem(themeKey, choice);
+      } catch {
+        // The choice still applies to this page.
+      }
+    }}>
+      <option value="system">System</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+    </select>
+  </label>;
+}
 
 function Frame({
   bootstrap, route, signOut, children,
@@ -24,6 +65,8 @@ function Frame({
 }) {
   const content = useRef<HTMLElement>(null);
   const previous = useRef(route);
+  const brand = <><img src={fuzz} width="44" height="44" alt="" />trollm<span>Desktop</span></>;
+  const viewingHistory = route === "#history" || route?.startsWith("#run/");
 
   useEffect(() => {
     if (previous.current !== route) {
@@ -40,11 +83,10 @@ function Frame({
     }}>Skip to content</a>
     <header className="top-bar">
       <div className="shell bar-content">
-        {signOut ? <a className="brand" href="#">trollm<span>Desktop</span></a> :
-          <div className="brand">trollm<span>Desktop</span></div>}
+        {signOut ? <a className="brand" href="#">{brand}</a> : <div className="brand">{brand}</div>}
         {signOut && <nav aria-label="Main navigation">
-          <a href="#" aria-current={route === "" ? "page" : undefined}>Flows</a>
-          <a href="#history" aria-current={route === "#history" ? "page" : undefined}>History</a>
+          <a href="#" aria-current={viewingHistory ? undefined : route === "" ? "page" : "location"}>Flows</a>
+          <a href="#history" aria-current={route === "#history" ? "page" : viewingHistory ? "location" : undefined}>History</a>
         </nav>}
         <div className="bar-actions">
           {bootstrap && <div className={`backend ${bootstrap.backend}`}>
@@ -54,6 +96,7 @@ function Frame({
               bootstrap.backend === "llama" ? "Local models" :
               bootstrap.backend === "stub" ? "Simulated models" : "Models unavailable"}
           </div>}
+          <ThemePicker />
           {signOut && <button className="sign-out quiet" onClick={signOut}>Sign out</button>}
         </div>
       </div>
@@ -168,7 +211,7 @@ function Desktop({
     setPending(next);
   }
 
-  async function start(flowSha256: string, input: string, recordToolCalls: boolean) {
+  async function start(flowSha256: string, input: string, recordToolCalls: boolean, recordPerfetto: boolean) {
     if (pendingRef.current) return "Review the earlier start in run history.";
     let newRequest: PendingStart;
     try {
@@ -180,7 +223,11 @@ function Desktop({
     setStarting(true);
     try {
       const run = await api<Pick<Run, "id" | "phase">>("/runs", {
-        ...json("POST", { ...newRequest, input, ...(recordToolCalls ? { recordToolCalls } : {}) }),
+        ...json("POST", {
+          ...newRequest, input,
+          ...(recordToolCalls && { recordToolCalls }),
+          ...(recordPerfetto && { recordPerfetto }),
+        }),
         signal: AbortSignal.timeout(30_000),
       });
       if (!run?.id) throw new Error("No run ID");
@@ -212,7 +259,8 @@ function Desktop({
   } else if (route.kind === "flow" && route.id) {
     body = <Prepare key={route.id} api={api} sha={route.id} draft={drafts.get(route.id) ?? emptyDraft}
       updateDraft={(draft) => setDrafts((old) => new Map(old).set(route.id, draft))}
-      pending={!!pending} starting={starting} start={(input, recordToolCalls) => start(route.id, input, recordToolCalls)} />;
+      pending={!!pending} starting={starting}
+      start={(input, tools, perfetto) => start(route.id, input, tools, perfetto)} />;
   } else if (route.kind === "inspect" && route.id) {
     body = <Inspect key={route.id} api={api} sha={route.id} title={title(route.id)} />;
   } else if (route.kind === "run" && route.id) {

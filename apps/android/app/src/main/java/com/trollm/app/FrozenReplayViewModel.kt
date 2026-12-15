@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.trollm.app.ui.saveTraceFile
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -332,6 +333,12 @@ internal class FrozenReplayViewModel(private val application: Application) : And
             checkNotNull(application.contentResolver.openOutputStream(uri, "wt")).use(report::writeTo)
             return@perform { current -> current.copy(message = "Rerun report saved.") }
         }
+    }
+
+    fun savePerfetto(id: String, uri: Uri) = perform("The Perfetto trace could not be saved.") {
+        require(uri.scheme == ContentResolver.SCHEME_CONTENT)
+        saveTraceFile(application, uri) { runtime.openFrozenPerfetto(id) }
+        return@perform { current -> current.copy(message = "Perfetto trace saved.") }
     }
 
     private fun readStatus(id: String): FrozenReplayStatus =

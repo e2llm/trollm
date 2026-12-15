@@ -210,6 +210,13 @@ class FrozenReplayProtocolTest {
         assertFalse(running.canInspect)
         val cancelled = FrozenReplayStatus.parse(runId, status("cancelled", false))
         val interrupted = FrozenReplayStatus.parse(runId, status("interrupted", false))
+        assertFalse(interrupted.canExportTrace)
+        fun traced(state: String, active: Boolean, workers: Int) = FrozenReplayStatus.parse(
+            runId, JSONObject(status(state, active)).put("perfetto", JSONObject().put("workers", workers)).toString(),
+        )
+        assertTrue(traced("interrupted", false, 1).canExportTrace)
+        assertFalse(traced("succeeded", false, 0).canExportTrace)
+        assertFalse(traced("running", true, 1).canExportTrace)
         assertEquals(FrozenReplayState.CANCELLED, cancelled.state)
         assertEquals(FrozenReplayState.INTERRUPTED, interrupted.state)
         assertFalse(interrupted.canCancel)

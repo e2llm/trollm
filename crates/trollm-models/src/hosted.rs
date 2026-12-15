@@ -515,7 +515,15 @@ impl ModelSlot for HostedModel {
         true
     }
 
-    fn generate(&mut self, mut req: GenerateRequest) -> Result<GenerateResponse> {
+    fn generate(&mut self, req: GenerateRequest) -> Result<GenerateResponse> {
+        self.generate_with_timing(req, None)
+    }
+
+    fn generate_with_timing(
+        &mut self,
+        mut req: GenerateRequest,
+        timing: Option<&mut crate::ModelCallTiming>,
+    ) -> Result<GenerateResponse> {
         let mut observed = HostedGeneration {
             profile_sha256: self.pin.profile_sha256.clone(),
             endpoint_sha256: self.pin.endpoint_sha256.clone(),
@@ -556,6 +564,9 @@ impl ModelSlot for HostedModel {
             req.max_tokens = req.max_tokens.min(self.context_tokens);
             observed.requested_output_tokens = Some(req.max_tokens);
             observed.tool_grammar_sent = req.grammar_gbnf.is_some();
+            let request = timing
+                .as_deref()
+                .and_then(|t| t.observer.begin("Hosted request"));
             let started = Instant::now();
             let response = self.runtime.block_on(async {
                 tokio::time::timeout(timeout, self.complete(&req))
@@ -563,8 +574,13 @@ impl ModelSlot for HostedModel {
                     .map_err(|_| anyhow!("hosted model request deadline exceeded"))?
             });
             observed.request_elapsed_ms = Some(started.elapsed().as_millis() as u64);
+            drop(request);
+            let response = response?;
+            let _validation = timing
+                .as_deref()
+                .and_then(|t| t.observer.begin("Hosted response validation"));
             let (text, usage, finish) =
-                self.validate_response(response?, req.max_tokens, &mut observed)?;
+                self.validate_response(response, req.max_tokens, &mut observed)?;
             if usage.total_tokens > self.context_tokens {
                 observed.context_limit_exceeded = true;
                 return Ok((String::new(), usage, FinishReason::Length));

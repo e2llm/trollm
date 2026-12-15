@@ -1,0 +1,1 @@
+Save a Perfetto trace from run history or a saved prompt rerun. Follow model loading, generation, tool calls, waits and device readings on one timeline. Choose Measurements only before starting a flow to capture timings without saving model text.

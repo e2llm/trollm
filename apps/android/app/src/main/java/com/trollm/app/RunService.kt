@@ -22,6 +22,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -156,6 +157,9 @@ class RunService : Service() {
             var cursor = 0uL
             var previousText = getString(R.string.notification_run_active)
             val backoff = RunObservationBackoff()
+            val sampler = startHardwareSampler {
+                DeviceDiagnostics.sample(applicationContext, runtime, runId)
+            }
             while (isActive) {
                 // A repeated start can change the generation without replacing
                 // this observer. Snapshot it for each fresh read, not just once.
@@ -163,9 +167,6 @@ class RunService : Service() {
                     observationVersions[runId].takeUnless { destroyed }
                 } ?: break
                 val presentation = runCatching {
-                    runCatching {
-                        DeviceDiagnostics.sample(applicationContext, runtime, runId)
-                    }
                     if (frozen) {
                         val status = FrozenReplayStatus.parse(runId, runtime.frozenReplayStatus(runId))
                         val text = if (status.planned == 1) {
@@ -206,6 +207,8 @@ class RunService : Service() {
                 }
                 delay(backoff.afterRead(presentation != null))
             }
+            // A resumed observer must never share ownership of sensor polling.
+            sampler.cancelAndJoin()
             withContext(Dispatchers.Main) {
                 if (destroyed) return@withContext
                 // Resume may restart observation while a paused observer is

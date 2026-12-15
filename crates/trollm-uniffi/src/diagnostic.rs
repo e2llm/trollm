@@ -158,7 +158,7 @@ pub(crate) struct Consent {
 
 pub(crate) struct WorkerDiagnostic {
     pub(crate) level: DiagnosticLevel,
-    id: String,
+    pub(crate) id: String,
     run_id: String,
     flow_sha: String,
     installation_sha256: String,
@@ -166,14 +166,14 @@ pub(crate) struct WorkerDiagnostic {
     device: DiagnosticDevice,
     resumed: bool,
     start: Instant,
-    timeline: OnceLock<Timeline>,
+    pub(crate) timeline: OnceLock<Arc<Timeline>>,
     checkpointed: AtomicBool,
     checkpoint_failed: AtomicBool,
     evaluation: Option<DiagnosticEvaluation>,
     model_check: bool,
     journal_start: Option<[Option<u64>; 2]>,
     archive_starts: [Option<u64>; 2],
-    archive_budget: DiagnosticArchiveBudget,
+    pub(crate) archive_budget: DiagnosticArchiveBudget,
     archive: Mutex<Option<Archive>>,
     archive_failed: AtomicBool,
 }
@@ -236,26 +236,6 @@ impl WorkerDiagnostic {
             archive_budget: consent.budget,
             archive: Mutex::new(None),
             archive_failed: AtomicBool::new(false),
-        }
-    }
-
-    pub(crate) fn start_timeline(
-        self: &Arc<Self>,
-        run_dir: &Path,
-    ) -> Option<trollm_core::hardware_timeline::Sink> {
-        let timeline = Timeline::create(run_dir, &self.run_id, &self.id).ok()?;
-        self.timeline.set(timeline).ok()?;
-        let worker = self.clone();
-        Some(Arc::new(move |boundary| {
-            if let Some(timeline) = worker.timeline.get() {
-                timeline.boundary(boundary);
-            }
-        }))
-    }
-
-    pub(crate) fn finish_timeline(&self, complete: bool) {
-        if let Some(timeline) = self.timeline.get() {
-            timeline.close(complete);
         }
     }
 
@@ -1064,7 +1044,9 @@ impl TrollmRuntime {
     }
 
     pub fn hardware_timeline_sampling_worker(&self, run_id: String) -> Option<String> {
-        let worker = self.diagnostic_worker(&run_id)?;
+        let Some(worker) = self.diagnostic_worker(&run_id) else {
+            return self.frozen_timeline_sampling_worker(&run_id);
+        };
         worker
             .timeline
             .get()?
@@ -1123,13 +1105,12 @@ impl TrollmRuntime {
         started_ns: u64,
         readings: Vec<HardwareReading>,
     ) {
-        if let Some(worker) = self
-            .diagnostic_worker(&run_id)
-            .filter(|worker| worker.id == worker_id)
-        {
-            if let Some(timeline) = worker.timeline.get() {
+        if let Some(worker) = self.diagnostic_worker(&run_id) {
+            if let Some(timeline) = worker.timeline.get().filter(|_| worker.id == worker_id) {
                 timeline.poll(started_ns, readings);
             }
+        } else {
+            self.record_frozen_timeline_poll(&run_id, &worker_id, started_ns, readings);
         }
     }
 

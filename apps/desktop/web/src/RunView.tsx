@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { json, message, runPath, type Api, type Run, type RunEvent, type RunUpdates } from "./api";
+import { json, message, runPath, type Api, type PerfettoInfo, type Run, type RunEvent, type RunUpdates } from "./api";
 import { PageTitle, Problem, ReadFailure, runLabel, useResource } from "./common";
 
 const retainedEvents = 160;
@@ -120,9 +120,95 @@ export function RunView({ api, id, title }: { api: Api; id: string; title: (sha:
       </section>}
       {error && <Problem>{error}</Problem>}
       {run.error && run.error !== "Cancelled." && <Problem>{run.error}</Problem>}
+      {!run.workerActive && <PerfettoPanel key={run.lastSeq} api={api} id={id} />}
       <Activity events={observation.events} omitted={observation.omitted} more={observation.hasMore} />
     </>}
   </>;
+}
+
+function PerfettoPanel({ api, id }: { api: Api; id: string }) {
+  const path = `${runPath(id)}/perfetto`;
+  const load = useCallback((signal: AbortSignal) => api<PerfettoInfo>(`${path}/info`, { signal }), [api, path]);
+  const trace = useResource(load);
+  const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [error, setError] = useState("");
+  const download = useRef<AbortController | null>(null);
+  useEffect(() => () => download.current?.abort(), []);
+
+  async function saveTrace() {
+    if (download.current) return;
+    const controller = new AbortController();
+    download.current = controller;
+    setBusy(true);
+    setError("");
+    try {
+      const blob = await api<Blob>(path, {
+        signal: controller.signal,
+        headers: { Accept: "application/octet-stream" },
+      });
+      if (controller.signal.aborted) return;
+      if (!blob.size) {
+        setError("The trace file was empty. Try exporting it again.");
+        return;
+      }
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `trollm-${id}.pftrace`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch (error) {
+      if (!controller.signal.aborted) setError(message(error));
+    } finally {
+      download.current = null;
+      setBusy(false);
+    }
+  }
+
+  async function deleteTrace() {
+    setBusy(true);
+    setError("");
+    try {
+      await api(path, { method: "DELETE" });
+      trace.refresh();
+    } catch (error) {
+      setError(message(error));
+    } finally {
+      setBusy(false);
+      setConfirmDelete(false);
+    }
+  }
+
+  const info = trace.value;
+  if (trace.error) return <ReadFailure text={`Trace information unavailable. ${trace.error}`} retry={trace.refresh} />;
+  if (!info || info.active || (!info.workers && !info.unavailable)) return null;
+  const partial = info.incompleteWorkers || info.droppedBoundaries || info.droppedPolls;
+  return <section className="panel panel-stack" aria-labelledby="trace-heading">
+    <div className="section-heading">
+      <h2 id="trace-heading">Perfetto trace</h2>
+      <div className="actions">
+        {info.workers > 0 && <button className="secondary compact" disabled={busy || trace.loading || confirmDelete}
+          onClick={() => void saveTrace()}>Download Perfetto trace</button>}
+        {!confirmDelete && <button className="quiet compact" disabled={busy || trace.loading}
+          onClick={() => setConfirmDelete(true)}>Delete trace…</button>}
+      </div>
+    </div>
+    {info.workers > 0 && <p className="muted">
+      Saved activity from {info.workers} {info.workers === 1 ? "worker" : "workers"}.
+      Open the .pftrace file in Perfetto to inspect the timeline.
+    </p>}
+    {info.unavailable && <p className="notice">Some trace data could not be recorded or read.</p>}
+    {!!partial && <p className="notice">Partial trace · Incomplete workers {info.incompleteWorkers}
+      {" · "}Known dropped events {info.droppedBoundaries} · Missed polls {info.droppedPolls}</p>}
+    {confirmDelete && <div className="notice">
+      <p>Delete this run’s local trace data and stop recording on future resumes?</p>
+      <div className="actions">
+        <button className="danger" disabled={busy} onClick={() => void deleteTrace()}>Delete trace</button>
+        <button className="secondary" disabled={busy} onClick={() => setConfirmDelete(false)}>Keep trace</button>
+      </div>
+    </div>}
+    {error && <Problem>{error}</Problem>}
+  </section>;
 }
 
 function statusText(phase: Run["phase"]) {

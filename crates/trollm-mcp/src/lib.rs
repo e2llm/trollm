@@ -20,6 +20,7 @@ pub mod policy;
 pub mod preparation;
 pub mod private_guard;
 mod schema;
+pub mod trace;
 pub mod transport;
 
 pub use cache::{CacheMeta, CacheStore};

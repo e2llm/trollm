@@ -60,6 +60,7 @@ mod enabled {
     }
 
     struct Completion {
+        preparation_id: Option<u64>,
         result: Option<Result<PreparedWeights, String>>,
         diagnostics: Option<GenerationDiagnostics>,
     }
@@ -92,6 +93,7 @@ mod enabled {
             );
             let shared = Arc::new(Shared {
                 state: Mutex::new(Completion {
+                    preparation_id: None,
                     result: None,
                     diagnostics: None,
                 }),
@@ -118,10 +120,23 @@ mod enabled {
             self.pending.sort_by_key(|job| job.lazy.slot != "coder");
             for job in self.pending.drain(..) {
                 let stop = self.stop.clone();
+                let parent_id = trace::current_parent_id();
                 self.workers.push(
                     std::thread::Builder::new()
                         .name(format!("trollm-prepare-{}", job.lazy.slot))
                         .spawn(move || {
+                            let preparation = job.lazy.timeline.as_ref().and_then(|sink| {
+                                Span::phase(
+                                    sink,
+                                    "preparation",
+                                    "Prepare model",
+                                    Identity {
+                                        slot: Some(trace::authored_id(&job.lazy.slot)),
+                                        parent_id,
+                                        ..Identity::default()
+                                    },
+                                )
+                            });
                             let mut diagnostics = GenerationDiagnostics {
                                 preparation_async: Some(true),
                                 ..Default::default()
@@ -141,7 +156,18 @@ mod enabled {
                                 .lock()
                                 .unwrap()
                                 .remove(&job.shared.slot);
+                            let preparation_id = preparation.as_ref().map(Span::id);
+                            if let Some(span) = preparation {
+                                span.finish(
+                                    trace::boottime_ns(),
+                                    Details {
+                                        returned: Some(result.is_ok()),
+                                        ..Details::default()
+                                    },
+                                );
+                            }
                             let mut state = job.shared.state.lock().unwrap();
+                            state.preparation_id = preparation_id;
                             state.diagnostics = Some(diagnostics);
                             state.result = Some(result);
                             job.shared.ready.notify_all();
@@ -306,6 +332,23 @@ mod enabled {
             let budget = GenerationBudget::new(req.max_duration);
             let waiting = Instant::now();
             let was_waiting = self.loaded.is_none() && self.failure.is_none();
+            let wait_span = self
+                .shared
+                .ctl
+                .timeline
+                .get()
+                .filter(|_| was_waiting)
+                .and_then(|sink| {
+                    Span::phase(
+                        sink,
+                        "model_phase",
+                        "Wait for prepared model",
+                        Identity {
+                            slot: Some(trace::authored_id(&self.shared.slot)),
+                            ..Identity::default()
+                        },
+                    )
+                });
             let mut diagnostics = GenerationDiagnostics::default();
             let result = (|| {
                 loop {
@@ -333,6 +376,24 @@ mod enabled {
                     let mut state = self.shared.state.lock().unwrap();
                     if let Some(result) = state.result.take() {
                         diagnostics = state.diagnostics.take().unwrap_or_default();
+                        let parent_id = state.preparation_id;
+                        drop(state);
+                        if let Some(sink) = self.shared.ctl.timeline.get() {
+                            trace::instant(
+                                sink,
+                                "model_phase",
+                                "Preparation received",
+                                Identity {
+                                    slot: Some(trace::authored_id(&self.shared.slot)),
+                                    parent_id,
+                                    ..Identity::default()
+                                },
+                                Details {
+                                    returned: Some(result.is_ok()),
+                                    ..Details::default()
+                                },
+                            );
+                        }
                         diagnostics.preparation_wait_ms =
                             Some(waiting.elapsed().as_millis() as u64);
                         match result {
@@ -365,6 +426,7 @@ mod enabled {
                 if was_waiting {
                     diagnostics.preparation_wait_ms = Some(waiting.elapsed().as_millis() as u64);
                 }
+                drop(wait_span);
                 req.max_duration = budget.remaining();
                 self.loaded
                     .as_mut()

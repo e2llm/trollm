@@ -275,7 +275,7 @@ export function Prepare({
   updateDraft: (draft: Draft) => void;
   pending: boolean;
   starting: boolean;
-  start: (input: string, recordToolCalls: boolean) => Promise<string>;
+  start: (input: string, recordToolCalls: boolean, recordPerfetto: boolean) => Promise<string>;
 }) {
   const load = useCallback((signal: AbortSignal) => api<Preparation>(flowPath(sha), { signal }), [api, sha]);
   const resource = useResource(load, pollPreparation);
@@ -283,6 +283,7 @@ export function Prepare({
   const [error, setError] = useState("");
   const [validation, setValidation] = useState(false);
   const [recordToolCalls, setRecordToolCalls] = useState(false);
+  const [recordPerfetto, setRecordPerfetto] = useState(false);
   const markChanging = (change: boolean) => setChanging((count) => count + (change ? 1 : -1));
 
   useEffect(() => {
@@ -292,6 +293,7 @@ export function Prepare({
   }, [resource.refresh]);
 
   const preparation = resource.value;
+  const traceAllowed = preparation?.flow.setup?.diagnosticCapture !== "off";
   const input = preparation?.flow.setup?.input;
   const fields = input?.fields;
   const ready = !!preparation?.canStart && !resource.loading && !resource.error && !changing;
@@ -317,7 +319,7 @@ export function Prepare({
       setError("Shorten the input to at most 64 KiB.");
       return;
     }
-    setError(await start(raw, recordToolCalls));
+    setError(await start(raw, recordToolCalls, traceAllowed && recordPerfetto));
   }
 
   return <>
@@ -374,6 +376,18 @@ export function Prepare({
             <p className="muted" id="recording-storage">
               Keeps tool arguments, results and artifacts in this run’s local files. They can contain private data.
             </p>
+            {traceAllowed && <>
+              <label className="recording-choice">
+                <input type="checkbox" checked={recordPerfetto} disabled={starting || pending}
+                  aria-describedby="perfetto-storage" onChange={(event) => setRecordPerfetto(event.target.checked)}
+                />
+                <span>Record a Perfetto trace</span>
+              </label>
+              <p className="muted" id="perfetto-storage">
+                Saves step IDs, tool names and timings on this computer, up to 96 MiB per worker.
+                Recording continues on Resume. Download the trace from History.
+              </p>
+            </>}
             <div className="actions">
               <button disabled={!ready || pending || starting}>{starting ? "Starting…" : "Start run"}</button>
               {ready && !starting && !pending && <span className="muted">Ready to run</span>}

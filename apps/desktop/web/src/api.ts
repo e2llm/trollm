@@ -22,6 +22,7 @@ export interface Flow {
   description: string;
   version: number;
   setup: {
+    diagnosticCapture?: "off" | "receipts" | "content";
     input?: { label: string; placeholder?: string; fields?: InputField[] };
     connections: Record<string, { url: string; auth: "anonymous" | "bearer" | "oauth" }>;
   } | null;
@@ -81,6 +82,16 @@ export interface RunUpdates {
   nextSeq: number;
 }
 
+export interface PerfettoInfo {
+  workers: number;
+  bytes: number;
+  incompleteWorkers: number;
+  droppedPolls: number;
+  droppedBoundaries: number;
+  active: boolean;
+  unavailable: boolean;
+}
+
 export interface InspectionNode {
   kind: "task" | "foreach" | "end";
   taskRef?: string | null;
@@ -133,6 +144,12 @@ export async function request<T>(
       response.status,
       body?.error?.code ?? "",
     );
+  }
+  if (headers.get("Accept") === "application/octet-stream") {
+    if (response.headers.get("Content-Type") !== "application/octet-stream") {
+      throw new ApiError("The desktop service returned an invalid trace.", response.status, "INVALID_TRACE");
+    }
+    return (await response.blob()) as T;
   }
   return (await response.json()) as T;
 }

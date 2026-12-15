@@ -78,17 +78,21 @@ async fn login(app: &Router) -> String {
 }
 
 fn bundle(selected: bool, pausing: bool) -> (String, Vec<u8>) {
-    calculation_bundle(selected, pausing, None)
+    calculation_bundle(selected, pausing, None, None)
 }
 
 fn calculation_bundle(
     selected: bool,
     pausing: bool,
     connection: Option<(&str, &str)>,
+    diagnostic_capture: Option<&str>,
 ) -> (String, Vec<u8>) {
     let mut setup = json!({"format":"trollm.flow-setup.v1","title":"Direct calculation fixture","models":{},"input":{"fields":[{"key":"left","label":"Left","required":true},{"key":"right","label":"Right","required":true},{"key":"budget","label":"Budget","required":true}]}});
     let mut plan =
         include_str!("../../../../flows/examples/direct-calculation.flow.yaml").to_owned();
+    if let Some(level) = diagnostic_capture {
+        setup["diagnosticCapture"] = json!(level);
+    }
     if let Some((endpoint, auth)) = connection {
         setup["connections"] = json!({"fixture":{"url":endpoint,"auth":auth}});
         plan = plan.replace(
@@ -378,6 +382,7 @@ async fn starts_verified_direct_flow_once_and_fences_pending_receipts_after_rest
     );
     let mut explicit_off = start.clone();
     explicit_off["recordToolCalls"] = json!(false);
+    explicit_off["recordPerfetto"] = json!(false);
     let duplicate = send(
         &app,
         request("POST", "/api/runs", Some(&token), Some(explicit_off)),
@@ -410,6 +415,22 @@ async fn starts_verified_direct_flow_once_and_fences_pending_receipts_after_rest
     let unrecorded = fs::read_to_string(run_dir.join("events.jsonl")).unwrap();
     assert!(!unrecorded.contains("toolRecording"));
     assert!(!run_dir.join("tool-recording").exists());
+    let trace = format!("/api/runs/{}/perfetto", first["id"].as_str().unwrap());
+    let (_, info) = send(
+        &app,
+        request("GET", &format!("{trace}/info"), Some(&token), None),
+    )
+    .await;
+    assert_eq!(info["workers"], 0);
+    let mut trace_request = start.clone();
+    trace_request["recordPerfetto"] = json!(true);
+    let (status, value) = send(
+        &app,
+        request("POST", "/api/runs", Some(&token), Some(trace_request)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(value["error"]["code"], "REQUEST_ID_CONFLICT");
     let mut request_with_consent = start.clone();
     request_with_consent["recordToolCalls"] = json!(true);
     let (status, value) = send(
@@ -477,7 +498,7 @@ async fn start_consent_records_verified_calls_and_is_restored_on_cold_resume() {
     let (status, imported) = send(&app, import_request(&token, archive)).await;
     assert_eq!(status, StatusCode::OK, "{imported}");
     let input = json!({"left":"39.99","right":"40.10","budget":"80"}).to_string();
-    let start = json!({"requestId":START_ID,"flowSha256":sha,"input":input,"recordToolCalls":true});
+    let start = json!({"requestId":START_ID,"flowSha256":sha,"input":input,"recordToolCalls":true,"recordPerfetto":true});
     let (status, started) = send(
         &app,
         request("POST", "/api/runs", Some(&token), Some(start.clone())),
@@ -504,6 +525,11 @@ async fn start_consent_records_verified_calls_and_is_restored_on_cold_resume() {
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(value["error"]["code"], "REQUEST_ID_CONFLICT");
     wait_for_pause(&app, &token, &uri).await;
+    let trace = format!("{uri}/perfetto");
+    for method in ["GET", "DELETE"] {
+        let (status, _) = send(&app, request(method, &trace, Some(&token), None)).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+    }
 
     // Copy the parked run to reproduce a cold worker without killing the test host.
     copy_tree(&live, &restart);
@@ -550,6 +576,72 @@ async fn start_consent_records_verified_calls_and_is_restored_on_cold_resume() {
     assert_eq!(summary["capturedCalls"], 2);
     assert_eq!(summary["completeResults"], 2);
     assert_eq!(summary["uncertainMutation"], false);
+
+    let info_uri = format!("{trace}/info");
+    for (method, path) in [("GET", &info_uri), ("GET", &trace), ("DELETE", &trace)] {
+        let (status, _) = send(&app, request(method, path, None, None)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    let (_, info) = send(&app, request("GET", &info_uri, Some(&token), None)).await;
+    assert_eq!(info["workers"], 2, "{info}");
+    assert_eq!(info["incompleteWorkers"], 1, "{info}");
+    let download = app
+        .clone()
+        .oneshot(request("GET", &trace, Some(&token), None))
+        .await
+        .unwrap();
+    assert_eq!(download.status(), StatusCode::OK);
+    assert_eq!(
+        download.headers()[header::CONTENT_TYPE],
+        "application/octet-stream"
+    );
+    assert_eq!(download.headers()[header::CACHE_CONTROL], "no-store");
+    assert!(download.headers()[header::CONTENT_DISPOSITION]
+        .to_str()
+        .unwrap()
+        .contains(".pftrace"));
+    let (status, error) = send(&app, request("GET", &trace, Some(&token), None)).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(error["error"]["code"], "TRACE_BUSY");
+    let bytes = download.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(bytes.first(), Some(&10)); // Trace.packet field
+    let trace_text = String::from_utf8_lossy(&bytes);
+    assert!(trace_text.contains("local.calculate"));
+    assert!(!trace_text.contains("39.99"));
+    let (status, _) = send(&app, request("DELETE", &trace, Some(&token), None)).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, info) = send(&app, request("GET", &info_uri, Some(&token), None)).await;
+    assert_eq!(info["workers"], 0);
+    assert_eq!(Recording::journal_sha256(&source).unwrap(), digest);
+    assert!(Recording::load(&source, &digest).is_ok());
+}
+
+#[tokio::test]
+async fn perfetto_capture_obeys_flow_ceiling_before_starting() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("desktop");
+    let app = open(&path);
+    let token = login(&app).await;
+    let (sha, archive) = calculation_bundle(false, false, None, Some("off"));
+    let (status, imported) = send(&app, import_request(&token, archive)).await;
+    assert_eq!(status, StatusCode::OK, "{imported}");
+    let start = json!({
+        "requestId": START_ID, "flowSha256": sha,
+        "input": r#"{"left":"39.99","right":"40.10","budget":"80"}"#,
+        "recordPerfetto": true,
+    });
+    let (status, error) = send(
+        &app,
+        request("POST", "/api/runs", Some(&token), Some(start)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error["error"]["code"], "TRACE_DISABLED");
+    assert_eq!(
+        fs::read_dir(path.join("start-requests")).unwrap().count(),
+        0
+    );
+    assert_eq!(fs::read_dir(path.join("trollm/runs")).unwrap().count(), 0);
 }
 
 #[tokio::test]
@@ -791,7 +883,7 @@ async fn cold_resume_uses_the_original_manual_generation_and_refuses_a_replaceme
     let app = open(&live);
     let token = login(&app).await;
     save_fixture_bearer(&app, &token).await;
-    let (sha, archive) = calculation_bundle(false, true, Some((FIXTURE_ENDPOINT, "bearer")));
+    let (sha, archive) = calculation_bundle(false, true, Some((FIXTURE_ENDPOINT, "bearer")), None);
     let (status, imported) = send(&app, import_request(&token, archive)).await;
     assert_eq!(status, StatusCode::OK, "{imported}");
     let start = json!({
@@ -901,7 +993,8 @@ async fn configured_public_endpoint_starts_and_resumes_without_the_saved_bearer(
     let app = open(&live);
     let token = login(&app).await;
     save_fixture_bearer(&app, &token).await;
-    let (sha, archive) = calculation_bundle(false, true, Some((PUBLIC_ENDPOINT, "anonymous")));
+    let (sha, archive) =
+        calculation_bundle(false, true, Some((PUBLIC_ENDPOINT, "anonymous")), None);
     let (status, imported) = send(&app, import_request(&token, archive)).await;
     assert_eq!(status, StatusCode::OK, "{imported}");
     let (status, details) = send(

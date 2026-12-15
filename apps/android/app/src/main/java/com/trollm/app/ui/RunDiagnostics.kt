@@ -77,13 +77,22 @@ private fun DiagnosticLevel.label() = when (this) {
 
 private fun DiagnosticLevel.description() = when (this) {
     DiagnosticLevel.OFF -> "Keep the answer and normal run history."
-    DiagnosticLevel.RECEIPTS -> "Save timings and device readings such as memory, temperature, and battery."
-    DiagnosticLevel.CONTENT -> "Also save model prompts and replies, which may include inputs, tool results, and run details."
+    DiagnosticLevel.RECEIPTS -> "Save a Perfetto trace with step timings, memory, temperature and battery readings."
+    DiagnosticLevel.CONTENT -> "Save the trace and a separate record of prompts and replies, which may include inputs and tool results."
 }
 
 private fun DiagnosticArchiveBudget.label() = when (this) {
     DiagnosticArchiveBudget.COMPACT -> "Compact"
     DiagnosticArchiveBudget.EXTENDED -> "Extended"
+}
+
+internal fun traceStorageDescription(budget: DiagnosticArchiveBudget, level: DiagnosticLevel): String {
+    val content = level == DiagnosticLevel.CONTENT
+    val (trace, archive) = when (budget) {
+        DiagnosticArchiveBudget.COMPACT -> 12 to (if (content) 5 else 1)
+        DiagnosticArchiveBudget.EXTENDED -> 96 to (if (content) 64 else 4)
+    }
+    return "Up to $trace MiB for the timeline and $archive MiB for the archive per worker."
 }
 
 internal fun diagnosticCaptureCeiling(requested: String?): DiagnosticLevel = when (requested) {
@@ -130,7 +139,8 @@ internal fun DiagnosticConsent(
             Text("This flow can save measurements only.")
         }
         if (effective != DiagnosticLevel.OFF) {
-            Text("Saved in this app. You choose what to share.", style = MaterialTheme.typography.bodySmall)
+            Text("Saved in this app. Export the Perfetto trace from run history when the worker stops.",
+                style = MaterialTheme.typography.bodySmall)
             DisclosureRow("Storage options", showStorage) { showStorage = !showStorage }
             if (showStorage) DiagnosticSelector(
                 title = "Storage limit",
@@ -139,11 +149,7 @@ internal fun DiagnosticConsent(
                 enabled = enabled,
             ) { close ->
                 DiagnosticArchiveBudget.entries.forEach { choice ->
-                    val limitMiB = when (choice) {
-                        DiagnosticArchiveBudget.COMPACT -> if (effective == DiagnosticLevel.CONTENT) 5 else 1
-                        DiagnosticArchiveBudget.EXTENDED -> if (effective == DiagnosticLevel.CONTENT) 64 else 4
-                    }
-                    DiagnosticChoice("${choice.label()} · up to $limitMiB MiB", budget == choice, enabled) {
+                    DiagnosticChoice(choice.label(), budget == choice, enabled, traceStorageDescription(choice, effective)) {
                         onBudgetChange(choice)
                         close()
                     }
@@ -315,7 +321,7 @@ internal fun RunDiagnosticPanel(
         }
     }
     val report = remember(receipts) { receipts?.let { JSONObject(it) } }
-    HardwareTimelineExport(runtime, runId, active, refresh)
+    HardwareTimelineExport(runtime, runId, active.takeIf { lastSeq != null }, refresh)
     val hasText = report?.optString("level") == "content"
     val modelCheck = report?.optJSONObject("modelCheck")
         ?.takeIf { it.optString("format") == "trollm.android-model-check.v1" }
@@ -393,11 +399,12 @@ internal fun RunDiagnosticPanel(
                 Column(Modifier.selectableGroup()) {
                     DiagnosticChoice(
                         DiagnosticLevel.RECEIPTS.label(), selectedLevel == DiagnosticLevel.RECEIPTS, true,
-                        DiagnosticLevel.RECEIPTS.description(),
+                        "Export timings, device information and available readings as JSON.",
                     ) { exportLevel = DiagnosticLevel.RECEIPTS }
                     if (hasText) DiagnosticChoice(
                         DiagnosticLevel.CONTENT.label(), selectedLevel == DiagnosticLevel.CONTENT, canIncludeText,
-                        if (active) "Available after the run pauses or ends." else DiagnosticLevel.CONTENT.description(),
+                        if (active) "Available after the run pauses or ends."
+                        else "Also include saved prompts, replies and tool details.",
                     ) { exportLevel = DiagnosticLevel.CONTENT }
                 }
             },
@@ -600,7 +607,7 @@ internal fun RunDiagnosticPanel(
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
         title = { Text("Delete saved run data?") },
-        text = { Text("This removes the extra details and archive files from this app. Exported copies stay where you sent or saved them.") },
+        text = { Text("This removes the extra details, trace and archive files from this app. Exported copies stay where you sent or saved them.") },
         confirmButton = {
             TextButton(onClick = {
                 confirmDelete = false
@@ -792,7 +799,7 @@ private fun DiagnosticArchivePanel(
     if (confirmArchiveDelete && canReview) AlertDialog(
         onDismissRequest = { confirmArchiveDelete = false },
         title = { Text("Delete this run’s archive files?") },
-        text = { Text("This removes the private archives from this app. Exported files stay with their destinations.") },
+        text = { Text("This removes the trace and private archives from this app. Exported files stay with their destinations.") },
         confirmButton = {
             TextButton(onClick = {
                 confirmArchiveDelete = false

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { Bootstrap, ConnectionStatus, Flow, ModelStatus, Run } from "../../src/api";
+import type { Bootstrap, ConnectionStatus, Flow, ModelStatus, PerfettoInfo, Run } from "../../src/api";
 
 const flow: Flow = {
   sha256: "a".repeat(64),
@@ -44,6 +44,8 @@ async function simulate(page: Page, backend: Bootstrap["backend"] = "stub", conn
     models: [{ ...model }],
     connection: { ...available },
     run: undefined as Run | undefined,
+    trace: undefined as PerfettoInfo | undefined,
+    traceDeletes: 0,
     loseResponse: false,
     omitRegistry: false,
     starts: [] as { requestId: string; flowSha256: string; input: string }[],
@@ -134,6 +136,18 @@ async function simulate(page: Page, backend: Bootstrap["backend"] = "stub", conn
       };
       return state.loseResponse ? route.abort("failed") : reply({ id: runId, phase: state.run.phase });
     }
+    if (path === `/api/runs/${runId}/perfetto/info`) {
+      return reply(state.trace ?? { workers: 0, unavailable: false });
+    }
+    if (path === `/api/runs/${runId}/perfetto` && state.trace) {
+      if (method === "DELETE") {
+        state.traceDeletes++;
+        state.trace = undefined;
+        return reply({ deleted: true });
+      }
+      expect(req.headers().accept).toBe("application/octet-stream");
+      return route.fulfill({ body: Buffer.from([10, 2, 64, 1]), contentType: "application/octet-stream" });
+    }
     if (path === `/api/runs/${runId}` && state.run) {
       const after = Number(url.searchParams.get("after"));
       state.after.push(after);
@@ -174,6 +188,27 @@ async function setup(page: Page, modelLabel = "Simulated models") {
   await expect(page.getByRole("heading", { name: "Flow library" })).toBeVisible();
   await expect(page.getByText(modelLabel, {exact: true})).toBeVisible();
 }
+
+test("color theme follows the system or the saved local choice", async ({ page }) => {
+  await simulate(page);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await setup(page);
+  const theme = page.getByRole("combobox", { name: "Color theme" });
+  const root = page.locator("html");
+  await expect(theme).toHaveValue("system");
+  await expect(root).toHaveCSS("background-color", "rgb(23, 18, 23)");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(root).toHaveCSS("background-color", "rgb(255, 246, 249)");
+  await theme.selectOption("dark");
+  await page.reload();
+  await expect(theme).toHaveValue("dark");
+  await expect(root).toHaveCSS("background-color", "rgb(23, 18, 23)");
+  await theme.selectOption("light");
+  await expect(root).toHaveCSS("background-color", "rgb(255, 246, 249)");
+  await page.setViewportSize({ width: 360, height: 760 });
+  await expect(theme).toBeVisible();
+  expect(await root.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+});
 
 test("simulated library, inspected source, explicit run, pause, resume and saved report", async ({ page, context }) => {
   const state = await simulate(page);
@@ -246,6 +281,49 @@ test("tool recording is a fresh explicit choice on Start", async ({ page }) => {
     flowSha256: browserFlow.sha256,
     recordToolCalls: true,
   });
+});
+
+test("a Perfetto trace is opt-in, downloadable from history and removable by confirmation", async ({ page }) => {
+  const state = await simulate(page);
+  await setup(page);
+  await page.getByRole("link", { name: "Open Summarize text" }).click();
+  const capture = page.getByRole("checkbox", { name: "Record a Perfetto trace" });
+  await expect(capture).not.toBeChecked();
+  await capture.check();
+  await page.getByLabel("Short text to summarize").fill("Capture a timeline.");
+  await page.getByRole("button", { name: "Start run" }).click();
+  await expect(page.getByText("Writing a summary")).toBeVisible();
+  expect(state.starts[0]).toMatchObject({ recordPerfetto: true });
+  expect(state.starts[0]).not.toHaveProperty("recordToolCalls");
+  const save = page.getByRole("button", { name: "Download Perfetto trace" });
+  await expect(save).toHaveCount(0);
+  state.run = { ...state.run!, phase: "succeeded", workerActive: false, report };
+  state.trace = {
+    workers: 2, bytes: 123, incompleteWorkers: 1, droppedBoundaries: 3, droppedPolls: 5,
+    active: false, unavailable: false,
+  };
+  await page.getByRole("link", { name: "Run history" }).click();
+  await page.getByRole("link", { name: "Summarize text", exact: true }).click();
+  await expect(page.getByText(/Partial trace.*Known dropped events 3/)).toBeVisible();
+  const pending = page.waitForEvent("download");
+  await save.click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toBe(`trollm-${runId}.pftrace`);
+  expect(await download.failure()).toBeNull();
+  await page.getByRole("button", { name: "Delete trace…" }).click();
+  expect(state.traceDeletes).toBe(0);
+  await page.getByRole("button", { name: "Delete trace", exact: true }).click();
+  await expect(save).toHaveCount(0);
+  expect(state.traceDeletes).toBe(1);
+});
+
+test("flows can disable Perfetto recording", async ({ page }) => {
+  const limited: Flow = { ...browserFlow, setup: { ...browserFlow.setup!, diagnosticCapture: "off" } };
+  await simulate(page, "stub", limited);
+  await setup(page);
+  await page.getByRole("link", { name: "Open Browse and summarize" }).click();
+  await expect(page.getByLabel("Page URL")).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Record a Perfetto trace" })).toHaveCount(0);
 });
 
 test("simulated inspection marks omitted tool grants and child plans as unavailable", async ({ page }) => {

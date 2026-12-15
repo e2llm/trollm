@@ -222,24 +222,35 @@ pub(crate) struct GenerationTimer {
     started: Instant,
     active: Option<(GenerationPhase, Instant)>,
     trace: android_trace::Operation,
+    observer: PhaseObserver,
+    phase_scope: Option<PhaseScope>,
 }
 
 #[cfg(any(feature = "llama", test))]
 impl GenerationTimer {
+    #[cfg(test)]
     pub(crate) fn new(trace_consent: bool) -> Self {
+        Self::observed(trace_consent, PhaseObserver::default())
+    }
+
+    pub(crate) fn observed(trace_consent: bool, observer: PhaseObserver) -> Self {
         let started = Instant::now();
         let mut trace = android_trace::Operation::new(trace_consent);
         trace.begin(android_trace::Phase::Prepare);
+        let phase_scope = observer.begin("Prepare");
         Self {
             diagnostics: GenerationDiagnostics::default(),
             started,
             active: Some((GenerationPhase::Prepare, started)),
             trace,
+            observer,
+            phase_scope,
         }
     }
 
     pub(crate) fn first_sampled_token(&self, timing: &mut ModelCallTiming, now: Instant) {
         timing.first_sampled_token_ms.get_or_insert_with(|| {
+            drop(self.observer.observe(ModelEvent::FirstSampledToken));
             now.saturating_duration_since(self.started)
                 .as_millis()
                 .min(u64::MAX as u128) as u64
@@ -267,6 +278,13 @@ impl GenerationTimer {
     }
 
     fn advance_at(&mut self, next: Option<GenerationPhase>, now: Instant) {
+        drop(self.phase_scope.take());
+        self.phase_scope = self.observer.begin(match next {
+            Some(GenerationPhase::Prepare) => "Prepare",
+            Some(GenerationPhase::Prefill) => "Prefill",
+            Some(GenerationPhase::Generation) => "Decode",
+            None => "Teardown",
+        });
         if let Some((phase, started)) = self.active.take() {
             let elapsed = now.saturating_duration_since(started).as_millis() as u64;
             let field = match phase {
@@ -288,11 +306,50 @@ impl GenerationTimer {
     }
 }
 
+/// A host owns the clock and the lifetime token for each section. Dropping
+/// the token ends the phase, including when a native operation fails.
+pub type PhaseScope = Box<dyn std::any::Any>;
+pub enum ModelEvent {
+    Phase(&'static str),
+    Setup(&'static str),
+    FirstSampledToken,
+}
+
+type PhaseCallback = dyn Fn(ModelEvent) -> Option<PhaseScope> + Send + Sync;
+
+#[derive(Default, Clone)]
+pub struct PhaseObserver(Option<std::sync::Arc<PhaseCallback>>);
+
+impl std::fmt::Debug for PhaseObserver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PhaseObserver")
+            .field("enabled", &self.0.is_some())
+            .finish()
+    }
+}
+
+impl PhaseObserver {
+    pub fn new(
+        observer: impl Fn(ModelEvent) -> Option<PhaseScope> + Send + Sync + 'static,
+    ) -> Self {
+        Self(Some(std::sync::Arc::new(observer)))
+    }
+
+    pub fn observe(&self, event: ModelEvent) -> Option<PhaseScope> {
+        (self.0.as_ref()?)(event)
+    }
+
+    pub fn begin(&self, label: &'static str) -> Option<PhaseScope> {
+        self.observe(ModelEvent::Phase(label))
+    }
+}
+
 /// Optional numeric observations for a single invocation. A fresh value must
 /// be used per call. Uninstrumented adapters leave measurements absent.
 #[derive(Debug, Default)]
 #[non_exhaustive]
 pub struct ModelCallTiming {
+    pub observer: PhaseObserver,
     /// Native generate entry to the first sampled non-EOG token, excluding
     /// outer loading and holds. This overlaps the normal phase measurements.
     pub first_sampled_token_ms: Option<u64>,
@@ -455,6 +512,43 @@ mod tests {
         assert!(complete.diagnostics.prepare_ms.is_some());
         assert!(complete.diagnostics.prefill_ms.is_some());
         assert!(complete.diagnostics.generation_ms.is_some());
+    }
+
+    #[test]
+    fn native_observer_sees_phases_first_token_once_and_early_error_teardown() {
+        use std::sync::{Arc, Mutex};
+        struct Token(Arc<Mutex<Vec<&'static str>>>);
+        impl Drop for Token {
+            fn drop(&mut self) {
+                self.0.lock().unwrap().push("end");
+            }
+        }
+
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let output = events.clone();
+        let observer = PhaseObserver::new(move |event| match event {
+            ModelEvent::Phase(label) => {
+                output.lock().unwrap().push(label);
+                Some(Box::new(Token(output.clone())))
+            }
+            ModelEvent::FirstSampledToken => {
+                output.lock().unwrap().push("first");
+                None
+            }
+            ModelEvent::Setup(_) => unreachable!("setup belongs to the adapter"),
+        });
+        let mut timer = GenerationTimer::observed(false, observer);
+        timer.advance(GenerationPhase::Prefill);
+        timer.advance(GenerationPhase::Generation);
+        let mut timing = ModelCallTiming::default();
+        timer.first_sampled_token(&mut timing, Instant::now());
+        timer.first_sampled_token(&mut timing, Instant::now());
+        assert!(timer.checked(Err::<(), _>("failed")).is_err());
+        drop(timer);
+        assert_eq!(
+            *events.lock().unwrap(),
+            ["Prepare", "end", "Prefill", "end", "Decode", "first", "end", "Teardown", "end"]
+        );
     }
 
     #[test]

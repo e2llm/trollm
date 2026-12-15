@@ -81,7 +81,99 @@ def raw_fixture(complete=True, worker=WORKER):
     return b"".join((json.dumps(row) + "\n").encode() for row in rows)
 
 
+def v2_rows():
+    header = json.loads(raw_fixture().splitlines()[0])
+    header.update(format=hardware.TRACE_FORMAT, workerIndex=2, bootId="b" * 64,
+                  wallTimeMs=2_000_000, clockSampleNs=S, clockUncertaintyNs=1_000_001,
+                  resumed=True, flowSha256="c" * 64, boundaryLimit=262144,
+                  pollLimit=24000, byteLimit=hardware.TRACE_BYTES)
+    phase = {"track": "model_phase", "label": "Prefill", "parentId": 1, "spanId": 2}
+    return [
+        header,
+        record("model", "start", S + 10, 2, 1, slot="coder", spanId=1, retry=1, itemIndex=2),
+        record("phase", "start", S + 30, **phase),
+        record("instant", "instant", S + 35, track="journal", label="transition",
+               journalSeq=3, parentId=2, origin="direct", route="onVerified", target="later",
+               text="do not export content", args={"url": "https://example.invalid/private"}),
+        record("phase", "end", S + 50, **phase),
+        record("model", "end", S + 60, 2, 1, slot="coder", spanId=1, retry=1, itemIndex=2, tokensOut=3),
+        record("verify", "start", S + 70, slot="reasoner", spanId=3),
+        record("verify", "end", S + 71, slot="reasoner", spanId=3, returned=False),
+        record("verify", "start", S + 80, slot="reasoner", spanId=4),
+        record("verify", "end", S + 81, slot="reasoner", spanId=4, returned=True),
+        {"type": "gap", "timestampNs": S + 99, "droppedPolls": 1, "droppedBoundaries": 1},
+        {"type": "poll", "startedNs": S + 32, "readings": [
+            {"metric": "linux_process_rss", "value": 3860, "source": "proc.self.status.VmRSS",
+             "unit": "KiB", "observedAtNs": S + 44, "readStartedNs": S + 33},
+        ]},
+        {"type": "end", "captureEndedNs": S + 120, "droppedPolls": 10, "droppedBoundaries": 1,
+         "clockSampleNs": S + 115, "clockUncertaintyNs": 1_000_100, "wallTimeMs": 1_000_000},
+    ]
+
+
+def encoded(rows):
+    return b"".join((json.dumps(row) + "\n").encode() for row in rows)
+
+
 class HardwareTimelineTests(unittest.TestCase):
+    def test_v2_preserves_actual_phase_times_retains_instant_and_distinguishes_loss(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, output = root / "worker.jsonl", root / "out"
+            source.write_bytes(encoded(v2_rows()))
+            self.assertEqual(hardware.main([str(source), str(output), "--model-interval", "1"]), 0)
+            capture = json.loads((output / "capture.json").read_bytes())
+            self.assertTrue(capture["closed"])
+            self.assertFalse(capture["coverageComplete"])
+            self.assertEqual(capture["incompleteIntervals"], 0)
+            self.assertEqual(capture["captureGaps"][0]["timestampNs"], S + 99)
+            self.assertEqual(capture["endClock"]["wallTimeMs"], 1_000_000)
+            self.assertEqual(capture["readingCounts"], {"linux_process_rss": 1})
+            with (output / "intervals.csv").open() as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual([r["spanId"] for r in rows if r["kind"] == "verify"], ["3", "4"])
+            self.assertEqual((rows[0]["itemIndex"], rows[0]["retry"]), ("2", "1"))
+            self.assertEqual((rows[1]["label"], rows[1]["durationNs"]), ("Prefill", "20"))
+            self.assertEqual((rows[2]["status"], rows[2]["journalSeq"]), ("instant", "3"))
+            self.assertEqual((rows[2]["origin"], rows[2]["target"]), ("direct", "later"))
+            for path in output.iterdir():
+                self.assertNotIn(b"do not export content", path.read_bytes())
+                self.assertNotIn(b"example.invalid", path.read_bytes())
+            processor = os.environ.get("TROLLM_TRACE_PROCESSOR")
+            if processor:
+                slices = self.query(processor, output, """
+                    SELECT ts, dur, name FROM slice
+                    WHERE name IN ('Prefill', 'transition', 'Capture loss') ORDER BY ts
+                """)
+                self.assertEqual([(int(r["ts"]), int(r["dur"]), r["name"]) for r in slices],
+                                 [(S+30, 20, "Prefill"), (S+35, 0, "transition"), (S+99, 0, "Capture loss")])
+                self.assertEqual(self.query(processor, output, "SELECT COUNT(*) AS links FROM flow"),
+                                 [{"links": "2"}])
+
+    def test_duplicate_ids_changed_identity_and_mismatched_timestamps_are_refused(self):
+        for change in ({"timestampNs": S - 1}, {"label": "Different"}, {"edge": "start"}):
+            rows = v2_rows()
+            rows[4].update(change)
+            with self.subTest(change=change), self.assertRaises(TraceError):
+                hardware.load(encoded(rows))
+
+    def test_v2_interrupted_capture_preserves_open_spans_and_instant_events(self):
+        metadata, _, _, intervals = hardware.load(encoded(v2_rows()[:4]) + b'{"partial":')
+        self.assertFalse(metadata["closed"])
+        self.assertFalse(metadata["coverageComplete"])
+        self.assertIsNone(metadata["droppedBoundaries"])
+        self.assertEqual(metadata["incompleteIntervals"], 2)
+        self.assertEqual(intervals[-1]["status"], "instant")
+
+    def test_v1_sequential_lazy_preparation_retries(self):
+        header = json.loads(raw_fixture().splitlines()[0])
+        rows = [header]
+        for at in (S + 10, S + 12):
+            rows.append(record("load", "start", at, slot="coder"))
+            rows.append(record("load", "end", at + 1, slot="coder"))
+        _, _, _, intervals = hardware.load(encoded(rows))
+        self.assertEqual([row["durationNs"] for row in intervals], [1, 1])
+
     def test_half_open_selection_reports_thermal_lag_gaps_and_overlap(self):
         capture, polls, readings, intervals = hardware.load(raw_fixture())
         self.assertEqual(capture["polls"], 4)

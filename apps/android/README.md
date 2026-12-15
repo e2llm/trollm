@@ -190,6 +190,13 @@ verifies the model again. Separate app installations have separate stores.
 
 ## Run evidence on Android
 
+In 2.2.0, select **Save extra run details → Measurements only** before
+starting a flow. After the worker stops, open **Run history → Perfetto
+trace → Save Perfetto trace…** to save all recorded workers to one file.
+Each **Prompt reruns** session has its own trace. For CSV analysis, choose
+**Raw timelines** in the flow run and save the worker JSONL.
+[Trace controls, coverage and storage limits](../../docs/PERFETTO.md)
+
 Ordinary trollm supports local run capture, device measurements, saved-prompt
 replay and reviewed export. Before Start or cold Resume, open **Save extra
 run details**. It defaults to **Off**. **Measurements only** keeps timings,

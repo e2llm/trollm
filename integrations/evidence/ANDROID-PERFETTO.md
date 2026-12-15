@@ -31,10 +31,11 @@ scheduling events. The destination filesystem must support hard links.
 [Perfetto command reference](https://perfetto.dev/docs/reference/perfetto-cli)
 
 
-For a trace of the worker's node, tool and model intervals and the readings
-from its Android observer, use the local hardware timeline export. The
-exporter writes a Perfetto file and tables from the same observations.
-[Hardware timeline](ANDROID-HARDWARE-PROFILING.md#correlate-a-model-step-with-hardware-readings)
+For an app-only timeline, a 2.2.0 Android or Linux build exports the
+`.pftrace` directly from run history. Use that view for graph steps, model
+phases, tools and waits. The lab command below works with a system trace
+and the corresponding diagnostic checkpoint.
+[Application traces](../../docs/PERFETTO.md) · [Per-worker CSV files](ANDROID-HARDWARE-PROFILING.md#correlate-a-model-step-with-hardware-readings)
 
 ## Interpret the capture
 

@@ -71,9 +71,11 @@ internal data class FrozenReplayStatus(
     val completed: Int,
     val contentCaptured: Boolean,
     val capturedSource: Boolean,
+    val perfetto: JSONObject? = null,
 ) {
     val canCancel: Boolean get() = workerActive && state == FrozenReplayState.RUNNING
     val canInspect: Boolean get() = !workerActive && state != FrozenReplayState.RUNNING
+    val canExportTrace: Boolean get() = canInspect && (perfetto?.optLong("workers") ?: 0L) > 0L
 
     companion object {
         fun parse(expectedRunId: String, json: String): FrozenReplayStatus {
@@ -86,6 +88,7 @@ internal data class FrozenReplayStatus(
                 doc.getInt("completed"),
                 doc.getBoolean("contentCaptured"),
                 doc.optBoolean("capturedSource"),
+                doc.optJSONObject("perfetto"),
             ).also { require(it.planned > 0 && it.completed in 0..it.planned) }
         }
     }

@@ -12,11 +12,32 @@ import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import uniffi.trollm_uniffi.DiagnosticAbi
 import uniffi.trollm_uniffi.DiagnosticHardwareInventory
 import uniffi.trollm_uniffi.DiagnosticHardwareSample
 import uniffi.trollm_uniffi.HardwareMetric
 import uniffi.trollm_uniffi.HardwareReading
+
+/** A child of the current foreground observer. Keep the cadence independent of
+ * progress-read backoff and skip missed periods after a long sensor read. */
+internal fun CoroutineScope.startHardwareSampler(
+    elapsedMs: () -> Long = SystemClock::elapsedRealtime,
+    waitMs: suspend (Long) -> Unit = { delay(it) },
+    sample: () -> Unit,
+) = launch {
+    var next = elapsedMs()
+    while (isActive) {
+        catchingOperation(sample)
+        val now = elapsedMs()
+        next += 1_000L
+        if (next <= now) next = now + 1_000L
+        waitMs(next - now)
+    }
+}
 
 /** Called by the diagnostic observer only after checking active worker consent and the sample cap. */
 internal object AndroidHardwareObservations {

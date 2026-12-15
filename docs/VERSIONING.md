@@ -15,6 +15,11 @@ Version **2.1.1** packages BitNet for tool-free model steps on 64-bit Android
 and Linux. The CPU desktop image supports Linux amd64 and arm64. Existing
 flows and model pins continue to work. [Run the BitNet example](BITNET.md)
 
+The **2.2.0 source** adds direct Perfetto export to Android and the Linux
+desktop. The two web applications also gain the Android mascot and a choice
+of system, light or dark theme. Check the release page for the downloadable
+build matching your platform. [Record a trace](PERFETTO.md)
+
 ## Android release uploads
 
 Download these three files from the same Android release.

@@ -1,6 +1,10 @@
 //! Local generation of verified frozen application requests.
 
-use crate::{DiagnosticDevice, DiagnosticHardwareSample, TrollmError, TrollmRuntime};
+use crate::hardware_timeline::{self, Timeline};
+use crate::{
+    DiagnosticDevice, DiagnosticHardwareSample, HardwareReading, PerfettoExport, TrollmError,
+    TrollmRuntime,
+};
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -11,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use trollm_core::coder_replay::{authored_grammar, Mode};
+use trollm_core::hardware_timeline as trace;
 use trollm_core::plan::hex_sha256;
 #[cfg(any(feature = "llama", test))]
 use trollm_models::GenerateRequest;
@@ -307,6 +312,7 @@ pub(crate) struct ReplaySession {
     directory: PathBuf,
     id: String,
     started: Instant,
+    timeline: Option<Arc<Timeline>>,
     state: Mutex<SessionState>,
 }
 
@@ -394,6 +400,14 @@ impl ReplaySession {
 
     #[cfg(feature = "llama")]
     fn update(&self, update: impl FnOnce(&mut Value)) -> Result<()> {
+        let _phase = self.timeline.as_ref().and_then(|timeline| {
+            trace::Span::phase(
+                &timeline.sink(),
+                "storage",
+                "Save replay checkpoint",
+                trace::Identity::default(),
+            )
+        });
         let mut state = self.state.lock().unwrap();
         let mut receipt = state.receipt.clone();
         update(&mut receipt);
@@ -419,6 +433,24 @@ impl ReplaySession {
         if persist(&self.directory, &state.receipt).is_err() {
             state.receipt["state"] = json!("failed");
             state.receipt["failure"] = json!("receipt_write_failed");
+        }
+        if let Some(timeline) = &self.timeline {
+            let outcome = if state.receipt["state"] == "failed" {
+                "failed"
+            } else {
+                terminal
+            };
+            trace::instant(
+                &timeline.sink(),
+                "worker",
+                "Replay ended",
+                trace::Identity::default(),
+                trace::Details {
+                    outcome: Some(outcome),
+                    ..trace::Details::default()
+                },
+            );
+            timeline.close(true);
         }
         state.leases.take();
     }
@@ -519,6 +551,31 @@ impl TrollmRuntime {
 
     pub(crate) fn frozen_sampling_worker(&self, id: &str) -> Option<String> {
         self.live_replay(id)?.sampling_worker()
+    }
+
+    pub(crate) fn frozen_timeline_sampling_worker(&self, id: &str) -> Option<String> {
+        let session = self.live_replay(id)?;
+        session
+            .timeline
+            .as_ref()?
+            .wants_poll()
+            .then(|| id.to_owned())
+    }
+
+    pub(crate) fn record_frozen_timeline_poll(
+        &self,
+        id: &str,
+        worker_id: &str,
+        started_ns: u64,
+        readings: Vec<HardwareReading>,
+    ) {
+        if id == worker_id {
+            if let Some(session) = self.live_replay(id) {
+                if let Some(timeline) = &session.timeline {
+                    timeline.poll(started_ns, readings);
+                }
+            }
+        }
     }
 
     pub(crate) fn record_frozen_sample(
@@ -1015,7 +1072,15 @@ impl TrollmRuntime {
     pub fn frozen_replay_status(&self, run_id: String) -> Result<String, TrollmError> {
         crate::history::validate_run_id(&run_id)?;
         let status = |receipt: &Value| {
+            let perfetto = if receipt["state"] == "running" {
+                None
+            } else {
+                hardware_timeline::info(&self.base.join(STORE).join(&run_id), false)
+                    .ok()
+                    .and_then(|info| serde_json::from_str::<Value>(&info).ok())
+            };
             json!({"runId":run_id,"state":receipt["state"],"workerActive":receipt["state"] == "running",
+            "perfetto":perfetto,
             "planned":receipt["planned"],"completed":receipt["completed"],"contentCaptured":receipt["contentCaptured"],
             "pendingCase":receipt["pendingCase"],"capturedSource":receipt.get("capturedSource").is_some()}).to_string()
         };
@@ -1042,11 +1107,42 @@ impl TrollmRuntime {
         };
         let mut state = session.state.lock().unwrap();
         if state.receipt["state"] == "running" && !state.cancel_requested {
+            if let Some(timeline) = &session.timeline {
+                trace::instant(
+                    &timeline.sink(),
+                    "control",
+                    "Cancel requested",
+                    trace::Identity::default(),
+                    trace::Details::default(),
+                );
+            }
             state.cancel_requested = true;
             state.receipt["cancelRequested"] = json!(true);
             persist(&session.directory, &state.receipt).map_err(TrollmError::run)?;
         }
         Ok(())
+    }
+
+    /// Open the session files under the same lease as report deletion. The
+    /// exporter owns its file handles before this method releases the lease.
+    pub fn open_frozen_perfetto(
+        &self,
+        session_id: String,
+    ) -> Result<Arc<PerfettoExport>, TrollmError> {
+        crate::history::validate_run_id(&session_id)?;
+        let _admission = self.resume_lock.lock().unwrap();
+        let directory = self.base.join(STORE).join(&session_id);
+        if !fs::symlink_metadata(&directory).is_ok_and(|meta| meta.is_dir()) {
+            return Err(TrollmError::Run("replay trace unavailable".into()));
+        }
+        let _lease = try_lease(&directory.join(WORKER_LEASE))
+            .map_err(|_| TrollmError::Run("replay trace unavailable".into()))?
+            .ok_or_else(|| {
+                TrollmError::Run("finish or cancel the active replay before exporting".into())
+            })?;
+        let workers = hardware_timeline::workers(&directory)
+            .map_err(|_| TrollmError::Run("replay trace unavailable".into()))?;
+        PerfettoExport::stream(move |out| crate::perfetto::export(workers, out))
     }
 
     pub fn frozen_replay_report(
@@ -1199,6 +1295,7 @@ impl TrollmRuntime {
         device: Value,
         content: bool,
     ) -> Result<String, TrollmError> {
+        let requested_at = trace::boottime_ns();
         let prepare = || -> Result<_> {
             let (pack, captured) = self.verified_replay(&pack_json)?;
             if let Some(captured) = captured {
@@ -1304,7 +1401,23 @@ impl TrollmRuntime {
             let _ = fs::remove_dir_all(&directory);
             return Err(TrollmError::run(error.into()));
         }
+        let timeline = Timeline::create_frozen(&directory, &id, &pack.sha256, requested_at)
+            .map(Arc::new)
+            .ok();
+        if let (Some(timeline), Some(start)) = (&timeline, requested_at) {
+            trace::instant_at(
+                &timeline.sink(),
+                start,
+                "worker",
+                "Replay requested",
+                trace::Identity::default(),
+                trace::Details::default(),
+            );
+        } else {
+            let _ = fs::write(directory.join("trace-unavailable"), []);
+        }
         let session = Arc::new(ReplaySession {
+            timeline,
             directory,
             id: id.clone(),
             started: Instant::now(),
@@ -1398,6 +1511,26 @@ fn run_native(
     use trollm_models::android_trace::{Operation, Phase};
     use trollm_models::llama::LlamaCppOptions;
 
+    let sink = session.timeline.as_ref().map(Timeline::sink);
+    let _worker = sink.as_ref().and_then(|sink| {
+        trace::Span::phase(
+            sink,
+            "worker",
+            "Replay saved prompts",
+            trace::Identity::default(),
+        )
+    });
+    let preparation = |kind| {
+        trace::Span::begin(
+            sink.as_ref()?.clone(),
+            kind,
+            trace::Identity {
+                slot: Some("replay".into()),
+                ..trace::Identity::default()
+            },
+            trace::Details::default(),
+        )
+    };
     let content = session.state.lock().unwrap().receipt["contentCaptured"] == true;
     let needs_model = pack.engine == ModelEngine::LlamaCpp
         || pack
@@ -1414,6 +1547,7 @@ fn run_native(
         Ok(())
     };
     let mut trace = Operation::new(true);
+    let verification = preparation(trace::Kind::Verify);
     trace.begin(Phase::Verify);
     let verify_started = Instant::now();
     let verified = crate::run::verify_weights_with_checkpoint(
@@ -1424,6 +1558,12 @@ fn run_native(
     );
     trace.end();
     let verify_ms = elapsed_ms(verify_started);
+    crate::run::finish_preparation_span(
+        verification,
+        &trace,
+        verified.is_ok().then_some(pack.model_sha256.as_str()),
+        verified.is_ok(),
+    );
     session
         .update(|receipt| {
             receipt["preparation"]["weightVerifyMs"] = json!(verify_ms);
@@ -1448,6 +1588,7 @@ fn run_native(
     }
     let mut model = if needs_model {
         let sampling = pack.settings;
+        let loading = preparation(trace::Kind::Load);
         let load_started = Instant::now();
         trace.begin(Phase::Load);
         let model = crate::run::load_native_model(
@@ -1464,6 +1605,12 @@ fn run_native(
         );
         trace.end();
         let load_ms = elapsed_ms(load_started);
+        crate::run::finish_preparation_span(
+            loading,
+            &trace,
+            Some(&pack.model_sha256),
+            model.is_ok(),
+        );
         session
             .update(|receipt| {
                 receipt["preparation"]["loadMs"] = json!(load_ms);
@@ -1478,10 +1625,19 @@ fn run_native(
         None
     };
     let mut used_model = false;
-    for case in pack.cases {
+    for (index, case) in pack.cases.into_iter().enumerate() {
         if session.cancelled() {
             break;
         }
+        let observed = sink.as_ref().map(|sink| ReplayCaseTrace {
+            sink,
+            session: &session.id,
+            index,
+            verified_digest: &pack.model_sha256,
+        });
+        let _case = observed.as_ref().and_then(|obs| {
+            trace::Span::phase(obs.sink, "executor", "Saved prompt", obs.identity())
+        });
         weights
             .check_path_after("frozen-replay", || Ok(()))
             .map_err(|_| "model_file_changed")?;
@@ -1521,8 +1677,20 @@ fn run_native(
                 case.request.into_native(),
                 content,
                 &mut row,
+                observed.as_ref(),
             );
             used_model = true;
+        } else if let Some(obs) = &observed {
+            trace::instant(
+                obs.sink,
+                "executor",
+                "Unsupported BitNet grammar",
+                obs.identity(),
+                trace::Details {
+                    outcome: Some("skipped"),
+                    ..trace::Details::default()
+                },
+            );
         }
         weights
             .check_path_after("frozen-replay", || Ok(()))
@@ -1540,7 +1708,44 @@ fn run_native(
             })
             .map_err(|_| "receipt_write_failed")?;
     }
+    if let Some(model) = model {
+        let _release = sink.as_ref().and_then(|sink| {
+            trace::Span::phase(
+                sink,
+                "worker",
+                "Release replay model",
+                trace::Identity::default(),
+            )
+        });
+        drop(model);
+    }
     Ok(())
+}
+
+// Deliberately project only the case position. Pack authors control case ids
+// and prompt text, so neither is suitable for an exported track name.
+#[cfg(any(feature = "llama", test))]
+struct ReplayCaseTrace<'a> {
+    sink: &'a trace::Sink,
+    session: &'a str,
+    index: usize,
+    verified_digest: &'a str,
+}
+
+#[cfg(any(feature = "llama", test))]
+impl ReplayCaseTrace<'_> {
+    fn identity(&self) -> trace::Identity {
+        trace::Identity {
+            epoch: Some(self.session.to_owned()),
+            frames: vec![1],
+            attempt: Some(self.index as u64 + 1),
+            item_index: Some(self.index as u64),
+            plan: Some("saved-prompts".into()),
+            node: Some(format!("prompt-{}", self.index + 1)),
+            slot: Some("replay".into()),
+            ..trace::Identity::default()
+        }
+    }
 }
 
 #[cfg(any(feature = "llama", test))]
@@ -1549,12 +1754,44 @@ fn generate_case(
     request: GenerateRequest,
     content: bool,
     row: &mut Value,
+    observed: Option<&ReplayCaseTrace<'_>>,
 ) {
     use trollm_models::{FinishReason, ModelCallTiming, ModelDiagnosticError};
     let mut timing = ModelCallTiming::default();
+    let call = observed.and_then(|obs| {
+        let identity = trace::Identity {
+            ordinal: Some(1),
+            ..obs.identity()
+        };
+        timing.observer = trace::model_observer(obs.sink, identity.clone());
+        trace::Span::begin(
+            obs.sink.clone(),
+            trace::Kind::Model,
+            identity,
+            trace::Details::default(),
+        )
+    });
     let started = Instant::now();
     let result = model.generate_with_timing(request, Some(&mut timing));
     let call_ms = elapsed_ms(started);
+    if let (Some(span), Some(obs)) = (call, observed) {
+        let end = trace::boottime_ns();
+        let diagnostics = match &result {
+            Ok(reply) => reply.diagnostics.as_ref(),
+            Err(error) => error
+                .downcast_ref::<ModelDiagnosticError>()
+                .map(|e| &e.diagnostics),
+        };
+        span.finish(
+            end,
+            trace::model_details(
+                None,
+                diagnostics,
+                Some(obs.verified_digest.to_owned()),
+                result.as_ref().ok(),
+            ),
+        );
+    }
     let mut input_tokens = None;
     let mut output_tokens = None;
     let mut capacity = None;
@@ -1667,7 +1904,7 @@ mod tests {
             .into_native();
         let mut model = MockModel::scripted([" partial é\n"]);
         let mut row = json!({});
-        generate_case(&mut model, request, false, &mut row);
+        generate_case(&mut model, request, false, &mut row, None);
         let captured = &model.recorded_requests()[0];
         assert_eq!(
             serde_json::to_value(captured).unwrap(),
@@ -1693,7 +1930,7 @@ mod tests {
         let reply = "界".repeat(REPLY_LIMIT / 3 + 1);
         let mut model = MockModel::scripted([reply.clone()]);
         let mut row = json!({});
-        generate_case(&mut model, request, true, &mut row);
+        generate_case(&mut model, request, true, &mut row, None);
         assert_eq!(row["rawReplySha256"], hex_sha256(reply.as_bytes()));
         assert_eq!(row["replyBytes"], reply.len());
         assert_eq!(row["contentOmitted"], true);
@@ -1841,7 +2078,11 @@ mod tests {
         let store = runtime.base.join(STORE);
         let store_lease = try_lease(&store.join(WORKER_LEASE)).unwrap().unwrap();
         let session_lease = try_lease(&directory.join(WORKER_LEASE)).unwrap().unwrap();
+        let timeline = trace::boottime_ns().map(|started| {
+            Arc::new(Timeline::create_frozen(&directory, &id, &pack.sha256, Some(started)).unwrap())
+        });
         let session = Arc::new(ReplaySession {
+            timeline,
             directory,
             id: id.clone(),
             started: Instant::now(),
@@ -1854,6 +2095,45 @@ mod tests {
         });
         *runtime.frozen_replay.lock().unwrap() = Some(session.clone());
         let other = TrollmRuntime::new(root.to_str().unwrap().into(), None).unwrap();
+        assert!(runtime.open_frozen_perfetto(id.clone()).is_err());
+        assert!(other.open_frozen_perfetto(id.clone()).is_err());
+        if let Some(timeline) = &session.timeline {
+            let sink = timeline.sink();
+            let obs = ReplayCaseTrace {
+                sink: &sink,
+                session: &id,
+                index: 0,
+                verified_digest: &pack.pack.model_sha256,
+            };
+            let mut model = MockModel::scripted(["private reply"]);
+            let request = pack
+                .pack
+                .cases
+                .into_iter()
+                .next()
+                .unwrap()
+                .request
+                .into_native();
+            let mut row = json!({});
+            generate_case(&mut model, request, true, &mut row, Some(&obs));
+            assert_eq!(row["responseText"], "private reply");
+            assert_eq!(
+                runtime.hardware_timeline_sampling_worker(id.clone()),
+                Some(id.clone())
+            );
+            let observed = trace::boottime_ns().unwrap();
+            runtime.record_hardware_timeline_poll(
+                id.clone(),
+                id.clone(),
+                observed,
+                vec![HardwareReading {
+                    observed_at_ns: observed,
+                    read_started_ns: observed,
+                    metric: crate::HardwareMetric::ThermalStatus,
+                    value: 3.0,
+                }],
+            );
+        }
         let in_progress = session.directory.join(format!(".{RECEIPT}.tmp"));
         fs::write(&in_progress, b"active writer temporary").unwrap();
         std::thread::scope(|scope| {
@@ -1899,6 +2179,26 @@ mod tests {
             serde_json::from_str(&runtime.frozen_replay_status(id.clone()).unwrap()).unwrap();
         assert_eq!(status["state"], "succeeded");
         assert_eq!(status["workerActive"], false);
+        if session.timeline.is_some() {
+            assert_eq!(status["perfetto"]["workers"], 1);
+            assert_eq!(runtime.hardware_timeline_sampling_worker(id.clone()), None);
+            let stream = other.open_frozen_perfetto(id.clone()).unwrap();
+            let mut bytes = Vec::new();
+            loop {
+                let chunk = stream.next_chunk().unwrap();
+                if chunk.is_empty() {
+                    break;
+                }
+                bytes.extend(chunk);
+            }
+            let trace = String::from_utf8_lossy(&bytes);
+            assert!(trace.contains("model prompt-1 replay"));
+            assert!(trace.contains("thermal status"));
+            assert!(trace.contains("Replay ended"));
+            for private in ["private reply", "héllo", "case-1"] {
+                assert!(!trace.contains(private));
+            }
+        }
         assert!(!runtime.has_active_run());
         assert!(!other.has_active_run());
         other.cancel_frozen_replay(id.clone()).unwrap();
@@ -1915,6 +2215,7 @@ mod tests {
             .unwrap()
             .contains("private reply"));
         other.delete_frozen_replay(id.clone()).unwrap();
+        assert!(runtime.open_frozen_perfetto(id.clone()).is_err());
         assert!(runtime.frozen_replay_status(id).is_err());
         assert!(runtime.list_frozen_replays().unwrap().is_empty());
         fs::remove_dir_all(root).unwrap();

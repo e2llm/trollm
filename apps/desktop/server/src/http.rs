@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{ensure, Context};
-use axum::body::Bytes;
+use axum::body::{Body, Bytes};
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{DefaultBodyLimit, FromRequest, Path, Query, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
@@ -11,6 +11,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{any, get, post, put};
 use axum::{Json, Router};
+use futures_util::stream;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -160,6 +161,11 @@ pub fn router(host: Arc<Host>, origins: Origins, static_dir: PathBuf) -> Router 
         .route("/api/runs", get(history).post(start_run))
         .route("/api/runs/{id}", get(observe_run))
         .route("/api/runs/{id}/action", post(run_action))
+        .route("/api/runs/{id}/perfetto/info", get(perfetto_info))
+        .route(
+            "/api/runs/{id}/perfetto",
+            get(download_perfetto).delete(delete_perfetto),
+        )
         .route("/api", any(api_not_found))
         .route("/api/{*path}", any(api_not_found))
         .method_not_allowed_fallback(|| async {
@@ -585,6 +591,64 @@ async fn observe_run(
     let id = path(params)?;
     let cursor = query(request)?;
     blocking(move || Ok(Json(host.observe(&id, cursor.after)?))).await
+}
+
+async fn perfetto_info(
+    State(host): State<Arc<Host>>,
+    params: std::result::Result<Path<String>, PathRejection>,
+) -> Result<Json<Value>> {
+    let id = path(params)?;
+    blocking(move || host.perfetto_info(&id).map(Json)).await
+}
+
+async fn download_perfetto(
+    State(host): State<Arc<Host>>,
+    params: std::result::Result<Path<String>, PathRejection>,
+) -> Result<Response> {
+    let id = path(params)?;
+    // Each reader owns open timeline segments and an encoder until EOF or disconnect.
+    let permit = host.trace_slot.clone().try_acquire_owned().map_err(|_| {
+        ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "TRACE_BUSY",
+            "A trace download is in progress. Try again when it finishes.",
+        )
+    })?;
+    let export = blocking(move || host.open_perfetto(&id)).await?;
+    // Encode only as fast as the client reads. A read failure aborts the transfer.
+    let chunks = stream::try_unfold((export, permit), |(export, permit)| async move {
+        tokio::task::spawn_blocking(move || {
+            let bytes = export
+                .next_chunk()
+                .map_err(|_| std::io::Error::other("trace export interrupted"))?;
+            Ok::<_, std::io::Error>((!bytes.is_empty()).then_some((bytes, (export, permit))))
+        })
+        .await
+        .map_err(std::io::Error::other)?
+    });
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/octet-stream"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"trollm.pftrace\"",
+            ),
+        ],
+        Body::from_stream(chunks),
+    )
+        .into_response())
+}
+
+async fn delete_perfetto(
+    State(host): State<Arc<Host>>,
+    params: std::result::Result<Path<String>, PathRejection>,
+) -> Result<Json<Value>> {
+    let id = path(params)?;
+    blocking(move || {
+        host.delete_perfetto(&id)?;
+        Ok(Json(json!({ "deleted": true })))
+    })
+    .await
 }
 
 #[derive(Deserialize)]

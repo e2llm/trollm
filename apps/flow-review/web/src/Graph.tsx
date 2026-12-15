@@ -91,11 +91,11 @@ function ReturnLane(props: EdgeProps) {
 const nodeTypes = { flowCard: FlowCard };
 const edgeTypes = { returnLane: ReturnLane };
 const colors = {
-  transition: "#47776f",
-  route: "#386fac",
-  recovery: "#b85a37",
-  return: "#805eab",
-  call: "#697488",
+  transition: "var(--transition)",
+  route: "var(--route)",
+  recovery: "var(--recovery)",
+  return: "var(--return)",
+  call: "var(--return)",
 };
 
 function ViewportControls({ bounds, focus }: { bounds: Rect; focus: Rect }) {
@@ -125,12 +125,17 @@ function ViewportControls({ bounds, focus }: { bounds: Rect; focus: Rect }) {
       </Panel>
       <Controls showInteractive={false} showFitView={false} />
       <MiniMap
+        style={{ width: 150, height: 95 }}
         pannable
         zoomable
         nodeColor={(node) =>
-          node.selected ? "#2377bc" : node.data.boundary ? "#ccd8e0" : "#88a69f"
+          node.selected
+            ? "var(--primary)"
+            : node.data.boundary
+              ? "var(--line)"
+              : "var(--outline)"
         }
-        maskColor="#15334218"
+        maskColor="var(--minimap-mask)"
         ariaLabel="Graph overview"
       />
     </>
@@ -197,8 +202,8 @@ export default function Graph({
                 ? "3 4"
                 : undefined,
         },
-        labelStyle: { fill: "#243b41", fontSize: 11, fontWeight: 550 },
-        labelBgStyle: { fill: "#ffffff", fillOpacity: 0.96 },
+        labelStyle: { fill: "var(--text)", fontSize: 11, fontWeight: 550 },
+        labelBgStyle: { fill: "var(--surface)", fillOpacity: 0.96 },
         labelBgPadding: [5, 3] as [number, number],
         labelBgBorderRadius: 3,
       })),
@@ -251,7 +256,7 @@ export default function Graph({
           minZoom={0.001}
           maxZoom={1.8}
         >
-          <Background gap={24} color="#dfe6eb" />
+          <Background gap={24} color="var(--line)" />
           <ViewportControls bounds={graph.bounds} focus={focus} />
         </ReactFlow>
       </div>

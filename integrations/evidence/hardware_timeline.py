@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Convert an Android worker's hardware timeline to local Perfetto and CSV files."""
+"""Convert one Android or Linux worker's timeline to local Perfetto and CSV files."""
 
 import argparse
 from bisect import bisect_left
 from collections import Counter, defaultdict
 import csv
 from heapq import heappop, heappush
+import io
 from itertools import pairwise
 import json
 import math
@@ -24,13 +25,17 @@ else:
 
 
 FORMAT = "trollm.hardware-timeline.v1"
+TRACE_FORMAT = "trollm.hardware-timeline.v2"
 FILE_BYTES = 6 * 1024 * 1024
+TRACE_BYTES = 96 * 1024 * 1024
 RECORD_BYTES = 4096
 KINDS = {"node", "tool", "model", "verify", "load"}
+TRACE_KINDS = KINDS | {"phase", "instant"}
 METRICS = {
     "battery_temperature", "battery_voltage", "battery_current", "battery_charge", "battery_energy",
     "battery_charging", "battery_plugged", "thermal_status", "thermal_headroom", "process_pss",
     "process_peak_rss", "process_cpu_time", "memory_available",
+    "linux_process_rss", "linux_process_peak_rss", "linux_memory_available",
 }
 CHANNEL = r"[A-Za-z0-9][A-Za-z0-9_. ()-]{0,95}"
 OBSERVATION_COLUMNS = (
@@ -42,6 +47,14 @@ INTERVAL_COLUMNS = (
     "node", "task", "slot", "tool", "startNs", "endNs", "durationNs", "status", "precedingJournalSeq",
     "endJournalSeq", "returned", "finish", "verifiedWeightSha256", "traceCallId", "tracePreparationId",
     "tokensIn", "tokensOut", "observations",
+)
+TRACE_COLUMNS = (
+    "spanId", "parentId", "track", "label", "itemIndex", "retry", "origin", "modelOrdinal",
+    "journalSeq", "outcome", "route", "target", "bytes", "value",
+)
+IDENTITY_FIELDS = (
+    "kind", "epoch", "frames", "attempt", "ordinal", "slot", "plan", "node", "task", "tool",
+    "parentId", "track", "label", "itemIndex", "retry", "origin", "modelOrdinal",
 )
 
 
@@ -67,27 +80,30 @@ def uuid(value):
     return str(UUID(label(value)))
 
 
-def boundary(row):
-    kind = matching(row["kind"], "|".join(sorted(KINDS)))
-    edge = matching(row["edge"], "start|end")
+def boundary(row, version=FORMAT):
+    modern = version == TRACE_FORMAT
+    kind = row["kind"]
+    if kind not in (TRACE_KINDS if modern else KINDS):
+        raise ValueError()
+    edge = matching(row["edge"], "instant" if kind == "instant" else "start|end")
     parsed = {"kind": kind, "timestampNs": integer(row["timestampNs"])}
     if kind in {"node", "tool", "model"}:
+        if any(field not in row for field in ("epoch", "frames", "attempt", "node", "plan")):
+            raise ValueError()
+    if "epoch" in row:
         parsed["epoch"] = uuid(row["epoch"])
+    if "frames" in row:
         if not isinstance(row["frames"], list) or not row["frames"]:
             raise ValueError()
         parsed["frames"] = "/".join(str(integer(frame)) for frame in row["frames"])
-        parsed["attempt"] = integer(row["attempt"])
-        parsed["node"] = label(row["node"])
-        parsed["plan"] = label(row["plan"])
-        if "task" in row:
-            parsed["task"] = label(row["task"])
-    if kind in {"tool", "model"}:
-        parsed["ordinal"] = integer(row["ordinal"])
-    if kind == "tool" and "tool" in row:
-        parsed["tool"] = label(row["tool"])
-    if kind in {"model", "verify", "load"}:
-        parsed["slot"] = label(row["slot"])
-    for field in ("journalSeq", "tokensIn", "tokensOut"):
+    if kind in {"tool", "model"} and "ordinal" not in row:
+        raise ValueError()
+    if kind in {"model", "verify", "load"} and "slot" not in row:
+        raise ValueError()
+    for field in ("plan", "node", "task", "slot", "tool"):
+        if field in row:
+            parsed[field] = matching(row[field], r"[A-Za-z0-9_.-]{1,128}") if modern else label(row[field])
+    for field in ("attempt", "ordinal", "journalSeq", "tokensIn", "tokensOut"):
         if field in row:
             parsed[field] = integer(row[field])
     for field, length in (("verifiedWeightSha256", 64), ("traceCallId", 32), ("tracePreparationId", 32)):
@@ -99,7 +115,21 @@ def boundary(row):
         if type(row["returned"]) is not bool:
             raise ValueError()
         parsed["returned"] = row["returned"]
-    key = tuple(parsed.get(field) for field in ("kind", "epoch", "frames", "attempt", "ordinal", "slot"))
+    if modern:
+        if kind in {"phase", "instant"}:
+            parsed["track"] = matching(row["track"], r"[A-Za-z0-9_.-]{1,128}")
+            parsed["label"] = matching(row["label"], r"[A-Za-z0-9_. -]{1,128}")
+        for field in ("parentId", "itemIndex", "retry", "modelOrdinal", "bytes", "value"):
+            if field in row:
+                parsed[field] = integer(row[field])
+        for field in ("origin", "outcome", "route", "target"):
+            if field in row:
+                parsed[field] = matching(row[field], r"[A-Za-z0-9_. -]{1,128}")
+        if edge != "instant":
+            parsed["spanId"] = integer(row["spanId"])
+        key = parsed.get("spanId")
+    else:
+        key = tuple(parsed.get(field) for field in ("kind", "epoch", "frames", "attempt", "ordinal", "slot"))
     return key, edge, parsed
 
 
@@ -129,100 +159,165 @@ def poll(row):
     return started, observed
 
 
+def clock_sample(row):
+    result = {field: integer(row[field]) for field in ("clockSampleNs", "wallTimeMs", "clockUncertaintyNs")}
+    if result["wallTimeMs"] >= (1 << 63) // 1_000_000:
+        raise ValueError()
+    return result
+
+
+def parse_header(row, size):
+    version = row["format"]
+    if version not in (FORMAT, TRACE_FORMAT) or row["clock"] != "boottime_ns":
+        raise ValueError()
+    header = {
+        "format": version, "clock": "boottime_ns",
+        "runId": uuid(row["runId"]), "workerId": uuid(row["workerId"]),
+        **{name: integer(row[name]) for name in (
+            "resolutionNs", "captureStartedNs", "nominalPollNs", "headroomPollNs",
+            "pollLimit", "boundaryLimit", "byteLimit",
+        )},
+    }
+    if not all(header[field] > 0 for field in ("resolutionNs", "nominalPollNs", "headroomPollNs")):
+        raise ValueError()
+    if version == TRACE_FORMAT:
+        if (header["byteLimit"] > TRACE_BYTES or header["pollLimit"] > 24_000
+                or header["boundaryLimit"] > 262_144 or size > header["byteLimit"]
+                or type(row["resumed"]) is not bool):
+            raise ValueError()
+        header.update(clock_sample(row), workerIndex=integer(row["workerIndex"]), resumed=row["resumed"])
+        if ("flowSha256" in row) == ("packSha256" in row):
+            raise ValueError()
+        identity = "flowSha256" if "flowSha256" in row else "packSha256"
+        header[identity] = matching(row[identity], r"[0-9a-f]{64}")
+        if "bootId" in row:
+            header["bootId"] = matching(row["bootId"], r"[0-9a-f]{64}")
+    elif size > FILE_BYTES:
+        raise ValueError()
+    return header
+
+
+def interval(start, end):
+    begin = start and start["timestampNs"]
+    finish = end and end["timestampNs"]
+    if start and end:
+        if finish < begin:
+            raise TraceError("Hardware timeline interval runs backwards")
+        if any(start.get(field) != end.get(field) for field in IDENTITY_FIELDS):
+            raise TraceError("Hardware timeline interval identity changed")
+    row = (start or end).copy()
+    row.pop("timestampNs")
+    row.pop("journalSeq", None)
+    if end:
+        for field in ("returned", "finish", "verifiedWeightSha256", "traceCallId", "tracePreparationId",
+                      "tokensIn", "tokensOut", "outcome", "route", "target", "bytes", "value"):
+            if field in end:
+                row[field] = end[field]
+    row.update(startNs=begin, endNs=finish,
+               status="complete" if start and end else ("missing_end" if start else "missing_start"),
+               precedingJournalSeq=start and start.get("journalSeq"),
+               endJournalSeq=end and end.get("journalSeq"))
+    return row
+
+
 def load(raw):
-    if len(raw) > FILE_BYTES:
+    if len(raw) > TRACE_BYTES:
         raise TraceError("Timeline exceeds the worker byte limit")
-    lines = raw.split(b"\n")
-    partial_tail = bool(lines.pop())
-    header = None
-    footer = None
-    polls = []
-    readings = []
-    endpoints = defaultdict(dict)
-    for number, line in enumerate(lines, 1):
+    header = footer = None
+    polls, readings, intervals, gaps = [], [], [], []
+    pending = {}
+    completed = set()
+    boundaries = 0
+    partial_tail = False
+    for number, line in enumerate(io.BytesIO(raw), 1):
+        if not line.endswith(b"\n"):
+            partial_tail = True
+            break
         try:
-            if not line or len(line) >= RECORD_BYTES or footer is not None:
+            if len(line) > RECORD_BYTES or footer is not None:
                 raise ValueError()
             row = json.loads(line)
             kind = row["type"]
             if number == 1 and kind == "header":
-                if row["format"] != FORMAT or row["clock"] != "boottime_ns":
-                    raise ValueError()
-                header = {
-                    "format": FORMAT, "clock": "boottime_ns",
-                    "runId": uuid(row["runId"]), "workerId": uuid(row["workerId"]),
-                    **{name: integer(row[name]) for name in (
-                        "resolutionNs", "captureStartedNs", "nominalPollNs", "headroomPollNs",
-                        "pollLimit", "boundaryLimit", "byteLimit",
-                    )},
-                }
-                if not all(header[field] > 0 for field in ("resolutionNs", "nominalPollNs", "headroomPollNs")):
-                    raise ValueError()
+                header = parse_header(row, len(raw))
             elif header is None:
                 raise ValueError()
             elif kind == "boundary":
-                key, edge, parsed = boundary(row)
-                if edge in endpoints[key]:
+                boundaries += 1
+                if boundaries > header["boundaryLimit"]:
                     raise ValueError()
-                endpoints[key][edge] = parsed
+                key, edge, parsed = boundary(row, header["format"])
+                if edge == "instant":
+                    timestamp = parsed.pop("timestampNs")
+                    parsed.update(status="instant", startNs=timestamp, endNs=timestamp)
+                    intervals.append(parsed)
+                elif key in completed:
+                    raise ValueError()
+                elif key in pending:
+                    previous_edge, previous = pending.pop(key)
+                    if edge == previous_edge:
+                        raise ValueError()
+                    intervals.append(interval(previous, parsed) if edge == "end" else interval(parsed, previous))
+                    # A legacy lazy slot may retry a failed weight load with identical labels.
+                    if header["format"] == TRACE_FORMAT or parsed["kind"] not in ("verify", "load"):
+                        completed.add(key)
+                else:
+                    pending[key] = (edge, parsed)
             elif kind == "poll":
+                if len(polls) >= header["pollLimit"]:
+                    raise ValueError()
                 started, observed = poll(row)
                 polls.append(started)
                 readings.extend(observed)
+            elif kind == "gap" and header["format"] == TRACE_FORMAT:
+                gaps.append({field: integer(row[field]) for field in ("timestampNs", "droppedPolls", "droppedBoundaries")})
             elif kind == "end":
                 footer = {field: integer(row[field]) for field in ("captureEndedNs", "droppedPolls", "droppedBoundaries")}
+                if header["format"] == TRACE_FORMAT:
+                    footer["endClock"] = clock_sample(row)
             else:
                 raise ValueError()
         except (ValueError, KeyError, TypeError, OverflowError, RecursionError):
             raise TraceError(f"Invalid hardware timeline record {number}") from None
     if header is None or (footer is not None and partial_tail):
         raise TraceError("Hardware timeline has an invalid header or footer")
+    for edge, row in pending.values():
+        intervals.append(interval(row, None) if edge == "start" else interval(None, row))
     ids = {field: header[field] for field in ("runId", "workerId")}
     for row in readings:
         row.update(ids)
     polls.sort()
     readings.sort(key=lambda row: (row["timestampNs"], row["metric"], row["source"]))
     times = [row["timestampNs"] for row in readings]
-    intervals = []
-    for pair in endpoints.values():
-        start, end = pair.get("start"), pair.get("end")
-        row = (start or end).copy()
-        row.pop("timestampNs")
-        row.pop("journalSeq", None)
-        begin = start["timestampNs"] if start else None
-        finish = end["timestampNs"] if end else None
-        if begin is not None and finish is not None and finish < begin:
-            raise TraceError("Hardware timeline interval runs backwards")
-        if start and end and any(start.get(k) != end.get(k) for k in ("plan", "node", "task", "tool")):
-            raise TraceError("Hardware timeline interval identity changed")
-        if end:
-            for field in ("returned", "finish", "verifiedWeightSha256", "traceCallId", "tracePreparationId", "tokensIn", "tokensOut"):
-                row[field] = end.get(field)
-        row.update(ids, startNs=begin, endNs=finish,
-                   status="complete" if start and end else ("missing_end" if start else "missing_start"),
-                   precedingJournalSeq=start and start.get("journalSeq"),
-                   endJournalSeq=end and end.get("journalSeq"))
-        if start and end:
-            row.update(durationNs=finish - begin, observations=bisect_left(times, finish) - bisect_left(times, begin))
-        intervals.append(row)
-    intervals.sort(key=lambda row: (position(row), row["kind"], row.get("attempt", 0), row.get("ordinal", 0)))
+    if header["format"] == TRACE_FORMAT:
+        # Span allocation order breaks ties at clock resolution.
+        intervals.sort(key=lambda row: (position(row), row.get("spanId", 1 << 63)))
+    else:
+        intervals.sort(key=lambda row: (position(row), row["kind"], row.get("attempt", 0), row.get("ordinal", 0)))
     for index, row in enumerate(intervals, 1):
-        row["intervalId"] = index
-    endpoints_ns = [edge["timestampNs"] for pair in endpoints.values() for edge in pair.values()]
-    seen_times = [*polls, *times, *endpoints_ns]
+        row.update(ids, intervalId=index)
+        if row["status"] == "complete":
+            begin, finish = row["startNs"], row["endNs"]
+            row.update(durationNs=finish - begin, observations=bisect_left(times, finish) - bisect_left(times, begin))
+    seen_times = [*polls, *times, *(gap["timestampNs"] for gap in gaps)]
+    seen_times.extend(row[key] for row in intervals for key in ("startNs", "endNs") if row[key] is not None)
     if seen_times and (min(seen_times) < header["captureStartedNs"]
                        or footer is not None and max(seen_times) > footer["captureEndedNs"]):
         raise TraceError("An observation falls outside the worker clock segment")
     if footer is not None and footer["captureEndedNs"] < header["captureStartedNs"]:
         raise TraceError("Hardware timeline footer precedes its header")
+    incomplete = sum(row["status"].startswith("missing_") for row in intervals)
     metadata = {
         **header, **(footer or {"captureEndedNs": None, "droppedPolls": None, "droppedBoundaries": None}),
-        "complete": footer is not None,
-        "polls": len(polls),
+        # Retain the v1 closure indicator. Coverage also accounts for actual losses.
+        "complete": footer is not None, "closed": footer is not None,
+        "coverageComplete": footer is not None and not any((gaps, incomplete, footer["droppedPolls"], footer["droppedBoundaries"])),
+        "lastObservedNs": max(seen_times, default=header["captureStartedNs"]),
+        "polls": len(polls), "boundaries": boundaries, "captureGaps": gaps,
         "pollGaps": [{"startNs": a, "endNs": b} for a, b in pairwise(polls)
                      if b - a > 1.5 * header["nominalPollNs"]],
         "readingCounts": dict(Counter(row["metric"] for row in readings)),
-        "incompleteIntervals": sum(row["status"] != "complete" for row in intervals),
+        "incompleteIntervals": incomplete,
     }
     return metadata, polls, readings, intervals
 
@@ -235,26 +330,54 @@ def perfetto(metadata, readings, intervals):
     trace = Trace(BOOTTIME_CLOCK_ID)
     root = trace.track("Trollm worker " + metadata["workerId"])
     capture = trace.track("Capture coverage", parent=root)
-    trace.event(capture, metadata["captureStartedNs"], 1, name="Hardware capture", args={
-        "capture_complete": metadata["complete"],
-        "dropped_polls": metadata["droppedPolls"],
-        "dropped_boundaries": metadata["droppedBoundaries"],
-        "observed_polls": metadata["polls"],
-        "poll_gaps": len(metadata["pollGaps"]),
-    })
-    if metadata["captureEndedNs"] is not None:
+    modern = metadata["format"] == TRACE_FORMAT
+    if modern:
+        trace.clock_sample(metadata)
+        if "endClock" in metadata:
+            trace.clock_sample(metadata["endClock"])
+    args = {
+        "capture_closed": metadata["closed"], "capture_complete": metadata["coverageComplete"],
+        "dropped_polls": metadata["droppedPolls"], "dropped_boundaries": metadata["droppedBoundaries"],
+        "observed_polls": metadata["polls"], "poll_gaps": len(metadata["pollGaps"]),
+        "incomplete_intervals": metadata["incompleteIntervals"],
+    }
+    for key in ("runId", "workerId", "workerIndex", "flowSha256", "packSha256", "resumed", "clockUncertaintyNs"):
+        args[key] = metadata.get(key)
+    trace.event(capture, metadata["captureStartedNs"], 1, name="Hardware capture", args=args)
+    if metadata["closed"]:
         trace.event(capture, metadata["captureEndedNs"], 2)
+        if not metadata["coverageComplete"]:
+            trace.event(capture, metadata["captureEndedNs"], 3, name="Incomplete coverage")
+    else:
+        trace.event(capture, metadata["lastObservedNs"], 3, name="Interrupted capture · end unknown")
     for gap in metadata["pollGaps"]:
         trace.event(capture, gap["startNs"], 3, name="Long poll gap", args=gap)
+    for gap in metadata["captureGaps"]:
+        trace.event(capture, gap["timestampNs"], 3, name="Capture loss", args=gap)
+
+    # Each child gets an independent arrow. Reusing the parent ID as a flow
+    # would connect sibling invocations to one another, including concurrent work.
+    children = defaultdict(list)
+    destinations = set()
+    if modern:
+        parents = {r["spanId"]: r for r in intervals if "spanId" in r and r["startNs"] is not None}
+        for row in intervals:
+            parent = parents.get(row.get("parentId"))
+            if parent and row["startNs"] is not None and row["startNs"] >= parent["startNs"]:
+                children[parent["spanId"]].append(row["intervalId"])
+                destinations.add(row["intervalId"])
 
     lanes = defaultdict(list)
     for row in intervals:
-        # Known call families are serialized; verify/load use one track per
-        # slot. Use separate tracks for incomplete intervals so loss does
-        # not cause Perfetto to pair one invocation with another.
         kind = row["kind"]
-        group = kind if kind in ("model", "node", "tool") else kind + " " + row["slot"]
-        if row["status"] == "complete":
+        if kind in ("phase", "instant"):
+            group, name = row["track"].replace("_", " "), row["label"]
+        else:
+            group = kind + " " + row["slot"] if kind in ("verify", "load") else kind
+            name = " ".join(part for part in (kind, row.get("node"), row.get("slot") or row.get("tool")) if part)
+            if not modern:
+                name += f' #{row["intervalId"]}'
+        if row["status"] in ("complete", "instant"):
             available = lanes[group]
             if available and available[0][0] <= row["startNs"]:
                 _, track = heappop(available)
@@ -264,8 +387,9 @@ def perfetto(metadata, readings, intervals):
         else:
             track = trace.track(group + " incomplete " + str(row["intervalId"]), parent=root)
         args = {key: value for key, value in row.items() if key not in ("startNs", "endNs", "durationNs")}
-        name = " ".join(part for part in (kind, row.get("node"), row.get("slot") or row.get("tool"), f'#{row["intervalId"]}') if part)
-        trace.event(track, position(row), 3 if row["startNs"] is None else 1, name=name, args=args)
+        event_type = 3 if row["status"] in ("instant", "missing_start") else 1
+        trace.event(track, position(row), event_type, name=name, args=args, flows=children.get(row.get("spanId")),
+                    terminate=row["intervalId"] if row["intervalId"] in destinations else None)
         if row["status"] == "complete":
             trace.event(track, row["endNs"], 2)
     channels = {}
@@ -338,7 +462,7 @@ def main(argv=None):
     if not 0 <= args.window_seconds <= 3600:
         parser.error("--window-seconds must be in 0–3600")
     try:
-        metadata, polls, readings, intervals = load(read_local(args.timeline, FILE_BYTES))
+        metadata, polls, readings, intervals = load(read_local(args.timeline, TRACE_BYTES))
         selected = None if args.model_interval is None else selection(
             metadata, polls, readings, intervals, args.model_interval, args.window_seconds * 1_000_000_000)
         trace = perfetto(metadata, readings, intervals)
@@ -347,7 +471,8 @@ def main(argv=None):
         with (args.output / "timeline.pftrace").open("xb") as stream:
             trace.write(stream)
         table(args.output / "observations.csv", OBSERVATION_COLUMNS, readings)
-        table(args.output / "intervals.csv", INTERVAL_COLUMNS, intervals)
+        columns = INTERVAL_COLUMNS + TRACE_COLUMNS if metadata["format"] == TRACE_FORMAT else INTERVAL_COLUMNS
+        table(args.output / "intervals.csv", columns, intervals)
         for name, value in (("capture.json", metadata), ("selection.json", selected)):
             if value is not None:
                 with (args.output / name).open("x", encoding="utf-8") as stream:

@@ -27,6 +27,7 @@
 //! continues that sequence; audit failure stops further dispatch. Consolidation
 //! remains open; `tail_events` reads the authoritative main log only.
 
+use crate::hardware_timeline::Timeline;
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -38,6 +39,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use trollm_core::exec::{ExecutionControl, SlotMap};
+use trollm_core::hardware_timeline::{self as trace, Details, Identity, Span};
 use trollm_core::{EventType, ExecutionPlan, Executor, RunDir, RunStatus, TaskRegistry};
 use trollm_mcp::{EventSink, McpGateway, PolicySet, ProxyEvent, RootCertificates, ServerConfig};
 #[cfg(feature = "llama")]
@@ -69,6 +71,7 @@ pub enum RunPhase {
 
 /// Shared control block for one run.
 pub struct RunControl {
+    timeline: std::sync::OnceLock<trace::Sink>,
     pub(crate) observation: Arc<Mutex<crate::observation::Projection>>,
     hold_ns: AtomicU64,
     cancel: AtomicBool,
@@ -96,6 +99,22 @@ struct PauseGate {
 const SELECTED_CONTROL_RECHECK: Duration = Duration::from_millis(100);
 
 impl RunControl {
+    fn trace_phase(&self, track: &'static str, label: &'static str) -> Option<Span> {
+        Span::phase(self.timeline.get()?, track, label, Identity::default())
+    }
+
+    fn trace_control(&self, label: &'static str) {
+        if let Some(sink) = self.timeline.get() {
+            trace::instant(
+                sink,
+                "control",
+                label,
+                Identity::default(),
+                Details::default(),
+            );
+        }
+    }
+
     pub(crate) fn selected_invocation_binding(&self) -> Result<(String, String)> {
         let preparer = self
             .selected_preparer
@@ -139,6 +158,7 @@ impl RunControl {
             bail!(CANCEL_MARKER);
         }
         if self.pause_requested.load(Ordering::SeqCst) {
+            let _hold = self.trace_phase("control", "User hold");
             let hold_started = Instant::now();
             {
                 let mut status = self.status.lock().unwrap();
@@ -178,18 +198,21 @@ impl RunControl {
     }
 
     pub fn request_pause(&self) {
+        self.trace_control("Pause requested");
         let _guard = self.gate.lock().unwrap();
         self.pause_requested.store(true, Ordering::SeqCst);
         self.gate_cond.notify_all();
     }
 
     pub fn request_resume(&self) {
+        self.trace_control("Resume requested");
         let _guard = self.gate.lock().unwrap();
         self.pause_requested.store(false, Ordering::SeqCst);
         self.gate_cond.notify_all();
     }
 
     pub fn request_cancel(&self) {
+        self.trace_control("Cancel requested");
         let mut guard = self.gate.lock().unwrap();
         guard.plan_paused = false;
         self.latch_cancel("OPERATOR_CANCELLED");
@@ -231,6 +254,7 @@ impl RunControl {
                 return false;
             }
             if self.pause_requested.load(Ordering::SeqCst) {
+                let _hold = self.trace_phase("control", "User hold");
                 let hold_started = Instant::now();
                 *self.status.lock().unwrap() = RunPhase::Paused {
                     reason: "user-requested (cooperative hold; not a persisted §4.4 pause)"
@@ -562,6 +586,7 @@ impl RunHandle {
     }
 
     pub fn resume(&self) {
+        self.control.trace_control("Resume requested");
         let mut gate = self.control.gate.lock().unwrap();
         if self.control.is_cancelled() {
             return;
@@ -1259,7 +1284,7 @@ impl LazyModel {
 }
 
 #[cfg(any(feature = "llama", test))]
-fn finish_preparation_span(
+pub(crate) fn finish_preparation_span(
     span: Option<trollm_core::hardware_timeline::Span>,
     trace: &trollm_models::android_trace::Operation,
     digest: Option<&str>,
@@ -1672,12 +1697,14 @@ pub fn spawn_run(
     )
 }
 
-pub(crate) fn spawn_tool_recording_run(
+pub(crate) fn spawn_ordinary_run(
     base: PathBuf,
     flow_sha: String,
     user_input: String,
     token_provider: Option<SharedTokenProvider>,
     configuration: Option<RunConfiguration>,
+    record_tool_calls: bool,
+    record_perfetto: bool,
 ) -> Result<SpawnedRun> {
     spawn_with_diagnostic(
         base,
@@ -1689,7 +1716,10 @@ pub(crate) fn spawn_tool_recording_run(
         None,
         None,
         None,
-        StartMode::RecordToolCalls,
+        StartMode::Ordinary {
+            record_tool_calls,
+            record_perfetto,
+        },
         None,
     )
 }
@@ -1800,7 +1830,10 @@ pub(crate) fn spawn_verified_android_run(
     consent: Option<crate::diagnostic::Consent>,
 ) -> Result<SpawnedRun> {
     let mode = if admission.record_tool_calls {
-        StartMode::RecordToolCalls
+        StartMode::Ordinary {
+            record_tool_calls: true,
+            record_perfetto: false,
+        }
     } else {
         StartMode::Normal
     };
@@ -1823,7 +1856,10 @@ pub(crate) fn spawn_verified_android_run(
 enum StartMode {
     Normal,
     ModelCheck,
-    RecordToolCalls,
+    Ordinary {
+        record_tool_calls: bool,
+        record_perfetto: bool,
+    },
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1840,6 +1876,7 @@ fn spawn_with_diagnostic(
     mode: StartMode,
     android_admission: Option<crate::sharing::AndroidFlowAdmission>,
 ) -> Result<SpawnedRun> {
+    let requested_at = trace::boottime_ns();
     collect_disposable_cache(&base);
     let start_model_check = mode == StartMode::ModelCheck;
     let saved_check = resume_run_id
@@ -1913,6 +1950,7 @@ fn spawn_with_diagnostic(
         base.clone()
     };
     let (mut run_plan, setup) = load_run_plan(&bundle_base, &flow_sha, installation.as_deref())?;
+    let plan_loaded = trace::boottime_ns();
     if let Some(admission) = &android_admission {
         if admission.record_tool_calls {
             anyhow::ensure!(
@@ -2197,6 +2235,7 @@ fn spawn_with_diagnostic(
         }
     }
 
+    let inputs_checked = trace::boottime_ns();
     let retain_initial_inputs = || -> Result<()> {
         run_dir.create_dirs()?;
         if let Some(admission) = &android_admission {
@@ -2289,9 +2328,31 @@ fn spawn_with_diagnostic(
             view.report_error = Some(format!("observation seed failed: {error:#}"));
             view
         });
-    run_plan.record_tool_calls = mode == StartMode::RecordToolCalls;
+    run_plan.record_tool_calls = matches!(
+        mode,
+        StartMode::Ordinary {
+            record_tool_calls: true,
+            ..
+        }
+    );
+    let desktop_requested = matches!(
+        mode,
+        StartMode::Ordinary {
+            record_perfetto: true,
+            ..
+        }
+    );
+    let trace_allowed = !matches!(
+        setup.as_ref().and_then(|setup| setup.diagnostic_capture),
+        Some(crate::setup::DiagnosticLevel::Off)
+    );
+    anyhow::ensure!(
+        !desktop_requested || trace_allowed,
+        "flow disables measurement capture"
+    );
     let status = Arc::new(Mutex::new(RunPhase::Running));
     let control = Arc::new(RunControl {
+        timeline: std::sync::OnceLock::new(),
         hold_ns: AtomicU64::new(0),
         observation: Arc::new(Mutex::new(observation)),
         cancel: AtomicBool::new(false),
@@ -2345,13 +2406,97 @@ fn spawn_with_diagnostic(
 
     let thread_control = control.clone();
     let resume_existing = resume_run_id.is_some();
+    // A desktop run retains only explicit trace consent across cold resumes.
+    // Android independently asks at each cold start. Recording failures can
+    // remove observations but must never change whether a flow runs.
+    let desktop_marker = run_dir.path().join("desktop-perfetto");
+    let trace_unavailable = run_dir.path().join("trace-unavailable");
+    let desktop = desktop_requested
+        || (cfg!(target_os = "linux")
+            && resume_existing
+            && source_association.is_none()
+            && trace_allowed
+            && fs::read_to_string(&desktop_marker)
+                .is_ok_and(|value| value == run_plan.installation_sha256));
+    if desktop_requested && fs::write(&desktop_marker, &run_plan.installation_sha256).is_err() {
+        let _ = fs::write(&trace_unavailable, []);
+    }
+    let options = diagnostic
+        .as_ref()
+        .map(|d| (d.id.clone(), d.archive_budget))
+        .or_else(|| {
+            desktop.then(|| {
+                (
+                    uuid::Uuid::new_v4().to_string(),
+                    crate::DiagnosticArchiveBudget::Extended,
+                )
+            })
+        });
+    let timeline = options.and_then(|(worker, budget)| {
+        let Ok(timeline) = Timeline::create(
+            run_dir.path(),
+            &run_id,
+            &worker,
+            &flow_sha,
+            resume_existing,
+            budget,
+            requested_at,
+        ) else {
+            let _ = fs::write(&trace_unavailable, []);
+            return None;
+        };
+        let timeline = Arc::new(timeline);
+        if let Some(d) = &diagnostic {
+            let _ = d.timeline.set(timeline.clone());
+        }
+        let sink = timeline.sink();
+        // These operations preceded the creation of the verified run directory.
+        // Publish their original times only after explicit consent and admission.
+        let request = if resume_existing {
+            "Cold resume requested"
+        } else {
+            "Start requested"
+        };
+        for (time, label) in [
+            (requested_at, request),
+            (plan_loaded, "Plan loaded"),
+            (inputs_checked, "Inputs and configuration checked"),
+        ] {
+            if let Some(time) = time {
+                trace::instant_at(
+                    &sink,
+                    time,
+                    "worker",
+                    label,
+                    Identity::default(),
+                    Details::default(),
+                );
+            }
+        }
+        trace::instant(
+            &sink,
+            "worker",
+            "Worker scheduled",
+            Identity::default(),
+            Details::default(),
+        );
+        let _ = control.timeline.set(sink);
+        Some(timeline)
+    });
     run_plan.configuration = configuration;
     let failure_dir = run_dir.path().to_path_buf();
     std::thread::Builder::new()
         .name(format!("trollm-run-{run_id}"))
         .spawn(move || {
             let _worker = WorkerGuard(thread_control.clone());
-            let timeline = TimelineGuard(diagnostic.clone());
+            let _timeline = TimelineGuard(timeline);
+            #[cfg(target_os = "linux")]
+            let _sampler = _timeline
+                .0
+                .as_ref()
+                .filter(|_| desktop)
+                .and_then(|t| crate::hardware_timeline::LinuxSampler::start(t.clone()));
+            let _worker_span = thread_control.trace_phase("worker", "Run worker");
             let result = drive(
                 run_plan,
                 base.clone(),
@@ -2362,8 +2507,8 @@ fn spawn_with_diagnostic(
                 resume_existing,
                 diagnostic.as_ref(),
             );
-            drop(timeline);
             if let Err(e) = result {
+                thread_control.trace_control("Worker error");
                 if let Some(diagnostic) = diagnostic {
                     let _ = diagnostic.save_initial_error(&base);
                 }
@@ -2380,12 +2525,12 @@ fn spawn_with_diagnostic(
     Ok(SpawnedRun { handle, run_id })
 }
 
-struct TimelineGuard(Option<Arc<crate::diagnostic::WorkerDiagnostic>>);
+struct TimelineGuard(Option<Arc<Timeline>>);
 
 impl Drop for TimelineGuard {
     fn drop(&mut self) {
         if let Some(worker) = &self.0 {
-            worker.finish_timeline(!std::thread::panicking());
+            worker.close(!std::thread::panicking());
         }
     }
 }
@@ -2433,6 +2578,7 @@ fn drive(
     diagnostic: Option<&Arc<crate::diagnostic::WorkerDiagnostic>>,
 ) -> Result<()> {
     let (ctl, rx) = controls;
+    let startup = ctl.trace_phase("worker", "Runtime initialization");
     if let Some(preparer) = &ctl.selected_preparer {
         preparer.start_clock_maintenance()?;
     }
@@ -2454,6 +2600,7 @@ fn drive(
             Arc::new(move |event: &Value, line: &str| worker.observe_proxy(event, line))
                 as trollm_core::events::CommittedEventSink
         });
+    let gateway_setup = ctl.trace_phase("gateway", "Gateway setup");
     let gateway = build_gateway(
         &run_plan,
         &base,
@@ -2474,7 +2621,8 @@ fn drive(
         }),
         ctl: ctl.clone(),
     };
-    let timeline = diagnostic.and_then(|worker| worker.start_timeline(run_dir.path()));
+    drop(gateway_setup);
+    let timeline = ctl.timeline.get().cloned();
     let (slots, mut preparations) = build_slots(
         &run_plan.plan,
         &run_plan.registry,
@@ -2489,6 +2637,14 @@ fn drive(
         }),
         timeline.clone(),
     )?;
+    let opening = ctl.trace_phase(
+        "worker",
+        if resume_existing {
+            "Restore executor"
+        } else {
+            "Create executor"
+        },
+    );
     let mut exec = Executor::new(
         run_plan.plan,
         run_plan.registry,
@@ -2497,6 +2653,7 @@ fn drive(
         gateway,
         run_dir,
     )?;
+    drop(opening);
     exec.set_control(ctl.clone());
     if let Some(timeline) = timeline {
         exec.set_hardware_timeline(timeline);
@@ -2538,6 +2695,7 @@ fn drive(
     // without invoking a model, so Starting must not survive into that wait.
     ctl.set_activity(None);
     start_run_preparations(&mut preparations, &exec)?;
+    drop(startup);
 
     // Cold resume carries its intent into worker startup; it must not depend
     // on a buffered command sent before the worker publishes its pause.
@@ -2564,9 +2722,11 @@ fn drive(
         };
         let terminal = !matches!(phase, RunPhase::Running | RunPhase::Paused { .. });
         if terminal {
+            let _join = ctl.trace_phase("worker", "Join model preparers");
             preparations.stop_and_join();
         }
         if let Some(diagnostic) = diagnostic {
+            let _save = ctl.trace_phase("storage", "Save diagnostics");
             let state = match phase {
                 RunPhase::Running => "running",
                 RunPhase::Paused { .. } => "paused",
@@ -2578,6 +2738,7 @@ fn drive(
         // Resolve complete prose once, before publishing terminal success. The
         // compact source node survives eviction from the technical-event ring.
         if matches!(phase, RunPhase::Succeeded) {
+            let _report = ctl.trace_phase("worker", "Resolve final report");
             let source = ctl
                 .observation
                 .lock()
@@ -2599,6 +2760,8 @@ fn drive(
             *ctl.status.lock().unwrap() = phase.clone();
         }
         if terminal {
+            let _shutdown = ctl.trace_phase("worker", "Release executor and models");
+            drop(exec);
             return Ok(());
         }
         if ctl.is_cancelled() {
@@ -2613,6 +2776,7 @@ fn drive(
             return Ok(());
         }
         // Plan-driven pause: park until resume/cancel.
+        let pause = ctl.trace_phase("control", "Authored pause");
         let command = if ctl.selected_preparer.is_some() {
             loop {
                 if ctl.is_cancelled() {
@@ -2627,6 +2791,7 @@ fn drive(
         } else {
             rx.recv().ok()
         };
+        drop(pause);
         match command {
             Some(RunCommand::Resume) => {
                 if let Some(diagnostic) = diagnostic {
@@ -3739,6 +3904,7 @@ mod regression_tests {
     fn handle() -> (Arc<RunHandle>, Receiver<RunCommand>) {
         let status = Arc::new(Mutex::new(RunPhase::Running));
         let control = Arc::new(RunControl {
+            timeline: std::sync::OnceLock::new(),
             hold_ns: AtomicU64::new(0),
             observation: Arc::new(Mutex::new(crate::observation::Projection::default())),
             cancel: AtomicBool::new(false),
@@ -4681,6 +4847,11 @@ mod regression_tests {
         let timeline = Arc::new(Mutex::new(
             Vec::<trollm_core::hardware_timeline::Boundary>::new(),
         ));
+        let sink = timeline.clone();
+        let _ = handle
+            .control
+            .timeline
+            .set(Arc::new(move |edge| sink.lock().unwrap().push(edge)));
         for slot in ["reasoner", "coder"] {
             let mut lazy = lazy_fixture(
                 path.clone(),
@@ -4766,6 +4937,22 @@ mod regression_tests {
         }
         assert_eq!(loads.load(Ordering::SeqCst), 2);
         assert_eq!(requests.lock().unwrap().len(), 4);
+        if trace::boottime_ns().is_some() {
+            let timeline = timeline.lock().unwrap();
+            let consumed = timeline
+                .iter()
+                .filter(|edge| edge.identity.label == Some("Preparation received"))
+                .collect::<Vec<_>>();
+            assert_eq!(consumed.len(), 2);
+            for ready in consumed {
+                assert!(timeline
+                    .iter()
+                    .any(|start| start.identity.label == Some("Prepare model")
+                        && start.edge == "start"
+                        && start.identity.span_id == ready.identity.parent_id
+                        && start.identity.slot == ready.identity.slot));
+            }
+        }
     }
 
     #[test]

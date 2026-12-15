@@ -14,9 +14,10 @@ use trollm_uniffi::configuration::{
     declared_slots, validate_hosted_slots, HostedPin, HostedProfile, HostedProfiles,
     RunConfiguration, CONFIGURATION_FILE,
 };
-use trollm_uniffi::setup::{ConnectionAuth, FlowSetup};
+use trollm_uniffi::setup::{ConnectionAuth, DiagnosticLevel, FlowSetup};
 use trollm_uniffi::{
-    EventLine, RunActivityApi, RunPhaseApi, RunStatusInfo, TrollmError, TrollmRuntime,
+    EventLine, PerfettoExport, RunActivityApi, RunPhaseApi, RunStatusInfo, TrollmError,
+    TrollmRuntime,
 };
 use uuid::Uuid;
 
@@ -56,6 +57,7 @@ pub struct Host {
     pub(crate) sessions: Sessions,
     pub(crate) login_slot: Arc<tokio::sync::Semaphore>,
     pub(crate) import_slot: Arc<tokio::sync::Semaphore>,
+    pub(crate) trace_slot: Arc<tokio::sync::Semaphore>,
     // Start and Resume share one admission gate. Keep the last worker's ID
     // through terminal publication until its native teardown acknowledges exit.
     current_run: Mutex<Option<String>>,
@@ -132,15 +134,18 @@ pub(crate) struct StartRequest {
     input: String,
     #[serde(default)]
     record_tool_calls: bool,
+    #[serde(default)]
+    record_perfetto: bool,
 }
 
 impl StartRequest {
     fn fingerprint(&self) -> String {
-        let prefix: &[u8] = if self.record_tool_calls {
-            b"trollm.desktop-start.record-tool-calls.v1\0"
-        } else {
-            // Existing receipts store the hash of flow SHA and input bytes.
-            b""
+        // Both existing request fingerprints must survive the desktop upgrade.
+        let prefix: &[u8] = match (self.record_tool_calls, self.record_perfetto) {
+            (false, false) => b"",
+            (true, false) => b"trollm.desktop-start.record-tool-calls.v1\0",
+            (false, true) => b"trollm.desktop-start.perfetto.v1\0",
+            (true, true) => b"trollm.desktop-start.record-tool-calls.perfetto.v1\0",
         };
         hex_sha256(&[prefix, self.flow_sha256.as_bytes(), self.input.as_bytes()].concat())
     }
@@ -346,6 +351,7 @@ impl Host {
             sessions: Sessions::new()?,
             login_slot: Arc::new(tokio::sync::Semaphore::new(1)),
             import_slot: Arc::new(tokio::sync::Semaphore::new(1)),
+            trace_slot: Arc::new(tokio::sync::Semaphore::new(1)),
             current_run: Mutex::default(),
             _owner: owner,
         }))
@@ -585,6 +591,20 @@ impl Host {
             return Err(occupied());
         }
         let flow = self.load_flow(&request.flow_sha256)?;
+        if request.record_perfetto
+            && flow
+                .info
+                .setup
+                .as_ref()
+                .and_then(|setup| setup.diagnostic_capture)
+                == Some(DiagnosticLevel::Off)
+        {
+            return Err(ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "TRACE_DISABLED",
+                "This flow disables recording a Perfetto trace.",
+            ));
+        }
         if let Some(input) = flow
             .info
             .setup
@@ -690,12 +710,13 @@ impl Host {
         .map_err(|_| start_uncertain())?;
         let id = self
             .runtime
-            .start_run_configured_with_provider_consent(
+            .start_run_configured_with_provider_trace(
                 request.flow_sha256,
                 request.input,
                 configuration,
                 provider,
                 request.record_tool_calls,
+                request.record_perfetto,
             )
             .map_err(|_| start_uncertain())?;
         *current = Some(id.clone());
@@ -733,6 +754,33 @@ impl Host {
             return Err(unsupported_profile());
         }
         Ok(path)
+    }
+
+    pub(crate) fn perfetto_info(&self, id: &str) -> Result<serde_json::Value> {
+        self.run_path(id)?;
+        let info = self
+            .runtime
+            .run_perfetto_info(id.to_owned())
+            .map_err(|_| ApiError::storage())?;
+        serde_json::from_str(&info).map_err(|_| ApiError::storage())
+    }
+
+    pub(crate) fn open_perfetto(&self, id: &str) -> Result<Arc<PerfettoExport>> {
+        self.run_path(id)?;
+        self.runtime.open_run_perfetto(id.to_owned()).map_err(|_| {
+            ApiError::new(
+                StatusCode::CONFLICT,
+                "TRACE_UNAVAILABLE",
+                "This run has no readable trace or the worker is still active.",
+            )
+        })
+    }
+
+    pub(crate) fn delete_perfetto(&self, id: &str) -> Result<()> {
+        self.run_path(id)?;
+        self.runtime
+            .delete_run_perfetto(id.to_owned())
+            .map_err(|_| invalid_run_action())
     }
 
     fn recorded_identity(&self, id: &str) -> Result<RunIdentity> {

@@ -92,6 +92,12 @@ in the desktop app when you're ready to try it.
 
 ## Improve flows with run evidence
 
+In a 2.2.0 build, choose **Measurements only** on Android or **Record a
+Perfetto trace** on Linux before starting a flow. Open its history entry
+afterward to save a `.pftrace`. Follow a model call from loading to the
+first token, compare it with device readings and see where a tool waited
+for a reply. [Record and read a Perfetto trace](docs/PERFETTO.md)
+
 If a summary drops the meeting time, look at what the model saw. Choose
 **Save extra run details → Measurements and text** before the run. Afterward
 you can read the prompt and reply or rerun that exact request on the phone.

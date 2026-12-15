@@ -11,7 +11,9 @@ COPY apps/flow-review/web/ ./
 # Keep the receipt and built inventory in this same workdir. A cached prebuild
 # audit alone cannot qualify newly built assets.
 # CI rewrites this literal per job so the checks execute on a cache hit.
-RUN npm run audit:prebuild && npm run build && npm run audit:final && test -n TROLLM_CI_VERIFY_THIS_RUN
+RUN npm run audit:prebuild && npm run build && npm run audit:final && test -n TROLLM_CI_VERIFY_THIS_RUN \
+    && test -s dist/assets/trollm_fuzz-*.webp \
+    && test "$(sha256sum src/trollm_fuzz.webp | cut -d' ' -f1)" = "$(sha256sum dist/assets/trollm_fuzz-*.webp | cut -d' ' -f1)"
 
 FROM ${RUST_IMAGE} AS server
 WORKDIR /src

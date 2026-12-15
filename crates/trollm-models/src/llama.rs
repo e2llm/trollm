@@ -167,7 +167,11 @@ impl ModelSlot for LlamaCppSlot {
         req: GenerateRequest,
         mut timing: Option<&mut crate::ModelCallTiming>,
     ) -> Result<GenerateResponse> {
-        let mut timer = crate::GenerationTimer::new(self.trace_consent);
+        let observer = timing
+            .as_deref()
+            .map(|t| t.observer.clone())
+            .unwrap_or_default();
+        let mut timer = crate::GenerationTimer::observed(self.trace_consent, observer.clone());
         let result = (|| -> Result<GenerateResponse> {
             let deadline = crate::deadline::GenerationDeadline::new(req.max_duration);
             timer.checked(deadline.check())?;
@@ -175,11 +179,14 @@ impl ModelSlot for LlamaCppSlot {
             // Raw ledger/MCP content is one user message. Reserved vocabulary
             // controls inside it could otherwise close that message after the
             // template's control tokens are recognized by the tokenizer.
-            if vocab
-                .tokenize(req.prompt.as_bytes(), false, true)
-                .iter()
-                .any(|token| vocab.is_control(*token))
-            {
+            let has_control_token = {
+                let _phase = observer.observe(crate::ModelEvent::Setup("Check reserved tokens"));
+                vocab
+                    .tokenize(req.prompt.as_bytes(), false, true)
+                    .iter()
+                    .any(|token| vocab.is_control(*token))
+            };
+            if has_control_token {
                 timer.stop();
                 bail!("rendered prompt contains a reserved model CONTROL token; message boundaries cannot be preserved");
             }
@@ -201,11 +208,12 @@ impl ModelSlot for LlamaCppSlot {
                 configured_batch_threads: Some(ctx_params.n_threads_batch()),
                 ..Default::default()
             };
-            let mut ctx = timer.checked(
+            let mut ctx = timer.checked({
+                let _phase = observer.observe(crate::ModelEvent::Setup("Create context"));
                 self.model
                     .new_context(&self.backend, ctx_params)
-                    .context("failed to create llama context"),
-            )?;
+                    .context("failed to create llama context")
+            })?;
             timer.diagnostics.settings.batch_tokens = Some(ctx.n_batch());
             timer.diagnostics.settings.micro_batch_tokens = Some(ctx.n_ubatch());
 
@@ -239,12 +247,17 @@ impl ModelSlot for LlamaCppSlot {
                 })
                 .context("GGUF EOS token is not UTF-8"),
             )?;
-            let prompt =
-                timer.checked(crate::chat::render_chat(&template, &req.prompt, &bos, &eos))?;
+            let prompt = timer.checked({
+                let _phase = observer.observe(crate::ModelEvent::Setup("Apply chat template"));
+                crate::chat::render_chat(&template, &req.prompt, &bos, &eos)
+            })?;
             // Templates can already include BOS (e.g. Gemma). Recognize their
             // control tokens, then add BOS only if the vocabulary requires it and
             // the template did not supply it. Never append EOS to the open reply.
-            let mut prompt_tokens = vocab.tokenize(prompt.as_bytes(), false, true);
+            let mut prompt_tokens = {
+                let _phase = observer.observe(crate::ModelEvent::Setup("Tokenize prompt"));
+                vocab.tokenize(prompt.as_bytes(), false, true)
+            };
             // The official BitNet tokenizer applies its chat template with add_special_tokens=false.
             if self.engine == crate::ModelEngine::LlamaCpp {
                 ensure_bos(&mut prompt_tokens, vocab.bos(), vocab.should_add_bos());
@@ -267,12 +280,11 @@ impl ModelSlot for LlamaCppSlot {
             // of the coder slot, so the grammar sampler leads the chain.
             let mut samplers = Vec::new();
             if let Some(grammar) = &req.grammar_gbnf {
-                samplers.push(
-                    timer.checked(
-                        LlamaSampler::grammar(&self.model, grammar, "root")
-                            .context("invalid GBNF grammar"),
-                    )?,
-                );
+                samplers.push(timer.checked({
+                    let _phase = observer.observe(crate::ModelEvent::Setup("Compile grammar"));
+                    LlamaSampler::grammar(&self.model, grammar, "root")
+                        .context("invalid GBNF grammar")
+                })?);
             }
             samplers.push(LlamaSampler::top_p(self.options.top_p, 1));
             samplers.push(LlamaSampler::temp(self.options.temperature));
@@ -405,6 +417,7 @@ impl ModelSlot for LlamaCppSlot {
         })();
         // checked() and explicit returns stop at the boundary, before native
         // locals are dropped. Teardown stays outside both success/error phases.
+        drop(timer.phase_scope.take());
         match result {
             Ok(mut response) => {
                 response.diagnostics = Some(timer.diagnostics);
