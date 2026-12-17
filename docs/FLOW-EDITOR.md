@@ -4,10 +4,15 @@ With the 2.3.0 Flow Editor you can copy **Summarize text**, change its
 instructions and select a local model from a browser. The download is a
 normal trollm flow. You can edit on the same phone that runs the flow.
 
-Use the web address in the [2.3.0 release notes](https://github.com/e2llm/trollm/releases)
-or [run the editor container](../apps/flow-review/deploy/README.md#start-the-viewer-with-docker).
-A static installation needs only a browser. You can use **Edit**, local
-**Review** and **Traces** without a sign-in, QR code or workspace.
+Use a trusted installation of Flow Editor. To run your own,
+[start the Linux container](../apps/flow-review/deploy/README.md#start-the-viewer-with-docker)
+and open `http://127.0.0.1:8080` on that computer. On a phone, use the
+address of an installation reachable from the phone. The default loopback
+address on a phone points to the phone itself.
+
+You can also download the bundle on your computer and transfer it to
+your phone as a file. **Edit**, local **Review** and **Traces** work
+without a sign-in, QR code or workspace.
 
 ## Make a copy
 
