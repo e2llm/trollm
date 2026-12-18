@@ -1,0 +1,1 @@
+Run Microsoft’s BitNet b1.58 2B4T model in the regular 64-bit Android app. Import the BitNet prose reasoning example, enter a question and download the verified 1.19 GB model when you are ready. BitNet handles tool-free steps.

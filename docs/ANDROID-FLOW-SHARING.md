@@ -114,9 +114,11 @@ Use single-flow mode when you want to hand someone a phone for one job.
 1. Prepare that flow’s models and connections and make sure Android has a
    screen lock. From the library, choose **Manage flows → Single-flow mode**
    and select the installed bundle revision.
-2. Choose whether the person using it may receive shared input, share a
-   declared result, or use that flow’s remote tools. They see its input,
-   Start or Resume, progress, Cancel and result.
+2. Choose whether the operator may receive shared input or share a
+   declared result. In 2.3.0, if the flow or any subflow declares a remote
+   server, enabling single-flow mode requires permission for its configured
+   remote tools. To work locally with that permission off, choose a flow
+   without remote servers, such as **Summarize text**.
 3. When the worker finishes, **Start another** opens a fresh session. To
    return to the library and retained history, choose **Owner exit** and
    confirm the device screen lock.
@@ -136,6 +138,12 @@ arguments and results on this device for replay. The extra run details setting
 independently controls diagnostic capture. An explicit Resume continues an
 existing run with its original recording choice. Single-flow operator sessions
 and managed source runs use their existing retention settings.
+
+After a run has closed, **Review tool recording** shows the file count,
+size and journal checksum. The 2.3.0 dialog does not show the recorded
+arguments and results. The ZIP contains those original values, which can
+include sensitive text. Save it to a private location and inspect the
+contents before sharing. Keep the journal checksum separately.
 
 ## Device acceptance
 

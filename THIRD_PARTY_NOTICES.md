@@ -3,8 +3,9 @@
 This prototype uses the projects credited below. Third-party software and model
 weights retain their own licenses; trollm's [Apache-2.0 license](LICENSE) does
 not replace them. This is the source-level attribution guide. The APK build
-also creates a notice text and manifest from its resolved build inputs, packages
-them in the APK, and distributes identical files alongside the release.
+generates notices from the resolved build inputs. The signed APK contains
+`assets/THIRD_PARTY_NOTICES.txt` and `assets/third-party-manifest.json`.
+[Read the notices inside the APK](docs/INSTALL-ANDROID.md#read-the-apk-notices).
 
 Versions below come from `Cargo.lock`, the Android Gradle files and the starter
 setup descriptors. They describe this checkout; feature selection, target ABI,
@@ -184,7 +185,7 @@ This identifies the packaged source without substituting current `master`.
 The pinned wrapper tree points to llama.cpp commit
 [`26394b4e6749a41c3633db040e0987500a5f7013`](https://github.com/ggml-org/llama.cpp/tree/26394b4e6749a41c3633db040e0987500a5f7013).
 
-The opt-in BitNet I2_S CPU port follows Microsoft's MIT-licensed packed
+The BitNet I2_S CPU port follows Microsoft's MIT-licensed packed
 format and activation quantization. The build uses one copy of llama.cpp.
 The official model is a separate download. [Microsoft license](licenses/upstream/microsoft-BitNet-LICENSE.txt)
 and [native source provenance](crates/trollm-models/vendor/README.md).

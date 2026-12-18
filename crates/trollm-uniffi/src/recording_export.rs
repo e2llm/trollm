@@ -20,7 +20,10 @@ pub struct ToolRecordingExport {
 
 #[uniffi::export(callback_interface)]
 pub trait ToolRecordingExportSink: Send + Sync {
-    /// Return false to stop the current copy. Chunks are at most 64 KiB.
+    /// Stage these unverified bytes privately. The final length and SHA-256
+    /// checks occur after the last callback. Discard staged output if any
+    /// entry fails or is cancelled. Return false to stop the current copy.
+    /// Chunks are at most 64 KiB.
     fn write_chunk(&self, chunk: Vec<u8>) -> bool;
 }
 
@@ -38,6 +41,8 @@ impl ToolRecordingExport {
             .collect()
     }
 
+    /// Publish a staged archive only after every stream_entry call succeeds.
+    /// A sink may have received all chunks before this method returns an error.
     pub fn stream_entry(
         &self,
         index: u32,
