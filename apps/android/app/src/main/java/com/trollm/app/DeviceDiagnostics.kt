@@ -10,6 +10,7 @@ import java.util.Timer
 import java.util.TimerTask
 import org.json.JSONObject
 import javax.net.ssl.HttpsURLConnection
+import uniffi.trollm_uniffi.DiagnosticBuildIdentity
 import uniffi.trollm_uniffi.DiagnosticDevice
 import uniffi.trollm_uniffi.TrollmRuntime
 
@@ -21,27 +22,36 @@ internal object DeviceDiagnostics {
     @Volatile private var device: DiagnosticDevice? = null
 
     fun identity(context: Context): DiagnosticDevice = device ?: synchronized(this) {
-        device ?: DiagnosticDevice(
-            manufacturer = Build.MANUFACTURER,
-            model = Build.MODEL,
-            socManufacturer = Build.SOC_MANUFACTURER,
-            socModel = Build.SOC_MODEL,
-            androidSdk = Build.VERSION.SDK_INT.toUInt(),
-            firmwareBuild = Build.FINGERPRINT,
-            abi = Build.SUPPORTED_64_BIT_ABIS.firstOrNull().orEmpty(),
-            applicationId = context.packageName,
-            apkSha256 = File(context.applicationInfo.sourceDir).inputStream().buffered().use { input ->
-                val digest = MessageDigest.getInstance("SHA-256")
-                val block = ByteArray(64 * 1024)
-                while (true) {
-                    val size = input.read(block)
-                    if (size == -1) break
-                    digest.update(block, 0, size)
-                }
-                digest.digest().hex()
-            },
-            revision = BuildConfig.SOURCE_REVISION,
-        ).also { device = it }
+        device ?: run {
+            val embedded = EmbeddedBuildIdentity.read(context)
+            DiagnosticDevice(
+                manufacturer = Build.MANUFACTURER,
+                model = Build.MODEL,
+                socManufacturer = Build.SOC_MANUFACTURER,
+                socModel = Build.SOC_MODEL,
+                androidSdk = Build.VERSION.SDK_INT.toUInt(),
+                firmwareBuild = Build.FINGERPRINT,
+                abi = Build.SUPPORTED_64_BIT_ABIS.firstOrNull().orEmpty(),
+                applicationId = context.packageName,
+                apkSha256 = File(context.applicationInfo.sourceDir).inputStream().buffered().use { input ->
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    val block = ByteArray(64 * 1024)
+                    while (true) {
+                        val size = input.read(block)
+                        if (size == -1) break
+                        digest.update(block, 0, size)
+                    }
+                    digest.digest().hex()
+                },
+                revision = BuildConfig.SOURCE_REVISION,
+                buildIdentity = DiagnosticBuildIdentity(
+                    appVersion = BuildConfig.VERSION_NAME,
+                    appVersionCode = BuildConfig.VERSION_CODE.toUInt(),
+                    editorRevision = embedded?.editorRevision,
+                    perfettoRevision = embedded?.perfettoRevision,
+                ),
+            ).also { device = it }
+        }
     }
 
     fun sample(context: Context, runtime: TrollmRuntime, runId: String) {

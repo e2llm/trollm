@@ -43,6 +43,14 @@ impl std::fmt::Display for ErrorClass {
 pub struct TaskFailure {
     pub class: ErrorClass,
     pub detail: String,
+    /// Runtime policy decisions are terminal without adding an authored error class.
+    pub terminal_policy: Option<TerminalPolicy>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TerminalPolicy {
+    RemoteToolsDisabled,
 }
 
 impl TaskFailure {
@@ -50,6 +58,15 @@ impl TaskFailure {
         Self {
             class,
             detail: detail.into(),
+            terminal_policy: None,
+        }
+    }
+
+    pub fn remote_tools_disabled(node: &str, tool: &str) -> Self {
+        Self {
+            class: ErrorClass::VerificationFailed,
+            detail: format!("remote-tools-disabled: Step '{node}' needs tool '{tool}'. The owner has turned off remote tools. No request was sent for this tool."),
+            terminal_policy: Some(TerminalPolicy::RemoteToolsDisabled),
         }
     }
 }

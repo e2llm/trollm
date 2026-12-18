@@ -111,22 +111,35 @@ expire a recipient's access.
 
 Use single-flow mode when you want to hand someone a phone for one job.
 
-1. Prepare that flow’s models and connections and make sure Android has a
-   screen lock. From the library, choose **Manage flows → Single-flow mode**
-   and select the installed bundle revision.
+1. Prepare that flow's models and any connections the operator will need.
+   Make sure Android has a screen lock. From the library, choose
+   **Manage flows → Single-flow mode** and select the installed bundle revision.
 2. Choose whether the operator may receive shared input or share a
-   declared result. In 2.3.0, if the flow or any subflow declares a remote
-   server, enabling single-flow mode requires permission for its configured
-   remote tools. To work locally with that permission off, choose a flow
-   without remote servers, such as **Summarize text**.
+   declared result. In 2.4, **Allow this flow’s configured remote tools** is
+   off by default when a flow or subflow declares a remote server. It can
+   stay off for that installed flow. Local steps can run. If a later step
+   needs a remote tool, the saved attempt stops with the remote-tools-off
+   reason before contacting the server. Enabling permission lets the flow
+   use its authored grants and configured connections. In 2.3, a flow
+   declaring a remote server required remote permission to enter single-flow
+   mode.
 3. When the worker finishes, **Start another** opens a fresh session. To
    return to the library and retained history, choose **Owner exit** and
    confirm the device screen lock.
 
 If the app reopens, it can return to the saved run after verifying its bundle
-and receipt. Resume still takes a tap. An unavailable revision or an
-unconfirmed Start requires the owner’s attention. Android continues to
-control Home, Settings and the system share sheet.
+and receipt. Resume still takes a tap and keeps the permission for that saved
+attempt. The owner can approve a different permission for a new session after
+Owner exit. An unavailable revision or unconfirmed Start requires owner
+attention. Editing, personal workspace pairing, About and detailed recordings
+remain in the owner library. Android continues to control Home, Settings and
+the system share sheet.
+
+For personal flows, the library's active revision receives incoming shared
+text. Installing or retrieving a later revision leaves the current choice
+in place until you choose **Make active**. Earlier results and the selected
+single-flow installation keep their exact revision.
+[Edit and select a revision](FLOW-EDITOR.md) · [Send to phone](PERSONAL-PAIRING.md)
 
 ## Saving tool evidence on Android
 
@@ -139,11 +152,48 @@ independently controls diagnostic capture. An explicit Resume continues an
 existing run with its original recording choice. Single-flow operator sessions
 and managed source runs use their existing retention settings.
 
-After a run has closed, **Review tool recording** shows the file count,
-size and journal checksum. The 2.3.0 dialog does not show the recorded
-arguments and results. The ZIP contains those original values, which can
-include sensitive text. Save it to a private location and inspect the
-contents before sharing. Keep the journal checksum separately.
+After a run has closed, open **Review tool recording** from its ordinary
+run screen. The dialog shows the file count, size and journal SHA-256.
+In 2.3.0 this was the complete review dialog. In 2.4 the owner can also
+inspect individual retained tool calls.
+
+1. Use **Previous** and **Next** to browse 12 calls per page, up to 4,096
+   review rows. Additional call records are identified as omitted from
+   the preview.
+2. Tap **Reveal arguments and result** beside a call. Inspect the actual
+   effective arguments and gateway result. To inspect a saved result
+   file, choose **Reveal saved result artifact**. Each text preview is
+   limited to 8 KiB of valid UTF-8, with an explicit indication of
+   truncation, empty data, binary material or omitted evidence.
+3. **Hide call details** returns you to the call list. Choose **Save ZIP**
+   and a private local document location when you have reviewed the
+   recording. Keep the displayed journal SHA-256 separately from the ZIP
+   for later verification.
+
+Reviewing or saving a completed recording to a local destination works
+with radios off and retained files already on the phone. The app keeps
+revealed data in the current review screen, outside saved UI state,
+diagnostic events and telemetry. The complete ZIP can still contain
+private arguments, results and artifacts, including text beyond preview
+limits and binary material. If you copy preview text, Android controls
+its clipboard. The document picker requests a local destination. Check
+the full archive before sharing, and consider who can read or synchronize
+the chosen location.
+
+The native verifier checks the pinned journal and evidence during review.
+Saving compares the reviewed entry list against the source again, writes
+a temporary ZIP in app-private storage, verifies each streamed member and
+rechecks every referenced entry before copying the ZIP to your selected
+document. Cancellation or an integrity failure discards the staged ZIP.
+If the recording changes or the app loses its review while the picker is
+open, review again before saving. A destination provider may retain an
+incomplete document after a failed copy or cancellation. Check the
+destination and remove any incomplete copy before retrying.
+
+Single-flow mode keeps this review and raw recording export outside the
+operator screen. Use **Owner exit** and the device screen lock to return
+to ordinary history. For workstation replay, use the journal SHA-256 you
+kept from the trusted original review. [Recorded tool replay](RECORDED-TOOL-REPLAY.md)
 
 ## Device acceptance
 
@@ -167,3 +217,9 @@ Check Back, notifications, an incoming share with sharing disabled, repeated
 share delivery during a session, process restart and a missing bundle.
 Start a fresh session, then confirm the previous input and result are hidden.
 Check owner exit with a missing model or unreachable configured service.
+In 2.4, leave remote permission off for a mixed flow. Exercise an entirely
+local route and a route that reaches a remote tool. Verify that the former
+can finish and the latter stops with its saved step and permission reason.
+Check that the server, credential source and cached tool data were untouched
+on the denied route, including after interrupted Resume. Test enabled remote
+permission and ordinary owner runs separately.

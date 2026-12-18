@@ -2,6 +2,9 @@ package com.trollm.app
 
 import uniffi.trollm_uniffi.RunActivityApi
 import uniffi.trollm_uniffi.RunPhaseApi
+import uniffi.trollm_uniffi.RemoteToolDenialInfo
+import uniffi.trollm_uniffi.ForegroundWorkerState
+import uniffi.trollm_uniffi.ForegroundWorkerStatus
 
 /** Presentation uses worker ownership, never elapsed silence, to identify interruption. */
 data class RunPresentation(
@@ -20,11 +23,14 @@ data class RunPresentation(
     val isTerminal: Boolean = false,
 )
 
-fun presentRun(phase: RunPhaseApi, workerActive: Boolean, activity: RunActivityApi?, requesting: Boolean = false): RunPresentation {
+fun presentRun(
+    phase: RunPhaseApi, workerActive: Boolean, activity: RunActivityApi?, requesting: Boolean = false,
+    remoteToolDenial: RemoteToolDenialInfo? = null,
+): RunPresentation {
     val running = phase is RunPhaseApi.Running
     val paused = phase is RunPhaseApi.Paused
     val interrupted = !workerActive && (running || paused)
-    val failure = (phase as? RunPhaseApi.Failed)?.let { presentFailure(it.reason) }
+    val failure = (phase as? RunPhaseApi.Failed)?.let { presentFailure(it.reason, remoteToolDenial) }
     val text = when {
         interrupted -> "Interrupted — tap Resume to restore saved progress. Models load when needed."
         phase is RunPhaseApi.Succeeded -> "Completed"
@@ -77,18 +83,22 @@ fun presentRun(phase: RunPhaseApi, workerActive: Boolean, activity: RunActivityA
     )
 }
 
-/** Exact classes are the runtime contract; authored reasons are never guessed. */
-fun presentFailure(reason: String): UiError = when (reason) {
-    "cancelled" -> UiError("Cancelled")
-    "model-error" -> UiError("Failed: the model could not complete this step. Check model setup and technical events.", reason)
-    "mcp-unreachable" -> UiError("Failed: a connected service could not be reached. Check the connection and network.", reason)
-    "mcp-error" -> UiError("Failed: a tool reported an error. Check technical events before further action.", reason)
-    "tool-call-parse" -> UiError("Failed: the tool request could not be accepted. Check technical events.", reason)
-    "verification-failed" -> UiError("Failed: the step did not meet its completion requirements. Check technical events.", reason)
-    "artifact-io" -> UiError("Failed: run data could not be safely read or saved. Check storage and details before further action.", reason)
-    "budget-exhausted" -> UiError("Failed: the run reached an execution limit. Check the flow's limits and technical events.", reason)
-    else -> UiError("Failed. Review details and technical events before taking further action.", reason)
-}
+/** Only a verified native policy decision has a specialized summary.
+ * Notifications use fixed text even when model output contained arbitrary identifiers. */
+fun presentFailure(reason: String, remoteToolDenial: RemoteToolDenialInfo? = null): UiError =
+    if (remoteToolDenial != null) {
+        UiError("Remote tools off. Ask the owner to approve remote tools for a new run.")
+    } else when (reason) {
+        "cancelled" -> UiError("Cancelled")
+        "model-error" -> UiError("Failed: the model could not complete this step. Check model setup and technical events.", reason)
+        "mcp-unreachable" -> UiError("Failed: a connected service could not be reached. Check the connection and network.", reason)
+        "mcp-error" -> UiError("Failed: a tool reported an error. Check technical events before further action.", reason)
+        "tool-call-parse" -> UiError("Failed: the tool request could not be accepted. Check technical events.", reason)
+        "verification-failed" -> UiError("Failed: the step did not meet its completion requirements. Check technical events.", reason)
+        "artifact-io" -> UiError("Failed: run data could not be safely read or saved. Check storage and details before further action.", reason)
+        "budget-exhausted" -> UiError("Failed: the run reached an execution limit. Check the flow's limits and technical events.", reason)
+        else -> UiError("Failed. Review details and technical events before taking further action.", reason)
+    }
 
 
 internal enum class RunCommand(val pendingText: String) {
@@ -105,6 +115,36 @@ internal enum class RunCommand(val pendingText: String) {
                 phase is RunPhaseApi.Running || now > before
         }
 }
+
+/** Accepted commands may be waiting for evidence that will never arrive.
+ * Independent cancellation can supersede them after submission has finished. */
+internal data class RunCommandControls(
+    val regularReady: Boolean,
+    val independentCancelGeneration: ULong?,
+)
+
+internal fun runCommandControls(
+    submitting: RunCommand?,
+    accepted: RunCommand?,
+    independentlyCancelling: Boolean,
+    evidenceUnavailable: Boolean,
+    worker: ForegroundWorkerStatus?,
+): RunCommandControls {
+    val submissionReady = submitting == null && !independentlyCancelling
+    val state = worker?.state
+    val generation = worker?.generation?.takeIf {
+        it != 0uL && submissionReady && evidenceUnavailable &&
+            (state == ForegroundWorkerState.ACTIVE || state == ForegroundWorkerState.PAUSED ||
+                state == ForegroundWorkerState.UNKNOWN)
+    }
+    return RunCommandControls(
+        regularReady = submissionReady && accepted == null,
+        independentCancelGeneration = generation,
+    )
+}
+
+internal fun showRemoteMutationWarning(denial: RemoteToolDenialInfo?): Boolean =
+    denial?.mutationUncertain != false
 
 internal fun runFailureRecovery(starter: BundledStarter?): String? = when (starter) {
     BundledStarter.TEXT_SUMMARY, BundledStarter.CHECK_TOTAL -> null

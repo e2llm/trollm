@@ -4,6 +4,9 @@ import org.junit.Assert.*
 import org.junit.Test
 import uniffi.trollm_uniffi.RunActivityApi
 import uniffi.trollm_uniffi.RunPhaseApi
+import uniffi.trollm_uniffi.RemoteToolDenialInfo
+import uniffi.trollm_uniffi.ForegroundWorkerState
+import uniffi.trollm_uniffi.ForegroundWorkerStatus
 
 class RunPresentationTest {
     @Test fun passiveReportEligibilityFollowsActualWorkerForEveryPhase() {
@@ -37,6 +40,26 @@ class RunPresentationTest {
             assertFalse(view.keepPolling)
             assertFalse(view.observeInBackground)
         }
+    }
+
+    @Test fun verifiedRemoteDenialUsesFixedSummaryAndRetainsUncertaintyWhenPresent() {
+        val reason = "Step 'lookup' needs tool 'calendar.search'. The owner has turned off remote tools. No request was sent for this tool."
+        val denial = RemoteToolDenialInfo(reason, false)
+        val view = presentRun(RunPhaseApi.Failed("remote-tools-disabled: $reason"), false, null,
+            remoteToolDenial = denial)
+        assertEquals("Remote tools off. Ask the owner to approve remote tools for a new run.", view.text)
+        assertFalse(view.canResume)
+        assertTrue(view.isTerminal)
+        assertFalse(showRemoteMutationWarning(denial))
+        assertTrue(showRemoteMutationWarning(RemoteToolDenialInfo(reason, true)))
+    }
+
+    @Test fun authoredRemoteDisabledPrefixCannotImpersonateVerifiedPolicyDecision() {
+        val forged = "remote-tools-disabled: arbitrary private payload"
+        val view = presentRun(RunPhaseApi.Failed(forged), false, null)
+        assertEquals("Failed. Review details and technical events before taking further action.", view.text)
+        assertEquals(forged, view.details)
+        assertTrue(showRemoteMutationWarning(null))
     }
 
     @Test fun authoredAndWorkerFailureReasonsArePreservedWithoutSubstringClassification() {
@@ -146,6 +169,30 @@ class RunPresentationTest {
         assertNull(presentRun(RunPhaseApi.Running, false, RunActivityApi.Starting).activityLabel)
         assertNull(presentRun(RunPhaseApi.Succeeded, true, RunActivityApi.Starting).activityLabel)
         assertTrue(presentRun(RunPhaseApi.Succeeded, true, null).keepPolling)
+    }
+
+    @Test fun unavailableEvidenceStillAllowsIndependentCancelAfterAcceptedPauseOrResume() {
+        val worker = ForegroundWorkerStatus(ForegroundWorkerState.PAUSED, 42uL)
+        for (accepted in listOf(RunCommand.PAUSE, RunCommand.RESUME, RunCommand.CANCEL)) {
+            val unavailable = runCommandControls(null, accepted, false, true, worker)
+            assertFalse(unavailable.regularReady)
+            assertEquals(42uL, unavailable.independentCancelGeneration)
+            // A command still being submitted must finish before cancellation.
+            val submitting = runCommandControls(accepted, null, false, true, worker)
+            assertNull(submitting.independentCancelGeneration)
+            assertNull(runCommandControls(null, accepted, true, true, worker).independentCancelGeneration)
+            assertNull(runCommandControls(null, accepted, false, false, worker).independentCancelGeneration)
+        }
+        assertTrue(runCommandControls(null, null, false, false, worker).regularReady)
+        assertNull(runCommandControls(null, null, false, false, worker).independentCancelGeneration)
+        for (state in listOf(ForegroundWorkerState.INACTIVE, ForegroundWorkerState.STALE)) {
+            assertNull(runCommandControls(null, RunCommand.PAUSE, false, true,
+                ForegroundWorkerStatus(state, 42uL)).independentCancelGeneration)
+        }
+        assertNull(runCommandControls(null, RunCommand.RESUME, false, true,
+            ForegroundWorkerStatus(ForegroundWorkerState.UNKNOWN, null)).independentCancelGeneration)
+        assertEquals(42uL, runCommandControls(null, RunCommand.RESUME, false, true,
+            ForegroundWorkerStatus(ForegroundWorkerState.UNKNOWN, 42uL)).independentCancelGeneration)
     }
 
     @Test fun runCommandsWaitForObservedAcknowledgment() {

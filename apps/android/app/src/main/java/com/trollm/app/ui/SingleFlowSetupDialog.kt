@@ -27,6 +27,9 @@ internal data class SingleFlowOption(
     val flow: FlowInfo, val installation: String, val setup: FlowSetup?, val usesRemote: Boolean,
 )
 
+internal fun singleFlowSelectionEnabled(credentialReady: Boolean, option: SingleFlowOption?): Boolean =
+    credentialReady && option != null
+
 @Composable
 internal fun SingleFlowSetupDialog(
     choices: List<SingleFlowOption>?,
@@ -62,6 +65,7 @@ internal fun SingleFlowSetupDialog(
                         }
                         if (option.usesRemote) {
                             PermissionChoice("Allow this flow’s configured remote tools", remote) { remote = it }
+                            if (!remote) Text("Remote tools off. Local steps can run. If a later step needs a remote tool, the run will stop.")
                         }
                         TextButton(onClick = { chosen = null }) { Text("Choose a different flow") }
                     }
@@ -85,7 +89,7 @@ internal fun SingleFlowSetupDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = credentialReady && option != null && (!option.usesRemote || remote),
+                enabled = singleFlowSelectionEnabled(credentialReady, option),
                 onClick = {
                     val selected = checkNotNull(option)
                     onSelect(SingleFlowSelection(selected.flow, selected.installation, receive, send, remote))

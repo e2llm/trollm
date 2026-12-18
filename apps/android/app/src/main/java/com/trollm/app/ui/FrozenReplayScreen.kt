@@ -254,6 +254,8 @@ internal fun FrozenReplayScreen(viewModel: FrozenReplayViewModel, onBack: () -> 
                         if (it.canExportTrace) TimelineButton(entry.id, !state.busy && !entry.stale && pendingTrace == null) {
                             viewModel.timelineSummary(entry.id)
                         }
+                        if (it.canExportTrace) PerfettoViewerButton(entry.id, !state.busy && !entry.stale && pendingTrace == null,
+                            it.perfetto?.let(::traceCoverageMessage)) { viewModel.openPerfetto(entry.id) }
                         if (it.canExportTrace) SecondaryAction(
                             "Save Perfetto trace…", enabled = !state.busy && !entry.stale && pendingTrace == null,
                             onClick = {

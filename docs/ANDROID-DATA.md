@@ -13,6 +13,7 @@ from this guide, open **Flow library → Manage flows → Your data**.
 | Import an editor copy in 2.3.0 | The app retains the immutable files for installed revisions and the active choice locally. The browser stores its own drafts. Removing browser data does not remove installed flows. [Manage a copy](FLOW-EDITOR.md) |
 | Save a Perfetto trace in 2.2.0 or later | The file includes authored step and tool names, timing, outcomes, identifiers, model digests and available device readings. You choose where to save it. Prompt text, replies and tool payloads have separate controls. [Inspect a trace](PERFETTO.md) |
 | Turn on extra run details | Measurements can include the OS build fingerprint, hardware model, timing, memory and available sensor readings. The text option also retains model inputs and replies. **Save tool calls and results** separately retains original arguments and responses that can include private records. These options start off for a fresh run. |
+| Review tool recording in 2.4 | For a closed recorded run, the owner can reveal individual retained arguments, gateway results and saved result artifacts. The local preview shows up to 8 KiB of text per item. Saving a ZIP includes the full verified recording, including private or binary content outside the preview. [Review and save](ANDROID-FLOW-SHARING.md#saving-tool-evidence-on-android) |
 | Copy, save or share | **Copy** uses the Android clipboard. **Save** writes to the document location you select. **Share** grants access to the recipient you choose. Review the exact contents before sharing, because automatic credential filtering can miss unfamiliar formats. |
 
 Choose **Save file** when you need a copy you can reopen later. A temporary
@@ -20,6 +21,40 @@ diagnostic share allows new reads for up to an hour on the same boot, subject
 to Android’s recipient grant. A later explicit run cleans up expired scratch.
 A saved file stays in the location you chose, and recipients control any
 copies they keep.
+
+## If background progress stops updating
+
+In 2.3.0 the foreground service retried failed progress reads with increasing
+delays of up to 30 seconds. In 2.4 an independent timer checks the time
+since the last successful read, even if the current read is blocked.
+A successful read or a new observation generation restarts the 90-second
+window.
+
+After about 90 seconds without a successful read, the app checks whether
+the original native worker still owns the run. If needed, it requests a
+cooperative pause at a safe boundary, or cancellation for a frozen replay
+of saved prompts. It checks for confirmation for up to another 10 seconds.
+It then releases that observer and its hardware sampler. Foreground state
+and the wake lock stay with any remaining observers. A service timeout also
+requests cooperative recovery for its workers. A frozen replay Start that
+takes too long can remain unconfirmed while the app reconciles a late
+native start.
+
+If you see **Worker stop unconfirmed**, reopen the original run from history
+and check its progress. The app refuses another Start while the worker
+remains active or its stop is unconfirmed. A pause can take effect after
+the observer has stopped, and a remote action may already have reached
+its service. Review the saved evidence and the service's current state
+where a write is uncertain.
+Use **Cancel run** or **Resume saved run** when available. Resume explicitly
+continues the original run under its saved recovery rules and a new
+observation generation. A pending recovery request from the earlier
+observer stays bound to that earlier worker generation.
+
+After a process restart, saved progress remains available subject to the
+original run's integrity checks. A run with unfinished saved progress
+and a lost worker appears interrupted. Only an explicit **Resume saved run**
+continues saved execution.
 
 Before using Android’s **Clear storage** or uninstalling the app, export
 anything you want to keep. Clearing storage removes that app’s local history,

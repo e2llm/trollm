@@ -153,6 +153,15 @@ class FlowSharingTest {
         }
     }
 
+    @Test fun remoteDeclarationDoesNotRequireAnOwnerGrantForDialogEligibility() {
+        val remoteFlow = com.trollm.app.ui.SingleFlowOption(flow, "d".repeat(64), null, true)
+        val localFlow = remoteFlow.copy(usesRemote = false)
+        assertFalse(com.trollm.app.ui.singleFlowSelectionEnabled(false, remoteFlow))
+        assertFalse(com.trollm.app.ui.singleFlowSelectionEnabled(true, null))
+        assertTrue(com.trollm.app.ui.singleFlowSelectionEnabled(true, remoteFlow))
+        assertTrue(com.trollm.app.ui.singleFlowSelectionEnabled(true, localFlow))
+    }
+
     @Test fun operatorProfilePinsExactBundleAndRequiresACorrelatedAttempt() {
         val profile = SingleFlowSelection(flow, "d".repeat(64), allowIncoming = false, allowOutgoing = true,
             allowRemote = false, attempt = "11111111-1111-1111-1111-111111111111",

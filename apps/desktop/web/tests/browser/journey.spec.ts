@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { extname, resolve, sep } from "node:path";
 import type { Bootstrap, ConnectionStatus, Flow, ModelStatus, PerfettoInfo, Run } from "../../src/api";
 
 const flow: Flow = {
@@ -46,6 +48,8 @@ async function simulate(page: Page, backend: Bootstrap["backend"] = "stub", conn
     run: undefined as Run | undefined,
     trace: undefined as PerfettoInfo | undefined,
     traceDeletes: 0,
+    traceReads: 0,
+    traceBytes: undefined as Buffer | undefined,
     loseResponse: false,
     omitRegistry: false,
     starts: [] as { requestId: string; flowSha256: string; input: string }[],
@@ -146,7 +150,8 @@ async function simulate(page: Page, backend: Bootstrap["backend"] = "stub", conn
         return reply({ deleted: true });
       }
       expect(req.headers().accept).toBe("application/octet-stream");
-      return route.fulfill({ body: Buffer.from([10, 2, 64, 1]), contentType: "application/octet-stream" });
+      state.traceReads++;
+      return route.fulfill({ body: state.traceBytes ?? Buffer.from([10, 2, 64, 1]), contentType: "application/octet-stream" });
     }
     if (path === `/api/runs/${runId}` && state.run) {
       const after = Number(url.searchParams.get("after"));
@@ -530,7 +535,7 @@ test("simulated import sends the tar directly and opens the installed flow", asy
   await expect(page.getByRole("heading", { name: "Summarize text", exact: true })).toBeVisible();
 });
 
-test("Perfetto receives only a chosen trace from the authenticated browser", async ({ page, context }) => {
+async function traceHistory(page: Page, embedded = true) {
   const state = await simulate(page);
   await setup(page);
   await page.getByRole("link", { name: "Open Summarize text" }).click();
@@ -542,33 +547,310 @@ test("Perfetto receives only a chosen trace from the authenticated browser", asy
   state.trace = {
     workers: 1, bytes: 4, incompleteWorkers: 0, droppedBoundaries: 0,
     droppedPolls: 0, active: false, unavailable: false,
-    viewerUrl: "https://viewer.example.org/perfetto/",
+    viewerUrl: "https://viewer.example.org/perfetto/", viewerEmbedded: embedded,
   };
+  await page.getByRole("link", { name: "Run history" }).click();
+  await page.getByRole("link", { name: "Summarize text", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Download Perfetto trace" })).toBeVisible();
+  return state;
+}
+
+test("Perfetto receives a chosen trace in the paired sandboxed frame", async ({ page, context }) => {
+  const state = await traceHistory(page);
+  await context.addCookies([{ name: "desktop-test", value: "unused-synthetic-cookie", url: new URL(page.url()).origin }]);
   let navigations = 0;
   await context.route("https://viewer.example.org/**", async route => {
     navigations++;
     const req = route.request();
     expect(req.url()).toBe(state.trace?.viewerUrl);
-    expect(req.headers().authorization).toBeUndefined();
+    const headers = await req.allHeaders();
+    expect(headers.authorization).toBeUndefined();
+    expect(headers.cookie).toBeUndefined();
+    expect(headers.referer).toBeUndefined();
     await route.fulfill({contentType:"text/html",body: '<!doctype html><body><script>' +
       'window.onmessage=async e=>{' +
       'if(e.data==="PING"){e.source.postMessage("PONG",e.origin);return}' +
       'const trace=e.data.perfetto;const bytes=new Uint8Array(trace.buffer??await new Response(trace.stream).arrayBuffer());' +
-      'document.body.textContent=JSON.stringify({trace,bytes:[...bytes]})}' +
+      'document.body.textContent=JSON.stringify({trace,bytes:[...bytes],opener:window.opener!==null,referrer:document.referrer})}' +
       '</script></body>'});
   });
-  await page.getByRole("link", { name: "Run history" }).click();
-  await page.getByRole("link", { name: "Summarize text", exact: true }).click();
   const view = page.getByRole("button", { name: "View in Perfetto" });
   await expect(view).toBeVisible();
   expect(navigations).toBe(0);
-  const popup = page.waitForEvent("popup");
+  expect(state.traceReads).toBe(0);
   await view.click();
-  const target = await popup;
+  const iframe = page.locator('iframe[title="Perfetto trace viewer"]');
+  await expect(iframe).toHaveAttribute("sandbox", "allow-scripts allow-same-origin");
+  await expect(iframe).toHaveAttribute("referrerpolicy", "no-referrer");
+  const target = iframe.contentFrame();
   await expect(target.locator("body")).toContainText('"bytes":[10,2,64,1]');
   const text = await target.locator("body").innerText();
   expect(text).not.toContain(simulatedToken);
   expect(text).not.toContain(runId);
   expect(text).not.toContain("Only the timing");
+  expect(text).toContain('"opener":false');
+  expect(text).toContain('"referrer":""');
   expect(navigations).toBe(1);
+  expect(state.traceReads).toBe(1);
+  await page.getByRole("button", { name: "Close viewer" }).click();
+  await expect(iframe).toHaveCount(0);
+});
+
+test("an unrelated window on the approved origin and a redirected frame cannot release a trace", async ({ page, context }) => {
+  const state = await traceHistory(page);
+  let redirect = false;
+  await context.route("https://viewer.example.org/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/unrelated") {
+      return route.fulfill({ contentType: "text/html", body: '<body><script>window.parent.postMessage("PONG","*")</script></body>' });
+    }
+    if (redirect) {
+      return route.fulfill({ status: 302, headers: { location: "https://other.example.org/" } });
+    }
+    return route.fulfill({ contentType: "text/html", body: "<body>Viewer waiting</body>" });
+  });
+  await context.route("https://other.example.org/**", route => route.fulfill({
+    contentType: "text/html",
+    body: '<body><script>window.onmessage=e=>e.source.postMessage("PONG",e.origin);window.parent.postMessage("PONG","*")</script></body>',
+  }));
+  await page.getByRole("button", { name: "View in Perfetto" }).click();
+  const iframe = page.locator('iframe[title="Perfetto trace viewer"]');
+  await expect(iframe.contentFrame().locator("body")).toContainText("Viewer waiting");
+  await page.evaluate(() => {
+    const unrelated = document.createElement("iframe");
+    unrelated.src = "https://viewer.example.org/unrelated";
+    document.body.appendChild(unrelated);
+  });
+  await page.waitForTimeout(400);
+  expect(state.traceReads).toBe(0);
+  await page.getByRole("button", { name: "Close viewer" }).click();
+  await page.evaluate(() => document.querySelector('iframe[src*="unrelated"]')?.remove());
+
+  redirect = true;
+  await page.getByRole("button", { name: "View in Perfetto" }).click();
+  await page.waitForTimeout(500);
+  expect(state.traceReads).toBe(0);
+  await page.getByRole("button", { name: "Close viewer" }).click();
+  await expect(iframe).toHaveCount(0);
+});
+
+test("a blocked viewer times out without fetching a trace and leaves the manual fallback", async ({ page, context }) => {
+  const state = await traceHistory(page);
+  await context.route("https://viewer.example.org/**", route => route.fulfill({
+    headers: { "content-security-policy": "frame-ancestors 'none'", "content-type": "text/html" },
+    body: '<body><script>window.onmessage=e=>e.source.postMessage("PONG",e.origin)</script></body>',
+  }));
+  await page.clock.install();
+  await page.getByRole("button", { name: "View in Perfetto" }).click();
+  await expect(page.locator('iframe[title="Perfetto trace viewer"]')).toBeVisible();
+  await page.clock.fastForward(61_000);
+  await expect(page.getByText(/configured viewer did not respond/)).toBeVisible();
+  expect(state.traceReads).toBe(0);
+  await expect(page.locator('iframe[title="Perfetto trace viewer"]')).toHaveCount(0);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download Perfetto trace" }).click();
+  expect((await download).suggestedFilename()).toBe(`trollm-${runId}.pftrace`);
+  expect(state.traceReads).toBe(1);
+});
+
+test("closing a stalled viewer stops its transfer and permits manual download", async ({ page, context }) => {
+  const state = await traceHistory(page);
+  await context.route("https://viewer.example.org/**", route => route.fulfill({
+    contentType: "text/html",
+    body: '<body><script>window.onmessage=e=>{if(e.data==="PING")e.source.postMessage("PONG",e.origin);else{window.retained=e.data;document.body.textContent="Trace awaiting consumption"}}</script></body>',
+  }));
+  await page.getByRole("button", { name: "View in Perfetto" }).click();
+  const iframe = page.locator('iframe[title="Perfetto trace viewer"]');
+  await expect(iframe.contentFrame().locator("body")).toContainText("Trace awaiting consumption");
+  expect(state.traceReads).toBe(1);
+  await page.getByRole("button", { name: "Close viewer" }).click();
+  await expect(iframe).toHaveCount(0);
+  const saved = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download Perfetto trace" }).click();
+  await saved;
+  expect(state.traceReads).toBe(2);
+});
+
+test("unpaired viewers are independent noopener links without a trace transfer", async ({ page, context }) => {
+  const state = await traceHistory(page, false);
+  await context.route("https://viewer.example.org/**", route => route.fulfill({
+    contentType: "text/html",
+    body: '<body><script>document.body.textContent=JSON.stringify({opener:!!window.opener,referrer:document.referrer})</script></body>',
+  }));
+  await expect(page.getByRole("button", { name: "View in Perfetto" })).toHaveCount(0);
+  const link = page.getByRole("link", { name: "Open viewer separately" });
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  const popup = page.waitForEvent("popup");
+  await link.click();
+  const target = await popup;
+  await expect(target.locator("body")).toContainText('{"opener":false,"referrer":""}');
+  expect(state.traceReads).toBe(0);
+  await target.close();
+});
+
+test("the unsupported-stream path buffers exact trace bytes and refuses oversized buffers", async ({ page }) => {
+  await page.goto("/");
+  const source = await page.request.get("/src/perfetto.ts");
+  test.skip(!source.ok() || !source.headers()["content-type"]?.includes("javascript"),
+    "Transport shim test requires the Vite development module.");
+  const result = await page.evaluate(async () => {
+    const modulePath = "/src/perfetto.ts";
+    const { openViewer } = await import(modulePath);
+    const origin = "https://viewer.example.org";
+    let transferred: number[] = [];
+    const target = {
+      closed: false,
+      postMessage(message: string | { perfetto: { stream?: ReadableStream; buffer?: ArrayBuffer } }) {
+        if (message === "PING") {
+          const pong = new Event("message");
+          Object.defineProperties(pong, {
+            source: { value: target }, origin: { value: origin }, data: { value: "PONG" },
+          });
+          queueMicrotask(() => window.dispatchEvent(pong));
+        } else if (typeof message !== "string" && message.perfetto.stream) {
+          throw new DOMException("Simulated lack of stream transfer", "DataCloneError");
+        } else if (typeof message !== "string" && message.perfetto.buffer) {
+          transferred = [...new Uint8Array(message.perfetto.buffer)];
+        }
+      },
+    };
+    const iframe = { isConnected: true, contentWindow: target };
+    const signal = new AbortController().signal;
+    const address = origin + "/perfetto/";
+    await openViewer(async () => new Response(new Uint8Array([10,2,64,1])), "/trace", iframe, address, signal);
+    let emptyError = "";
+    try {
+      await openViewer(async () => new Response(new Uint8Array()), "/trace", iframe, address, signal);
+    } catch (failure) {
+      emptyError = String(failure);
+    }
+    let blocks = 0;
+    let error = "";
+    try {
+      await openViewer(async () => new Response(new ReadableStream<Uint8Array>({
+        pull(sink) {
+          if (blocks++ < 5) sink.enqueue(new Uint8Array(8 * 1024 * 1024));
+          else sink.close();
+        },
+      })), "/trace", iframe, address, signal);
+    } catch (failure) {
+      error = String(failure);
+    }
+    return { transferred, emptyError, error };
+  });
+  expect(result.transferred).toEqual([10, 2, 64, 1]);
+  expect(result.emptyError).toContain("The trace is empty");
+  expect(result.error).toContain("This browser cannot stream this trace");
+});
+
+test("an idle transfer aborts the authenticated source after its progress deadline", async ({ page }) => {
+  await page.goto("/");
+  const source = await page.request.get("/src/perfetto.ts");
+  test.skip(!source.ok() || !source.headers()["content-type"]?.includes("javascript"),
+    "Transport shim test requires the Vite development module.");
+  await page.clock.install();
+  await page.evaluate(async () => {
+    const modulePath = "/src/perfetto.ts";
+    const { openViewer } = await import(modulePath);
+    const origin = "https://viewer.example.org";
+    const result = { reading: false, cancelled: false, aborted: false, error: "" };
+    Object.assign(window, { idleTransferResult: result });
+    const target = {
+      closed: false,
+      postMessage(message: string | { perfetto: { stream: ReadableStream<Uint8Array> } }) {
+        if (message === "PING") {
+          const pong = new Event("message");
+          Object.defineProperties(pong, {
+            source: { value: target }, origin: { value: origin }, data: { value: "PONG" },
+          });
+          queueMicrotask(() => window.dispatchEvent(pong));
+        } else if (typeof message !== "string") {
+          const reader = message.perfetto.stream.getReader();
+          void (async () => {
+            while (!(await reader.read()).done) result.reading = true;
+          })().catch(() => {});
+        }
+      },
+    };
+    const iframe = { isConnected: true, contentWindow: target };
+    const api = async (_path: string, options: RequestInit) => {
+      options.signal?.addEventListener("abort", () => { result.aborted = true; });
+      return new Response(new ReadableStream<Uint8Array>({
+        start(sink) { sink.enqueue(new Uint8Array([10,2,64,1])); },
+        cancel() { result.cancelled = true; },
+      }));
+    };
+    void openViewer(api, "/trace", iframe, origin + "/perfetto/", new AbortController().signal)
+      .catch((error: unknown) => { result.error = String(error); });
+  });
+  const result = () => page.evaluate(() => (window as unknown as {
+    idleTransferResult: { reading: boolean; cancelled: boolean; aborted: boolean; error: string };
+  }).idleTransferResult);
+  await expect.poll(async () => (await result()).reading).toBe(true);
+  await page.clock.fastForward(121_000);
+  await expect.poll(async () => (await result()).error).toContain("Trace transfer stopped progressing");
+  expect((await result()).aborted).toBe(true);
+  expect((await result()).cancelled).toBe(true);
+});
+
+
+test("a real pinned Perfetto viewer renders a supplied recording through the paired frame", async ({ page, context }) => {
+  const viewerDirectory = process.env.TROLLM_TEST_PERFETTO_DIR;
+  const traceFile = process.env.TROLLM_TEST_PERFETTO_TRACE;
+  test.skip(!viewerDirectory || !traceFile, "Provide the pinned Perfetto asset directory and a local .pftrace fixture.");
+  test.setTimeout(90_000);
+  // Chromium can deny all storage to a third-party frame. Exercise this
+  // explicitly on runners that still allow it, before the real loader runs.
+  await context.addInitScript(() => {
+    if (location.origin !== "https://viewer.example.org") return;
+    for (const name of ["localStorage", "sessionStorage"]) {
+      Object.defineProperty(window, name, {
+        configurable: true,
+        get() { throw new DOMException("Third-party storage unavailable", "SecurityError"); },
+      });
+    }
+  });
+  const directory = resolve(viewerDirectory!);
+  const state = await traceHistory(page);
+  state.traceBytes = await readFile(traceFile!);
+  const parentOrigin = new URL(page.url()).origin;
+  const mime: Record<string, string> = {
+    ".html": "text/html", ".wasm": "application/wasm", ".js": "text/javascript", ".css": "text/css",
+    ".json": "application/json", ".woff2": "font/woff2", ".png": "image/png", ".svg": "image/svg+xml",
+    ".ttf": "font/ttf",
+  };
+  await context.route("https://viewer.example.org/**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (!path.startsWith("/perfetto/")) return route.fulfill({ status: 404 });
+    const relative = path.slice("/perfetto/".length) || "index.html";
+    const file = resolve(directory, relative);
+    if (!file.startsWith(directory + sep)) return route.fulfill({ status: 404 });
+    const body = await readFile(file).catch(() => undefined);
+    if (!body) return route.fulfill({ status: 404 });
+    const ancestor = relative === "index.html" ? `'self' ${parentOrigin}` : "'self'";
+    return route.fulfill({
+      body,
+      contentType: mime[extname(file)] ?? "application/octet-stream",
+      headers: { "referrer-policy": "no-referrer",
+        "content-security-policy": `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors ${ancestor}; form-action 'none'`,
+      },
+    });
+  });
+  await page.getByRole("button", { name: "View in Perfetto" }).click();
+  const target = page.locator('iframe[title="Perfetto trace viewer"]').contentFrame();
+  const approve = target.getByText("Yes", { exact: true }).first();
+  const canvas = target.locator("canvas").first();
+  await expect.poll(async () => target.locator("body").evaluate(() => {
+    try {
+      localStorage.setItem("trace-fixture", "temporary");
+      const ok = localStorage.getItem("trace-fixture") === "temporary";
+      localStorage.removeItem("trace-fixture");
+      return ok;
+    } catch { return false; }
+  }).catch(() => false), { message: "Viewer loaded without third-party Web Storage", timeout: 30_000 }).toBe(true);
+  await expect.poll(async () => await approve.isVisible() || await canvas.isVisible(), { timeout: 45_000 }).toBe(true);
+  if (await approve.isVisible()) await approve.click();
+  await expect(canvas).toBeVisible({ timeout: 45_000 });
+  await expect(target.locator("body")).toContainText(/trollm run/i, { timeout: 45_000 });
+  expect(state.traceReads).toBe(1);
 });

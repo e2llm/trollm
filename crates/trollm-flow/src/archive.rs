@@ -127,6 +127,27 @@ pub fn pack(files: &Files<'_>, entry: &str, registry: &str) -> Result<Vec<u8>> {
     crate::tar::encode(&ordered)
 }
 
+/// Repack verified materialized members while retaining the original manifest
+/// bytes. The archive digest may differ from the transferred archive's digest,
+/// but the complete installation identity remains unchanged.
+pub fn repack(files: &BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>> {
+    ensure!(
+        files.len() <= crate::tar::MAX_BUNDLE_ENTRIES,
+        "invalid bundle inventory"
+    );
+    for path in files.keys() {
+        ensure!(
+            crate::tar::sanitize_path(path)? == *path && path.is_ascii(),
+            "use a portable bundle filename"
+        );
+    }
+    let ordered: Vec<_> = files
+        .iter()
+        .map(|(p, b)| (p.as_str(), b.as_slice()))
+        .collect();
+    crate::tar::encode(&ordered)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

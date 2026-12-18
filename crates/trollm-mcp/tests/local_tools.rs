@@ -312,3 +312,91 @@ fn builtin_dispatch_does_not_contact_configured_remote_server() {
     assert_eq!(server.count("list"), 1);
     assert_eq!(server.count("call:get_issue"), 1);
 }
+
+#[test]
+fn denied_gateway_refuses_remote_preparation_validation_and_dispatch_without_credentials() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use trollm_mcp::preparation::{CallOrigin, PreparationContext};
+    use trollm_mcp::{CallContext, RemoteToolDenied, ServerConfig};
+
+    let dirs = TempDir::new("denied-remote-gateway");
+    let tokens = std::sync::Arc::new(AtomicUsize::new(0));
+    let observed = tokens.clone();
+    let configured = ServerConfig::new("tracker", "https://example.invalid/mcp").with_token_getter(
+        std::sync::Arc::new(move || {
+            observed.fetch_add(1, Ordering::SeqCst);
+            Some("synthetic-token".into())
+        }),
+    );
+    let cache = dirs.path().join("cache");
+    let artifacts = dirs.path().join("artifacts");
+    assert!(McpGateway::new_with_remote_access(
+        vec![configured],
+        Default::default(),
+        cache.clone(),
+        artifacts.clone(),
+        None,
+        false,
+    )
+    .is_err());
+    assert_eq!(tokens.load(Ordering::SeqCst), 0);
+    let mut gateway = McpGateway::new_with_remote_access(
+        vec![],
+        Default::default(),
+        cache.clone(),
+        artifacts.clone(),
+        None,
+        false,
+    )
+    .unwrap();
+    let remote = ToolCall {
+        server: "tracker".into(),
+        tool: "get_issue".into(),
+        args: json!({"id":7}),
+    };
+    let context = PreparationContext {
+        run_id: "denied-run".into(),
+        node: "work".into(),
+        task_ref: "work".into(),
+        origin: CallOrigin::Tool,
+        frames: vec![],
+        cursors: vec![],
+        argument_bindings: vec![],
+        call_context: CallContext {
+            epoch: "denied".into(),
+            attempt: 1,
+            call: 1,
+        },
+    };
+    for error in [
+        gateway.validate_direct_call(&remote).unwrap_err(),
+        gateway
+            .prepare_call(&remote, &context)
+            .err()
+            .expect("remote preparation must be denied"),
+        gateway.validate_call(&remote).unwrap_err(),
+        gateway.call(&remote).unwrap_err(),
+        gateway
+            .begin_result_artifact_attempt("tracker", "get_issue", "remote")
+            .unwrap_err(),
+    ] {
+        assert!(
+            error.downcast_ref::<RemoteToolDenied>().is_some(),
+            "{error:#}"
+        );
+    }
+    assert!(gateway
+        .list_tools()
+        .unwrap()
+        .iter()
+        .all(|tool| tool.server == "local"));
+    assert_eq!(
+        gateway
+            .call(&call("add", "1", "2"))
+            .unwrap()
+            .content_for_model["result"],
+        "3"
+    );
+    assert!(!cache.exists());
+    assert!(!artifacts.exists());
+}

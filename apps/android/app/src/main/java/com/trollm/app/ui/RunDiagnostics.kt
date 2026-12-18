@@ -64,6 +64,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import uniffi.trollm_uniffi.DiagnosticBuildIdentity
 import uniffi.trollm_uniffi.DiagnosticArchiveBudget
 import uniffi.trollm_uniffi.DiagnosticLevel
 import uniffi.trollm_uniffi.TrollmException
@@ -261,6 +262,33 @@ private enum class EvidenceDelivery(val wire: String, val reviewedContent: Boole
     EVALUATION("evalhub", false, "Queue a new EvalHub evaluation"),
 }
 
+/** Only captured build and model identities are used for historical recordings. */
+internal fun reproductionSummary(report: JSONObject, build: DiagnosticBuildIdentity? = null): String {
+    fun JSONObject.pin(name: String, length: Int = 64): String = optString(name)
+        .takeIf { it.length == length && it.all { ch -> ch in '0'..'9' || ch in 'a'..'f' } } ?: "Unknown"
+    val device = report.optJSONObject("device") ?: JSONObject()
+    val models = report.optJSONArray("models") ?: JSONArray()
+    return buildList {
+        add("App APK SHA-256 · " + device.pin("apkSha256"))
+        add("Source revision · " + device.pin("revision", 40))
+        add("App version · " + (build?.appVersion ?: "Unknown"))
+        add("Update code · " + (build?.appVersionCode?.toString() ?: "Unknown"))
+        add("Editor revision · " + (build?.editorRevision ?: "Unknown"))
+        add("Perfetto viewer revision · " + (build?.perfettoRevision ?: "Unknown"))
+        add("Flow installation · " + report.pin("installationSha256"))
+        add("Capture · " + when (report.optString("level")) {
+            "content" -> "Measurements and text"
+            "receipts" -> "Measurements only"
+            "off" -> "Off"
+            else -> "Unknown"
+        })
+        if (models.length() == 0) add("Model SHA-256 · Unknown")
+        for (i in 0 until models.length()) {
+            add("Model SHA-256 · " + (models.optJSONObject(i)?.pin("modelSha256") ?: "Unknown"))
+        }
+    }.joinToString("\n")
+}
+
 @Composable
 internal fun RunDiagnosticPanel(
     runtime: TrollmRuntime, runId: String, active: Boolean, lastSeq: ULong?, modelCheckRun: Boolean,
@@ -269,6 +297,7 @@ internal fun RunDiagnosticPanel(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var receipts by remember(runId) { mutableStateOf<String?>(null) }
+    var buildIdentity by remember(runId) { mutableStateOf<DiagnosticBuildIdentity?>(null) }
     var exportLevel by remember(runId) { mutableStateOf<DiagnosticLevel?>(null) }
     var preview by remember(runId) { mutableStateOf<ExportPreview?>(null) }
     var capturedCalls by remember(runId) { mutableStateOf<List<SavedModelCall>?>(null) }
@@ -284,6 +313,7 @@ internal fun RunDiagnosticPanel(
     var receiver by remember { mutableStateOf(DeviceDiagnostics.receiver(context)) }
     var editReceiver by remember { mutableStateOf(false) }
     var moreOptions by rememberSaveable(runId) { mutableStateOf(false) }
+    var reproduction by rememberSaveable(runId) { mutableStateOf(false) }
     var confirmDelete by remember(runId) { mutableStateOf(false) }
     var busy by remember(runId) { mutableStateOf(false) }
     var refresh by remember(runId) { mutableStateOf(0) }
@@ -291,16 +321,18 @@ internal fun RunDiagnosticPanel(
     LaunchedEffect(runId, active, lastSeq, refresh, modelCheckRun) {
         catchingOperation {
             withContext(Dispatchers.IO) {
-                Triple(runtime.activeDiagnosticWorker(runId) != null, runtime.readRunDiagnostic(runId, false),
+                Triple(runtime.activeDiagnosticWorker(runId) != null, runtime.readRunDiagnosticOverview(runId),
                     runtime.diagnosticCheckpointFailed(runId))
             }
-        }.onSuccess { (working, report, failed) ->
+        }.onSuccess { (working, overview, failed) ->
             activeCapture = working
-            receipts = report
+            receipts = overview?.receiptsJson
+            buildIdentity = overview?.buildIdentity
             checkpointFailed = failed
         }.onFailure {
             if (modelCheckRun) {
                 receipts = null
+                buildIdentity = null
                 activeCapture = false
             }
             message = "Saved run data could not be read."
@@ -365,6 +397,8 @@ internal fun RunDiagnosticPanel(
                     exportLevel = DiagnosticLevel.RECEIPTS
                 })
                 HardwareObservationPanel(report)
+                DisclosureRow("Reproduction details", reproduction) { reproduction = !reproduction }
+                if (reproduction) SelectionContainer { Text(reproductionSummary(report, buildIdentity), style = MaterialTheme.typography.bodySmall) }
                 DisclosureRow("More saved data options", moreOptions) { moreOptions = !moreOptions }
                 if (moreOptions) {
                     SecondaryAction("Set up a destination", enabled = !busy, onClick = { editReceiver = true })

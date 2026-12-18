@@ -72,6 +72,10 @@ import com.trollm.app.catchingOperation
 import com.trollm.app.modelNextFileFreeSpace
 import com.trollm.app.flowSetupOverrideStore
 import com.trollm.app.modelDisplayLabel
+import com.trollm.app.personalFlowId
+import com.trollm.app.ReviewedModelChange
+import com.trollm.app.reviewedModelChanges
+import com.trollm.app.reviewedModelsAccepted
 import com.trollm.app.ModelPreparationException
 import com.trollm.app.ModelDownloadCoordinator
 import com.trollm.app.ModelDownloadPolicy
@@ -102,18 +106,28 @@ internal fun FlowSetupScreen(
     onOpenConnection: (String, String) -> Unit,
     inputs: @Composable ColumnScope.() -> Unit,
     operatorMode: Boolean = false,
+    remoteAllowed: Boolean = true,
 ) {
     val flowSha = sourceInstallation ?: flow.sha256
+    // The verified personal revision may already have owner-saved advanced
+    // model overrides. Review those exact values before preparation or Start.
+    val personalReviewRequired = sourceInstallation == null && personalFlowId(flow.id) && !operatorMode
+    var acknowledgedModels by remember(flowSha, pinned.models, personalReviewRequired) {
+        mutableStateOf<Map<String, ModelRequirement>?>(null)
+    }
+    fun modelReviewReady(descriptor: FlowSetup?): Boolean =
+        reviewedModelsAccepted(personalReviewRequired, pinned, descriptor, acknowledgedModels)
+
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateFlow.collectAsState()
     val coordinator by remember(context.applicationContext) { lazy { ModelDownloadCoordinator.get(context) } }
     val scope = rememberCoroutineScope()
     val overrideStore = remember(context.applicationContext) { flowSetupOverrideStore(context) }
-    var settingsError by remember(flowSha) { mutableStateOf<String?>(null) }
+    var settingsError by remember(flowSha, pinned) { mutableStateOf<String?>(null) }
     var settingsRevision by remember(flowSha) { mutableStateOf(0) }
-    var setup by remember(flowSha) { mutableStateOf<FlowSetup?>(null) }
-    var states by remember(flowSha) { mutableStateOf<Map<String, ModelDownloadCoordinator.State>>(emptyMap()) }
+    var setup by remember(flowSha, pinned) { mutableStateOf<FlowSetup?>(null) }
+    var states by remember(flowSha, pinned) { mutableStateOf<Map<String, ModelDownloadCoordinator.State>>(emptyMap()) }
     var inspectionError by remember(flowSha) { mutableStateOf<String?>(null) }
     var error by remember(flowSha) { mutableStateOf<String?>(null) }
     var checking by remember(flowSha) { mutableStateOf<String?>(null) }
@@ -174,8 +188,9 @@ internal fun FlowSetupScreen(
         selectedSlot = null
         selectedDigest = null
         val model = slot?.let { setup?.models?.get(it) }
-        if (uri != null && model != null && model.sha256 == expected) {
+        if (uri != null && model != null && model.sha256 == expected && modelReviewReady(setup)) {
             modelAction {
+                if (setup?.models?.get(slot) != model || !modelReviewReady(setup)) return@modelAction
                 checking = slot
                 try {
                     coordinator.importSelected(model, uri)
@@ -191,9 +206,11 @@ internal fun FlowSetupScreen(
         }
     }
     val selectLocalModel: (String, ModelRequirement) -> Unit = { slot, model ->
-        selectedSlot = slot
-        selectedDigest = model.sha256
-        importPicker.launch(arrayOf("*/*"))
+        if (setup?.models?.get(slot) == model && modelReviewReady(setup)) {
+            selectedSlot = slot
+            selectedDigest = model.sha256
+            importPicker.launch(arrayOf("*/*"))
+        }
     }
     val inputScroll = rememberScrollState()
 
@@ -212,7 +229,9 @@ internal fun FlowSetupScreen(
     }
 
     val connections = setup?.connections.orEmpty()
-    val signInConnections = remember(connections) { setup?.signInConnections.orEmpty() }
+    val signInConnections = remember(connections, remoteAllowed) {
+        setup?.requiredSignInConnections(remoteAllowed).orEmpty()
+    }
     var savedConnections by remember(connections) { mutableStateOf<Map<String, SavedSignIn>>(emptyMap()) }
     var signInCheck by remember(flowSha) { mutableStateOf(0) }
     LaunchedEffect(signInConnections, lifecycle, signInCheck) {
@@ -252,6 +271,8 @@ internal fun FlowSetupScreen(
     }
 
     val effective = setup
+    val modelChanges = if (personalReviewRequired && effective != null) reviewedModelChanges(pinned, effective) else emptyList()
+    val reviewedReady = modelReviewReady(effective)
     val engineBlocker = effective?.unavailableModelEngineReason(BuildConfig.BITNET_I2S)
     LaunchedEffect(setup, lifecycle, refresh, engineBlocker) {
         val descriptor = setup ?: return@LaunchedEffect
@@ -276,9 +297,9 @@ internal fun FlowSetupScreen(
         }
     }
 
-    LaunchedEffect(preparing, pendingSlots, states, setup, busy, starting, lifecycleState, inspectionError, connectionBlocker, engineBlocker) {
+    LaunchedEffect(preparing, pendingSlots, states, setup, busy, starting, lifecycleState, inspectionError, connectionBlocker, engineBlocker, reviewedReady) {
         val descriptor = setup ?: return@LaunchedEffect
-        if (!preparing || starting || busy || settingsError != null || inspectionError != null ||
+        if (!preparing || !reviewedReady || starting || busy || settingsError != null || inspectionError != null ||
             !lifecycleState.isAtLeast(Lifecycle.State.STARTED) || states.keys != descriptor.models.keys) return@LaunchedEffect
         if (connectionBlocker != null || engineBlocker != null) {
             preparing = false
@@ -302,7 +323,7 @@ internal fun FlowSetupScreen(
             try {
                 // The observer may have completed another read while this
                 // action was waiting to acquire modelAccess.
-                if (setup != descriptor || connectionBlocked || inspectionError != null ||
+                if (setup != descriptor || !modelReviewReady(descriptor) || connectionBlocked || inspectionError != null ||
                     !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
                     states.values.any { it.downloading } || states[next]?.path != null ||
                     batchSlot?.let { states[it]?.path == null } == true) return@modelAction
@@ -330,15 +351,17 @@ internal fun FlowSetupScreen(
     }.orEmpty()
     val allSlotsReady = inspected && states.values.all { it.path != null }
     val activeTransfer = states.entries.firstOrNull { it.value.downloading }
-    val downloadsIdle = engineBlocker == null && inspected && !starting && !busy && !preparing && checking == null && activeTransfer == null
+    val downloadsIdle = reviewedReady && engineBlocker == null && inspected && !starting && !busy && !preparing && checking == null && activeTransfer == null
     val stockBrowser = starter == BundledStarter.BROWSER_SUMMARY
     val hasOverrides = effective != null && (signInConnections.isNotEmpty() || effective.models.isNotEmpty() || settingsError != null)
     val openAdvanced = { advanced = true }
     val queueDownloads: (List<String>) -> Unit = { slots ->
-        pendingSlots = slots
-        batchSlot = null
-        preparing = true
-        error = null
+        if (modelReviewReady(setup)) {
+            pendingSlots = slots
+            batchSlot = null
+            preparing = true
+            error = null
+        }
     }
 
     fun updateSettings(descriptor: FlowSetup, updated: FlowSetup, failureMessage: String, write: suspend () -> Unit) {
@@ -353,6 +376,7 @@ internal fun FlowSetupScreen(
                 preparing = false
                 states = emptyMap()
                 setup = updated
+                acknowledgedModels = null
                 settingsRevision += 1
                 settingsError = null
             } catch (cancelled: CancellationException) {
@@ -363,15 +387,33 @@ internal fun FlowSetupScreen(
         }
     }
 
+    val reviewPanel: @Composable () -> Unit = {
+        if (effective != null && modelChanges.isNotEmpty()) {
+            SavedModelSettingsReview(
+                changes = modelChanges,
+                acknowledged = reviewedReady,
+                canAcknowledge = !starting && !busy && settingsError == null,
+                canRestore = !starting && !busy && !preparing && checking == null &&
+                    activeTransfer == null && (inspected || inspectionError != null),
+                onAcknowledge = {
+                    if (setup == effective) acknowledgedModels = effective.models
+                },
+                onRestore = {
+                    updateSettings(effective, pinned, "Could not restore defaults.") { overrideStore.restore(flowSha) }
+                },
+            )
+        }
+    }
+
     checkTarget?.let { (slot, selection) ->
         ModelCheckConfirmation(
             selection,
-            enabled = !starting && !busy && checking == null && settingsError == null &&
+            enabled = reviewedReady && !starting && !busy && checking == null && settingsError == null &&
                 setup?.models?.get(slot) == selection.model && states[slot]?.path == selection.verifiedPath,
             onDismiss = { checkTarget = null },
             onStart = {
                 checkTarget = null
-                onModelCheck(selection)
+                if (modelReviewReady(setup) && setup?.models?.get(slot) == selection.model) onModelCheck(selection)
             },
         )
     }
@@ -409,6 +451,7 @@ internal fun FlowSetupScreen(
             )
         } else if (advanced && effective != null) {
             ScreenHeader("Setup details", onBack = closeAdvanced.takeUnless { starting }, subtitle = pinned.title, icon = R.drawable.ic_tune)
+            reviewPanel()
             DisclosureRow("Flow identity", technicalDetails) { technicalDetails = !technicalDetails }
             if (technicalDetails) SelectionContainer {
                 Text(
@@ -428,17 +471,17 @@ internal fun FlowSetupScreen(
                         checking == slot -> Text("Verifying file")
                         state?.path != null -> {
                             Text("Verified and saved")
-                            val enabled = !starting && !busy && settingsError == null && inspectionError == null
+                            val enabled = reviewedReady && !starting && !busy && settingsError == null && inspectionError == null
                             val selection = ModelCheckSelection(effective.modelDisplayLabel(slot, pinned), model, state.path)
                             if (BuildConfig.DIAGNOSTIC) SecondaryAction(
                                 label = "Check this model",
                                 enabled = enabled,
-                                onClick = { checkTarget = slot to selection },
+                                onClick = { if (modelReviewReady(setup)) checkTarget = slot to selection },
                             )
                             if (onFrozenReplay != null) SecondaryAction(
                                 label = "Run prompts from a file…",
                                 enabled = enabled,
-                                onClick = { onFrozenReplay(selection) },
+                                onClick = { if (modelReviewReady(setup)) onFrozenReplay(selection) },
                             )
                         }
                         state?.downloading == true -> {
@@ -496,6 +539,7 @@ internal fun FlowSetupScreen(
         } else {
             ScreenHeader(pinned.title, onBack = onBack, subtitle = pinned.description.takeIf { starter == null },
                 icon = flowGlyph(starter))
+            reviewPanel()
             inputs()
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeading("Before you run", icon = R.drawable.ic_chip)
@@ -579,7 +623,7 @@ internal fun FlowSetupScreen(
                         val (slot, model) = remaining.entries.first { it.value.requiresLocalFile }
                         StatusPanel(
                             "Local GGUF required",
-                            "${model.label} · ${modelByteSize(model.sizeBytes)}. Match the pinned SHA-256.",
+                            "${effective?.modelDisplayLabel(slot, pinned) ?: model.label} · ${modelByteSize(model.sizeBytes)}. Match the selected SHA-256.",
                             StatusTone.WARNING,
                             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         )
@@ -617,7 +661,9 @@ internal fun FlowSetupScreen(
                     }
                     effective != null -> {
                         StatusPanel(
-                            if (effective.models.isEmpty()) "No model files required" else "Models verified and saved",
+                            if (effective.models.isEmpty()) "No model files required"
+                            else if (modelChanges.isNotEmpty()) "Model files verified · saved settings"
+                            else "Models verified and saved",
                             tone = StatusTone.SUCCESS,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         )
@@ -626,7 +672,8 @@ internal fun FlowSetupScreen(
                             icon = R.drawable.ic_play,
                             onClick = {
                                 modelAction {
-                                    if (setup == effective && inspectModels(effective) && !connectionBlocked &&
+                                    if (setup == effective && modelReviewReady(effective) && inspectModels(effective) &&
+                                        modelReviewReady(effective) && !connectionBlocked &&
                                         states.keys == effective.models.keys && states.values.all { it.path != null } &&
                                         lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                                         latestStart(effective.configuration(states.mapValues { requireNotNull(it.value.path) }))
@@ -748,3 +795,45 @@ private fun signInMethod(auth: String): String =
     if (auth == "oauth") "OAuth sign-in" else "Manual Bearer token"
 
 private enum class SavedSignIn { SAVED, MISSING, UNREADABLE }
+
+@Composable
+private fun SavedModelSettingsReview(
+    changes: List<ReviewedModelChange>,
+    acknowledged: Boolean,
+    canAcknowledge: Boolean,
+    canRestore: Boolean,
+    onAcknowledge: () -> Unit,
+    onRestore: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        StatusPanel(
+            "Saved model settings differ from the reviewed revision",
+            if (acknowledged) "Using the saved settings for this setup."
+            else "Review the effective model and settings before downloading or starting this revision.",
+            StatusTone.WARNING,
+        )
+        changes.forEach { model ->
+            Text("Model slot · ${model.slot}", style = MaterialTheme.typography.labelMedium)
+            Text("Reviewed model · ${model.reviewedLabel}")
+            Text("Effective model · ${model.effectiveLabel}", style = MaterialTheme.typography.titleSmall)
+            SelectionContainer {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (model.reviewedSha256 != model.effectiveSha256) {
+                        Text("Reviewed SHA-256")
+                        Text(model.reviewedSha256, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("Effective SHA-256")
+                    Text(model.effectiveSha256, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Text("Effective source · ${model.source}", style = MaterialTheme.typography.bodyMedium)
+            if (model.changes.isNotEmpty()) Text("Reviewed → Saved", style = MaterialTheme.typography.labelMedium)
+            model.changes.forEach { change ->
+                Text("${change.label} · ${change.reviewed} → ${change.effective}",
+                    style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        if (!acknowledged) PrimaryAction("Use saved model settings", onAcknowledge, enabled = canAcknowledge)
+        SecondaryAction("Restore defaults", onRestore, enabled = canRestore)
+    }
+}

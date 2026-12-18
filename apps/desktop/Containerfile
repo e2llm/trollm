@@ -2,8 +2,8 @@
 # model files are downloaded separately into the persistent data volume.
 ARG NODE_IMAGE=docker.io/library/node:22.22.2-bookworm-slim@sha256:9f6d5975c7dca860947d3915877f85607946403fc55349f39b4bc3688448bb6e
 ARG RUST_IMAGE=docker.io/library/rust:1.90.0-bookworm@sha256:3914072ca0c3b8aad871db9169a651ccfce30cf58303e5d6f2db16d1d8a7e58f
-ARG CC_RUNTIME_IMAGE=gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
-ARG RUNTIME_IMAGE=gcr.io/distroless/base-nossl-debian13:nonroot@sha256:a6d287ece9070d33e24682f426e24c95f3ee30ca5a5ffc0826d6be87aba0441b
+ARG PACKAGING_IMAGE=docker.io/chainguard/wolfi-base:latest@sha256:a3d83c66a74e1b56efd55040a69a92e1f7b6d23176636e404379be291b7902f2
+ARG RUNTIME_IMAGE=docker.io/chainguard/glibc-dynamic:latest@sha256:1b4cf2ab0f4b5757fa656026cc2aec75a823fd535f22aca7dc55249ffc3ed4d2
 
 FROM ${NODE_IMAGE} AS web
 WORKDIR /src/apps/desktop/web
@@ -25,7 +25,7 @@ COPY apps/desktop/deploy/native-platform.sh apps/desktop/deploy/native-platform.
 RUN . ./apps/desktop/deploy/native-platform.sh \
     && export http_proxy="${http_proxy:-${HTTP_PROXY:-}}" https_proxy="${https_proxy:-${HTTPS_PROXY:-}}" \
     && apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates cmake clang libclang-dev python3 \
+    && apt-get install -y --no-install-recommends ca-certificates cmake clang libclang-dev python3 curl \
     && if [ "$desktop_arch" != "$desktop_host" ]; then \
            apt-get install -y --no-install-recommends g++-aarch64-linux-gnu qemu-user \
            && rustup target add --toolchain 1.90.0 "$desktop_target"; \
@@ -74,45 +74,24 @@ RUN test -n TROLLM_CI_VERIFY_THIS_RUN \
                *) echo "Unexpected desktop dynamic dependency: $library" >&2; exit 1 ;; esac; \
        done < /out/required-libraries
 
-# Rustls uses public certificate trust from base-nossl. Retain the matching
-# Debian compiler runtime packages, including their file and copyright records.
-FROM ${CC_RUNTIME_IMAGE} AS compiler-runtime
-FROM ${RUST_IMAGE} AS runtime-files
+COPY apps/desktop/deploy/openmp-runtime.sh /openmp-runtime.sh
+RUN . ./apps/desktop/deploy/native-platform.sh \
+    && export http_proxy="${http_proxy:-${HTTP_PROXY:-}}" https_proxy="${https_proxy:-${HTTPS_PROXY:-}}" \
+    && sh /openmp-runtime.sh fetch "$desktop_arch"
+
+# The packaging tools run on the builder. The target compiler runtime
+# supplies both the inventory and the final root filesystem.
+FROM ${RUNTIME_IMAGE} AS compiler-runtime
+FROM ${PACKAGING_IMAGE} AS runtime-files
 ARG TARGETARCH
-COPY apps/desktop/deploy/native-platform.sh /native-platform.sh
-COPY --from=compiler-runtime /usr/ /compiler-runtime/usr/
-COPY --from=compiler-runtime /var/lib/dpkg/status.d/ /compiler-runtime/var/lib/dpkg/status.d/
-# Nest symlinks and the private data directory so COPY preserves their metadata.
-RUN set -eu; . /native-platform.sh; \
-    install -d -m 0755 /out/runtime-root; \
-    install -d -o 10001 -g 10001 -m 0700 /out/runtime-root/data; \
-    cd /compiler-runtime; \
-    cp -a --parents \
-      usr/lib/$desktop_triplet/libgcc_s.so.1 \
-      usr/lib/$desktop_triplet/libgomp.so.1* \
-      usr/lib/$desktop_triplet/libstdc++.so.6* \
-      var/lib/dpkg/status.d/gcc-14-base* var/lib/dpkg/status.d/libgcc-s1* \
-      var/lib/dpkg/status.d/libgomp1* var/lib/dpkg/status.d/libstdc++6* \
-      usr/share/doc/gcc-14-base usr/share/doc/libgcc-s1 \
-      usr/share/doc/libgomp1 usr/share/doc/libstdc++6 \
-      usr/share/gcc/python/libstdcxx \
-      usr/share/gdb/auto-load/usr/lib/$desktop_triplet/libstdc++.so.*-gdb.py \
-      usr/share/lintian/overrides/libgcc-s1 /out/runtime-root; \
-    cd /out/runtime-root; \
-    test "$(stat -c '%u:%g:%a' data)" = 10001:10001:700; \
-    test -f usr/lib/$desktop_triplet/libgcc_s.so.1; \
-    for library in libgomp.so.1 libstdc++.so.6; do \
-      test -L "usr/lib/$desktop_triplet/$library"; \
-      test -f "usr/lib/$desktop_triplet/$library"; \
-    done; \
-    for package in gcc-14-base libgcc-s1 libgomp1 libstdc++6; do \
-      test -f "var/lib/dpkg/status.d/$package"; \
-      test -f "var/lib/dpkg/status.d/$package.md5sums"; \
-      test -f "usr/share/doc/$package/copyright"; \
-    done; \
-    for package in libgcc-s1 libgomp1 libstdc++6; do \
-      test -L "usr/share/doc/$package"; \
-    done
+WORKDIR /out
+COPY --from=compiler-runtime /etc/apk/world /stage/etc/apk/world
+COPY --from=compiler-runtime /etc/apk/arch /stage/etc/apk/arch
+COPY --from=compiler-runtime /usr/lib/apk/db/installed /stage/usr/lib/apk/db/installed
+COPY --from=server /out/wolfi/ /repo/
+COPY apps/desktop/deploy/openmp-runtime.sh /openmp-runtime.sh
+RUN test -n TROLLM_CI_VERIFY_THIS_RUN \
+    && sh /openmp-runtime.sh stage "${TARGETARCH:-$(cat /stage/etc/apk/arch)}"
 
 FROM ${RUNTIME_IMAGE} AS runtime
 ARG SOURCE_REVISION=unknown
@@ -121,6 +100,7 @@ LABEL org.opencontainers.image.source="https://github.com/e2llm/trollm" \
     org.opencontainers.image.description="Experimental trollm Linux desktop runtime with a local browser interface" \
     org.opencontainers.image.licenses="Apache-2.0"
 COPY --from=runtime-files /out/runtime-root/ /
+COPY licenses/runtime/ /usr/share/licenses/trollm-runtime/
 WORKDIR /app
 COPY --from=server /out/trollm-desktop /app/trollm-desktop
 COPY --from=server /out/notices/ /app/notices/rust/
@@ -129,7 +109,8 @@ COPY --from=web /src/apps/desktop/web/dist/notices/ /app/notices/browser/
 COPY apps/android/app/src/main/assets/flows/ /app/starters/
 COPY LICENSE THIRD_PARTY_NOTICES.md /app/notices/
 USER 10001:10001
-ENV TROLLM_DESKTOP_BIND=0.0.0.0:8080 \
+ENV LANG=C.UTF-8 \
+    TROLLM_DESKTOP_BIND=0.0.0.0:8080 \
     TROLLM_DESKTOP_ORIGIN=http://127.0.0.1:8080 \
     TROLLM_DESKTOP_DATA=/data \
     TROLLM_DESKTOP_WEB=/app/web \

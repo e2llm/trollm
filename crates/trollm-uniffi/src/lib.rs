@@ -33,7 +33,9 @@ mod model_check;
 mod observation;
 mod perfetto;
 mod personal;
-pub use personal::PersonalRevision;
+pub use personal::{
+    PersonalBundlePins, PersonalBundleReview, PersonalLibraryIssue, PersonalRevision,
+};
 mod trace_export;
 pub use trace_export::PerfettoExport;
 mod recording_export;
@@ -51,7 +53,7 @@ use run::{RunPhase, RunRegistry};
 use trollm_core::ExecutionPlan;
 
 pub use authentication::ConnectionAuth;
-pub use diagnostic::DiagnosticDevice;
+pub use diagnostic::{DiagnosticBuildIdentity, DiagnosticDevice, DiagnosticOverview};
 pub use hardware_profile::{DiagnosticAbi, DiagnosticHardwareInventory, DiagnosticHardwareSample};
 pub use hardware_timeline::{HardwareMetric, HardwareReading};
 pub use history::RunSummaryInfo;
@@ -244,6 +246,21 @@ pub struct InstallResult {
     pub signature_status: String,
 }
 
+impl From<bundle::InstallOutcome> for InstallResult {
+    fn from(outcome: bundle::InstallOutcome) -> Self {
+        Self {
+            installation_sha256: outcome.installation_sha256,
+            archive_sha256: outcome.archive_sha256,
+            flow_sha256: outcome.flow_sha256,
+            flow_id: outcome.flow_id,
+            flow_version: outcome.flow_version,
+            files_verified: outcome.files_verified,
+            bundle_dir: outcome.bundle_dir.to_string_lossy().to_string(),
+            signature_status: outcome.signature_status,
+        }
+    }
+}
+
 #[derive(Clone, uniffi::Record)]
 pub struct VerifiedRunCapture {
     pub level: setup::DiagnosticLevel,
@@ -256,8 +273,26 @@ pub struct VerifiedAndroidRunOptions {
     pub installation_sha256: String,
     pub draft_id: Option<String>,
     pub attempt_id: Option<String>,
+    /// Explicit owner decision for an operator attempt; absent for ordinary launches.
+    pub operator_remote_allowed: Option<bool>,
     pub capture: Option<VerifiedRunCapture>,
     pub record_tool_calls: bool,
+}
+
+/// Bounded, evidence-free foreground ownership observation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ForegroundWorkerState {
+    Active,
+    Paused,
+    Inactive,
+    Unknown,
+    Stale,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ForegroundWorkerStatus {
+    pub state: ForegroundWorkerState,
+    pub generation: Option<u64>,
 }
 
 /// Run status (§9 RunStatus marshalled; see crate::run docs for the
@@ -294,6 +329,14 @@ pub enum RunActivityApi {
     Generating { slot: String },
 }
 
+/// A terminal policy decision from native state and a verified denied owner
+/// receipt. Authored terminal reason strings never create this record.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RemoteToolDenialInfo {
+    pub message: String,
+    pub mutation_uncertain: bool,
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct RunStatusInfo {
     pub run_id: String,
@@ -307,6 +350,7 @@ pub struct RunStatusInfo {
     /// On Succeeded: the final report, recovered from the run's own records
     /// (see `run::final_report`; verbatim prose, never parsed).
     pub final_report: Option<String>,
+    pub remote_tool_denial: Option<RemoteToolDenialInfo>,
 }
 
 /// One event-log line (§7), verbatim — the UI renders from `event_type` and
@@ -343,6 +387,7 @@ pub struct TrollmRuntime {
     /// independently once registered.
     resume_lock: Mutex<()>,
     install_lock: Mutex<()>,
+    personal_approval: Mutex<Option<personal::Approval>>,
     observations: Mutex<observation::ColdCache>,
     frozen_replay: Mutex<Option<Arc<frozen_replay::ReplaySession>>>,
 }
@@ -379,6 +424,49 @@ impl TrollmRuntime {
 }
 
 impl TrollmRuntime {
+    fn list_flows_raw(&self) -> Result<Vec<(FlowInfo, bool)>, TrollmError> {
+        let mut out = Vec::new();
+        let flows_dir = self.base.join("flows");
+        let entries = std::fs::read_dir(&flows_dir)
+            .map_err(|e| TrollmError::Io(format!("reading {}: {e}", flows_dir.display())))?;
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            let Some(sha) = name.strip_suffix(".flow.yaml") else {
+                continue;
+            };
+            let Ok(bytes) = trollm_mcp::local::shared_files::read_regular(
+                &entry.path(),
+                crate::tar::MAX_MEMBER_BYTES,
+            ) else {
+                continue;
+            };
+            // A damaged root pin can still parse, including after losing its
+            // personal-editor marker. Discovery must respect its content address.
+            if trollm_core::plan::hex_sha256(&bytes) != sha {
+                continue;
+            }
+            let Ok(text) = String::from_utf8(bytes) else {
+                continue;
+            };
+            // Parse for id/version; corrupt pins are skipped, not fatal.
+            if let Ok(plan) = ExecutionPlan::from_yaml_str(&text) {
+                // Derive membership and the content address in a single verified read.
+                let marked = trollm_flow::editor::personal_id(&plan.id)
+                    && trollm_flow::editor::has_personal_marker(text.as_bytes());
+                out.push((
+                    FlowInfo {
+                        sha256: sha.to_string(),
+                        id: plan.id,
+                        version: plan.version,
+                    },
+                    marked,
+                ));
+            }
+        }
+        out.sort_by(|(a, _), (b, _)| a.id.cmp(&b.id).then(a.sha256.cmp(&b.sha256)));
+        Ok(out)
+    }
+
     fn open(
         files_dir: &Path,
         android_storage: Option<diagnostic::AndroidStorage>,
@@ -390,6 +478,9 @@ impl TrollmRuntime {
                 TrollmError::Io(format!("creating {}: {e}", base.join(sub).display()))
             })?;
         }
+        // A damaged review store cannot block unrelated runs or their history.
+        // Review admission retries cleanup strictly before writing anything.
+        let _ = personal::discard_abandoned_review(&base);
         Ok(Arc::new(Self {
             base,
             android_storage,
@@ -397,6 +488,7 @@ impl TrollmRuntime {
             runs: RunRegistry::default(),
             resume_lock: Mutex::new(()),
             install_lock: Mutex::new(()),
+            personal_approval: Mutex::new(None),
             observations: Mutex::new(observation::ColdCache::default()),
             frozen_replay: Mutex::new(None),
         }))
@@ -405,34 +497,10 @@ impl TrollmRuntime {
 
 #[uniffi::export]
 impl TrollmRuntime {
-    /// §9: list installed flows (from the canonical §8 pins).
+    /// §9: list installed flows, reconciling confirmed personal installs
+    /// before exposing any of their discovery pins.
     pub fn list_flows(&self) -> Result<Vec<FlowInfo>, TrollmError> {
-        let mut out = Vec::new();
-        let flows_dir = self.base.join("flows");
-        let entries = std::fs::read_dir(&flows_dir)
-            .map_err(|e| TrollmError::Io(format!("reading {}: {e}", flows_dir.display())))?;
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            let Some(sha) = name.strip_suffix(".flow.yaml") else {
-                continue;
-            };
-            let Ok(bytes) = std::fs::read(entry.path()) else {
-                continue;
-            };
-            let Ok(text) = String::from_utf8(bytes) else {
-                continue;
-            };
-            // Parse for id/version; corrupt pins are skipped, not fatal.
-            if let Ok(plan) = ExecutionPlan::from_yaml_str(&text) {
-                out.push(FlowInfo {
-                    sha256: sha.to_string(),
-                    id: plan.id,
-                    version: plan.version,
-                });
-            }
-        }
-        out.sort_by(|a, b| a.id.cmp(&b.id).then(a.sha256.cmp(&b.sha256)));
-        Ok(out)
+        self.library_flows()
     }
 
     /// §9: install a flow bundle (uncompressed ustar tar — see `tar.rs` for
@@ -444,36 +512,17 @@ impl TrollmRuntime {
             .install_lock
             .lock()
             .map_err(|_| TrollmError::Io("library unavailable".into()))?;
-        let outcome = bundle::install_bundle(&self.base, &bytes).map_err(TrollmError::bundle)?;
-        self.register_personal(&outcome, &bytes)
-            .map_err(TrollmError::bundle)?;
-        Ok(InstallResult {
-            installation_sha256: outcome.installation_sha256,
-            archive_sha256: outcome.archive_sha256,
-            flow_sha256: outcome.flow_sha256,
-            flow_id: outcome.flow_id,
-            flow_version: outcome.flow_version,
-            files_verified: outcome.files_verified,
-            bundle_dir: outcome.bundle_dir.to_string_lossy().to_string(),
-            signature_status: outcome.signature_status,
-        })
+        self.install_manual_bundle(&bytes)
+            .map(InstallResult::from)
+            .map_err(TrollmError::bundle)
     }
 
     /// Import a dependency-complete owned-source revision through the same
     /// verified installer. This does not grant model or MCP authority.
     pub fn install_source_bundle(&self, bytes: Vec<u8>) -> Result<InstallResult, TrollmError> {
-        let outcome =
-            bundle::install_source_bundle(&self.base, &bytes).map_err(TrollmError::bundle)?;
-        Ok(InstallResult {
-            installation_sha256: outcome.installation_sha256,
-            archive_sha256: outcome.archive_sha256,
-            flow_sha256: outcome.flow_sha256,
-            flow_id: outcome.flow_id,
-            flow_version: outcome.flow_version,
-            files_verified: outcome.files_verified,
-            bundle_dir: outcome.bundle_dir.to_string_lossy().to_string(),
-            signature_status: outcome.signature_status,
-        })
+        bundle::install_source_bundle(&self.base, &bytes)
+            .map(InstallResult::from)
+            .map_err(TrollmError::bundle)
     }
 
     pub fn source_bundle_setup(
@@ -835,6 +884,7 @@ impl TrollmRuntime {
             installation_sha256,
             draft_id,
             attempt_id,
+            operator_remote_allowed,
             capture,
             record_tool_calls,
         } = options;
@@ -843,6 +893,11 @@ impl TrollmRuntime {
         if self.android_storage.is_none() || self.runs.has_active() {
             return Err(TrollmError::Run(
                 "a verified Android Start requires an idle Android runtime".into(),
+            ));
+        }
+        if attempt_id.is_some() != operator_remote_allowed.is_some() {
+            return Err(TrollmError::Run(
+                "operator attempt requires an explicit owner permission".into(),
             ));
         }
         if let Some(id) = &attempt_id {
@@ -871,6 +926,7 @@ impl TrollmRuntime {
                 installation: installation_sha256,
                 draft: draft_id,
                 attempt: attempt_id,
+                operator_remote_allowed,
                 record_tool_calls,
             },
             capture.map(|capture| diagnostic::Consent {
@@ -912,21 +968,10 @@ impl TrollmRuntime {
     /// The complete app-selected bundle pinned before an Android worker started.
     pub fn android_run_installation(&self, run_id: String) -> Result<Option<String>, TrollmError> {
         history::validate_run_id(&run_id)?;
-        let path = self
-            .base
-            .join("runs")
-            .join(run_id)
-            .join("android-flow-identity");
-        match std::fs::read_to_string(path) {
-            Ok(installation) if trollm_mcp::local::shared_files::valid_digest(&installation) => {
-                Ok(Some(installation))
-            }
-            Ok(_) => Err(TrollmError::Run(
-                "invalid retained Android flow identity".into(),
-            )),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(TrollmError::Io(error.to_string())),
-        }
+        let directory = self.base.join("runs").join(run_id);
+        sharing::android_run_identity(&directory)
+            .map(|identity| identity.map(|identity| identity.installation))
+            .map_err(TrollmError::run)
     }
 
     pub fn android_run_attempt(&self, run_id: String) -> Result<Option<String>, TrollmError> {
@@ -944,6 +989,20 @@ impl TrollmRuntime {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(TrollmError::Io(error.to_string())),
         }
+    }
+
+    /// Retained owner permission, checked against the original run identity.
+    pub fn android_run_remote_allowed(
+        &self,
+        run_id: String,
+        flow_sha256: String,
+    ) -> Result<Option<bool>, TrollmError> {
+        history::validate_run_id(&run_id)?;
+        if !trollm_mcp::local::shared_files::valid_digest(&flow_sha256) {
+            return Err(TrollmError::Run("invalid flow identity".into()));
+        }
+        run::retained_operator_permission(&self.base, &run_id, &flow_sha256)
+            .map_err(TrollmError::run)
     }
 
     /// Bounded bytes from a successful run's declared, recorded output.
@@ -1021,6 +1080,7 @@ impl TrollmRuntime {
         } else {
             None
         };
+        let remote_tool_denial = run::verified_remote_tool_denial(&self.base, &run_id, &phase);
         Ok(RunStatusInfo {
             run_id,
             phase: RunPhaseApi::from(&phase),
@@ -1028,6 +1088,7 @@ impl TrollmRuntime {
             activity,
             last_seq,
             final_report,
+            remote_tool_denial,
         })
     }
 
@@ -1040,37 +1101,49 @@ impl TrollmRuntime {
         from_seq: u64,
     ) -> Result<RunObservation, TrollmError> {
         history::validate_run_id(&run_id)?;
-        let _resume = self.resume_lock.lock().unwrap();
+        let admission = self.resume_lock.lock().unwrap();
         if let Some(handle) = self.runs.get(&run_id) {
-            let phase = handle.status.lock().unwrap();
             if handle.control.worker_active() {
-                let active = true; // The actual worker flag above is still set.
-                let activity = if active && matches!(*phase, RunPhase::Running) {
-                    handle.control.activity()
-                } else {
-                    None
-                };
+                // A live projection belongs to this retained handle. A slow
+                // read must not hold Resume admission or the worker's phase.
+                drop(admission);
                 let view = handle.control.observation.lock().map_err(|_| {
                     TrollmError::Run("observation unavailable; reopen after worker stops".into())
                 })?;
                 if let Some(error) = &view.report_error {
                     return Err(TrollmError::Run(error.clone()));
                 }
+                let (phase, active, activity) = {
+                    let phase = handle.status.lock().unwrap();
+                    let active = handle.control.worker_active();
+                    let activity = if active && matches!(*phase, RunPhase::Running) {
+                        handle.control.activity()
+                    } else {
+                        None
+                    };
+                    (phase.clone(), active, activity)
+                };
                 let status = RunStatusInfo {
-                    run_id,
-                    phase: RunPhaseApi::from(&*phase),
+                    run_id: run_id.clone(),
+                    phase: RunPhaseApi::from(&phase),
                     worker_active: active,
                     activity,
                     last_seq: view.last_seq,
-                    final_report: if matches!(*phase, RunPhase::Succeeded) {
+                    final_report: if matches!(phase, RunPhase::Succeeded) {
                         view.final_report.clone()
                     } else {
                         None
                     },
+                    remote_tool_denial: None,
                 };
-                return Ok(view.batch(status, from_seq));
+                let mut observed = view.batch(status, from_seq);
+                drop(view);
+                observed.status.remote_tool_denial =
+                    run::verified_remote_tool_denial(&self.base, &run_id, &phase);
+                return Ok(observed);
             }
         }
+        let _admission = admission;
         // Serialize cold construction so concurrent screen/service first polls
         // share one strict scan. Entries are immutable until explicit invalidation,
         // eviction or a new worker registration.
@@ -1100,6 +1173,7 @@ impl TrollmRuntime {
                 activity: None,
                 last_seq: view.last_seq,
                 final_report: view.final_report.clone(),
+                remote_tool_denial: run::verified_remote_tool_denial(&self.base, &run_id, &phase),
             };
             cache.insert(run_id.clone(), view, status);
         }
@@ -1125,6 +1199,66 @@ impl TrollmRuntime {
         Ok(())
     }
 
+    /// Independent of journal/report reads. Never waits for a busy native lock.
+    /// A recovery request compares the generation of the original observer;
+    /// it cannot pause a worker that has since been explicitly resumed.
+    pub fn foreground_worker_status(
+        &self,
+        run_id: String,
+        frozen: bool,
+        generation: Option<u64>,
+        recover: bool,
+    ) -> Result<ForegroundWorkerStatus, TrollmError> {
+        history::validate_run_id(&run_id)?;
+        let unknown = || ForegroundWorkerStatus {
+            state: ForegroundWorkerState::Unknown,
+            generation,
+        };
+        // Do not take the admission lock. observe_run can hold it while
+        // waiting for an evidence projection. Generation fencing lives in
+        // the worker's atomic pause signal.
+        if frozen {
+            return Ok(self.frozen_foreground_status(&run_id, recover));
+        }
+        match self.runs.try_get(&run_id) {
+            Ok(Some(handle)) => Ok(handle.foreground_status(generation, recover)),
+            Ok(None) => Ok(ForegroundWorkerStatus {
+                state: ForegroundWorkerState::Inactive,
+                generation: None,
+            }),
+            Err(_) => Ok(unknown()),
+        }
+    }
+
+    /// Returns the immutable generation assigned to a fresh Start, even if a
+    /// newer Resume has happened. A cold replacement has no fresh-start
+    /// receipt. The registry lookup never consults admission or observation.
+    pub fn initial_foreground_generation(
+        &self,
+        run_id: String,
+    ) -> Result<Option<u64>, TrollmError> {
+        history::validate_run_id(&run_id)?;
+        Ok(self
+            .runs
+            .get(&run_id)
+            .and_then(|handle| handle.initial_foreground_generation))
+    }
+
+    /// Owner-confirmed cancellation when the run projection is unreadable.
+    /// A stale generation cannot cancel a newer Resume.
+    pub fn cancel_foreground_worker(
+        &self,
+        run_id: String,
+        generation: u64,
+    ) -> Result<ForegroundWorkerState, TrollmError> {
+        history::validate_run_id(&run_id)?;
+        Ok(match self.runs.try_get(&run_id) {
+            Ok(Some(handle)) => handle.cancel_foreground(generation),
+            Ok(None) => ForegroundWorkerState::Inactive,
+            Err(_) => ForegroundWorkerState::Unknown,
+        })
+    }
+
     /// §9: pause. Plan-paused runs stay paused; running runs get a
     /// cooperative hold at the next model/tool boundary (see `run.rs` docs).
     pub fn pause(&self, run_id: String) -> Result<(), TrollmError> {
@@ -1141,6 +1275,12 @@ impl TrollmRuntime {
     /// and for cold resume after process death (rebuilds the executor over
     /// the persisted snapshot — core's crash-recovery path, §4.4).
     pub fn resume(&self, run_id: String) -> Result<(), TrollmError> {
+        self.resume_foreground(run_id).map(|_| ())
+    }
+
+    /// Bind the observer to the generation assigned under Resume admission.
+    /// A terminal or cancelled worker does not allocate a foreground observer.
+    pub fn resume_foreground(&self, run_id: String) -> Result<Option<u64>, TrollmError> {
         let provider = self.token_provider.lock().unwrap().clone();
         self.resume_using(run_id, provider)
     }
@@ -1293,6 +1433,7 @@ impl TrollmRuntime {
         provider: Box<dyn TokenProvider>,
     ) -> Result<(), TrollmError> {
         self.resume_using(run_id, Some(Arc::new(provider)))
+            .map(|_| ())
     }
 
     fn check_frozen_replay_overlap(&self) -> Result<(), TrollmError> {
@@ -1349,7 +1490,7 @@ impl TrollmRuntime {
         &self,
         run_id: String,
         provider: Option<SharedTokenProvider>,
-    ) -> Result<(), TrollmError> {
+    ) -> Result<Option<u64>, TrollmError> {
         history::validate_run_id(&run_id)?;
         self.resume_or_reconstruct(run_id.clone(), || {
             let flow_sha = run::plan_sha_of_run(&self.base, &run_id).map_err(TrollmError::run)?;
@@ -1377,32 +1518,37 @@ impl TrollmRuntime {
         &self,
         run_id: String,
         reconstruct: impl FnOnce() -> Result<Arc<run::RunHandle>, TrollmError>,
-    ) -> Result<(), TrollmError> {
+    ) -> Result<Option<u64>, TrollmError> {
         let _resume = self.resume_lock.lock().unwrap();
         self.check_frozen_replay_overlap()?;
         if let Some(handle) = self.runs.get(&run_id) {
             if handle.control.worker_active() {
-                run::collect_disposable_cache(&self.base);
-                handle.resume();
-                return Ok(());
+                if handle
+                    .recheck_operator_receipt()
+                    .map_err(TrollmError::run)?
+                {
+                    run::collect_disposable_cache(&self.base);
+                }
+                return Ok(handle.resume_foreground());
             }
             // Do not replace the only diagnostic when failure persistence was
             // impossible. Ordinary durable failures follow the disk state below.
             if handle.control.has_volatile_failure() {
-                return Ok(());
+                return Ok(None);
             }
         }
         // Cache eviction must not turn a completed run into new initialization.
         // Unfinished saved progress can still recover from a worker failure,
         // consistently for cached, evicted and process-restarted runs.
         if run::terminal_snapshot(&self.base, &run_id).map_err(TrollmError::run)? {
-            return Ok(());
+            return Ok(None);
         }
         let model_check = self.is_hardware_model_check_run(run_id.clone())?;
         self.check_model_check_overlap(model_check)?;
         let handle = reconstruct()?;
         self.observations.lock().unwrap().remove(&run_id);
+        let generation = handle.foreground_generation();
         self.runs.insert(run_id, handle);
-        Ok(())
+        Ok(Some(generation))
     }
 }

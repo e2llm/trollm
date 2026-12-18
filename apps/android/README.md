@@ -1,12 +1,20 @@
 # Use and build trollm on Android
 
-In the 2.3.0 source, a personal flow has one active revision in the library
-and normal sharing. The first import activates it. **Revisions** lets you
-open an older copy or choose a new default. **View timeline** works for
-stopped recorded runs and prompt reruns. [Customize a flow](../../docs/FLOW-EDITOR.md)
-· [Explore recorded time](../../docs/PERFETTO.md)
+In the 2.4.0 source, **Manage flows → Create from example** opens the local
+flow editor. Choose **Try on this phone**, review and install the revision,
+and use the normal native setup before Start. **Revisions** reopens an older
+copy or changes the active default. **View timeline** and **View in Perfetto**
+work for stopped recorded runs and prompt reruns. The editor and viewer come
+with the APK and initialize only when selected.
+[Customize a flow](../../docs/FLOW-EDITOR.md) · [Explore recorded time](../../docs/PERFETTO.md)
 
-The ordinary trollm 2.1 app uses package ID `com.trollm.app` and runs on
+**Manage flows → About trollm** displays the version, Android update code,
+build type and source revision. **Send to phone** supports scoped pairing and
+published revisions from a personal HTTPS installation. An installed revision
+works locally even after the workspace disconnects.
+[Pair a personal workspace](../../docs/PERSONAL-PAIRING.md)
+
+The ordinary trollm app uses package ID `com.trollm.app` and runs on
 Android 13 or newer. For a first run, open **Summarize text** in the
 **Flow library**, enter a short passage and let the app download and verify
 its model. After that download, the starter works offline. The walkthrough
@@ -58,11 +66,48 @@ and the pinned cargo-ndk.
 
 ```sh
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android wasm32-unknown-unknown
 cargo install --locked cargo-ndk --version 3.5.4
 ```
 
 <a id="building"></a>
+
+## Prepare the embedded web assets
+
+An Android build also needs the portable editor and pinned Perfetto assets
+from the same source checkout. Install Node.js 22.12 or newer and Python 3.11
+or newer, and use the workspace's pinned Rust toolchain with the Wasm target
+installed above. From the repository root, prepare, audit and build the web
+distribution before running Gradle.
+
+```sh
+(
+  cd apps/flow-review/web
+  npm ci
+  npm run prepare:editor
+  npm run audit:prebuild
+  npm run build
+  npm run audit:final
+)
+```
+
+The web build produces the asset inventory and notices. The Android build
+verifies the inventory and packages the editor and Perfetto in distinct
+app-private resource paths. Keep these generated outputs and dependencies
+out of Git. Use [the web build guide](../flow-review/README.md) for the
+portable reviewer and its own checks.
+
+After building the APK, verify the embedded files from the repository root
+while the matching web distribution is still available. Substitute the path
+to the APK you built.
+
+```sh
+python3 scripts/android/embedded_web.py --apk apps/android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+The asset check verifies the packaged inventory. A real WebView and model
+run on the intended device establish offline launch, rendering, memory
+behavior and flow quality separately.
 
 ## Local builds
 
@@ -196,11 +241,15 @@ verifies the model again. Separate app installations have separate stores.
 
 ## Run evidence on Android
 
-In 2.2.0, select **Save extra run details → Measurements only** before
-starting a flow. After the worker stops, open **Run history → Perfetto
-trace → Save Perfetto trace…** to save all recorded workers to one file.
+Select **Save extra run details → Measurements only** before starting a
+flow. After the worker stops, open it from **Run history**. **View timeline**
+opens the compact summary, **View in Perfetto** loads the packaged viewer
+and **Save Perfetto trace…** preserves the recording for another machine.
 Each **Prompt reruns** session has its own trace. For CSV analysis, choose
-**Raw timelines** in the flow run and save the worker JSONL.
+**Raw timelines** and save the worker JSONL. Coverage warnings stay visible.
+If a WebView or device cannot open a recording, the native summary and
+export remain useful. **Saved run data → Reproduction details** shows the
+captured APK, model and installation identities when available.
 [Trace controls, coverage and storage limits](../../docs/PERFETTO.md)
 
 Ordinary trollm supports local run capture, device measurements, saved-prompt

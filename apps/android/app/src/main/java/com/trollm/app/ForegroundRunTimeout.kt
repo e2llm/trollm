@@ -10,6 +10,7 @@ internal class ForegroundRunTimeout {
 
     private var expired = false
     private val pending = mutableSetOf<String>()
+    private val expiredRequests = mutableSetOf<String>()
     private val newSessions = mutableSetOf<String>()
 
     @Synchronized
@@ -19,14 +20,20 @@ internal class ForegroundRunTimeout {
 
     @Synchronized
     fun nativeSession(runId: String): Boolean {
-        if (expired) return false
+        if (expired || runId in expiredRequests) return false
         newSessions += runId
         return true
     }
 
     @Synchronized
+    fun expireFrozen(requestId: String) {
+        if (requestId in pending) expiredRequests += requestId
+    }
+
+    @Synchronized
     fun finishFrozen(requestId: String, runId: String?) {
         pending -= requestId
+        expiredRequests -= requestId
         if (runId != null) newSessions -= runId
     }
 

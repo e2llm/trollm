@@ -8,4 +8,6 @@ flows/**/*.md text eol=lf
 examples/run-342/** -text
 examples/run-342/flow/** -whitespace
 licenses/upstream/** -text
+licenses/runtime/gcc/COPYING* -text -whitespace
+licenses/runtime/glibc/* -text -whitespace
 crates/trollm-mcp/vendor/rpa-kernel-clock/** -text

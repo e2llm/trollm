@@ -5,8 +5,9 @@ import { Editor } from "./Editor";
 import { Traces } from "./Traces";
 import fuzz from "./trollm_fuzz.webp";
 import "./editor.css";
+import { embedded } from "./android-editor";
 
-if (import.meta.env.PROD && "serviceWorker" in navigator) {
+if (!embedded && import.meta.env.PROD && "serviceWorker" in navigator) {
   // A denied cache must never prevent opening or exporting a draft.
   void navigator.serviceWorker
     .register("./offline.js", { scope: "./" })
@@ -90,6 +91,14 @@ function Workspace() {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <Workspace />
+    {embedded ? (
+      <div className="studio phone-editor">
+        <div className="studio-main" role="main">
+          <Editor />
+        </div>
+      </div>
+    ) : (
+      <Workspace />
+    )}
   </StrictMode>,
 );

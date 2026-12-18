@@ -2232,7 +2232,7 @@ dependencies = [
 
 [[package]]
 name = "trollm-core"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "anyhow",
  "libc",
@@ -2249,7 +2249,7 @@ dependencies = [
 
 [[package]]
 name = "trollm-desktop"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2280,7 +2280,7 @@ dependencies = [
 
 [[package]]
 name = "trollm-flow"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2294,10 +2294,11 @@ dependencies = [
 
 [[package]]
 name = "trollm-flow-review"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "anyhow",
  "axum",
+ "getrandom 0.3.4",
  "http-body-util",
  "rustix",
  "serde",
@@ -2315,7 +2316,7 @@ dependencies = [
 
 [[package]]
 name = "trollm-mcp"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "anyhow",
  "bytes",
@@ -2339,7 +2340,7 @@ dependencies = [
 
 [[package]]
 name = "trollm-models"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "anyhow",
  "getrandom 0.4.3",
@@ -2357,7 +2358,7 @@ dependencies = [
 
 [[package]]
 name = "trollm-uniffi"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

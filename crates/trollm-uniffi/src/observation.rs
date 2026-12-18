@@ -139,6 +139,7 @@ mod tests {
             activity: None,
             last_seq: 0,
             final_report: None,
+            remote_tool_denial: None,
         }
     }
     #[test]

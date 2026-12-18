@@ -5,7 +5,7 @@ use std::time::Duration;
 use anyhow::{ensure, Context};
 use axum::body::{Body, Bytes};
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
-use axum::extract::{DefaultBodyLimit, FromRequest, Path, Query, Request, State};
+use axum::extract::{DefaultBodyLimit, Extension, FromRequest, Path, Query, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Redirect, Response};
@@ -21,7 +21,7 @@ use zeroize::Zeroizing;
 use crate::connections::ManualMode;
 use crate::error::{ApiError, Result};
 use crate::flows::is_sha;
-use crate::runs::{backend, start_uncertain, Host, RunAction, StartRequest};
+use crate::runs::{backend, start_uncertain, Host, RunAction, StartRequest, ViewerConfig};
 
 const JSON_LIMIT: usize = 512 * 1024;
 const MAX_PASSPHRASE: usize = 1024;
@@ -92,6 +92,26 @@ impl Origins {
         format!("{}/oauth/callback", self.primary.value)
     }
 
+    fn perfetto_viewer(&self, configured: Option<&ViewerConfig>) -> ViewerAdmission {
+        let Some(viewer) = configured else {
+            return ViewerAdmission::default();
+        };
+        // Session isolation needs distinct hostnames, even on different
+        // ports. Include all accepted Desktop aliases in this check.
+        if std::iter::once(&self.primary)
+            .chain(self.alias.iter())
+            .filter_map(|site| url::Url::parse(&site.value).ok())
+            .any(|site| site.host_str() == viewer.url.host_str())
+        {
+            return ViewerAdmission::default();
+        }
+        ViewerAdmission {
+            url: Some(viewer.url.to_string()),
+            frame_source: (viewer.embed && viewer.url.path() == "/perfetto/")
+                .then(|| format!("{}/perfetto/", viewer.url.origin().ascii_serialization())),
+        }
+    }
+
     fn admits(&self, request: &Request) -> bool {
         let mut hosts = request.headers().get_all(header::HOST).iter();
         let host = match hosts.next() {
@@ -132,7 +152,33 @@ impl Origins {
     }
 }
 
+#[derive(Clone, Debug, Default)]
+struct ViewerAdmission {
+    url: Option<String>,
+    frame_source: Option<String>,
+}
+
+impl ViewerAdmission {
+    fn content_security_policy(&self) -> HeaderValue {
+        let policy = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+        let Some(source) = &self.frame_source else {
+            // The default policy does not allow any cross-origin frames.
+            return HeaderValue::from_static(policy);
+        };
+        HeaderValue::from_str(&format!("{policy}; frame-src {source}"))
+            .unwrap_or_else(|_| HeaderValue::from_static(policy))
+    }
+
+    fn add_info(&self, result: &mut Value) {
+        if let Some(url) = &self.url {
+            result["viewerUrl"] = json!(url);
+            result["viewerEmbedded"] = json!(self.frame_source.is_some());
+        }
+    }
+}
+
 pub fn router(host: Arc<Host>, origins: Origins, static_dir: PathBuf) -> Router {
+    let viewer = origins.perfetto_viewer(host.perfetto_viewer.as_ref());
     Router::new()
         .route("/healthz", get(health))
         .route("/api/bootstrap", get(bootstrap))
@@ -178,15 +224,16 @@ pub fn router(host: Arc<Host>, origins: Origins, static_dir: PathBuf) -> Router 
         })
         .fallback_service(ServeDir::new(static_dir))
         .layer(DefaultBodyLimit::max(JSON_LIMIT))
+        .layer(Extension(viewer.clone()))
         .layer(middleware::from_fn_with_state(
-            (origins, host.clone()),
+            (origins, host.clone(), viewer),
             browser_boundary,
         ))
         .with_state(host)
 }
 
 async fn browser_boundary(
-    State((origins, host)): State<(Origins, Arc<Host>)>,
+    State((origins, host, viewer)): State<(Origins, Arc<Host>, ViewerAdmission)>,
     request: Request,
     next: Next,
 ) -> Response {
@@ -216,9 +263,7 @@ async fn browser_boundary(
     );
     headers.insert("x-frame-options", HeaderValue::from_static("DENY"));
     headers.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
-    headers.insert("content-security-policy", HeaderValue::from_static(
-        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
-    ));
+    headers.insert("content-security-policy", viewer.content_security_policy());
     if no_cache {
         headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
@@ -621,10 +666,16 @@ async fn observe_run(
 
 async fn perfetto_info(
     State(host): State<Arc<Host>>,
+    Extension(viewer): Extension<ViewerAdmission>,
     params: std::result::Result<Path<String>, PathRejection>,
 ) -> Result<Json<Value>> {
     let id = path(params)?;
-    blocking(move || host.perfetto_info(&id).map(Json)).await
+    blocking(move || {
+        let mut info = host.perfetto_info(&id)?;
+        viewer.add_info(&mut info);
+        Ok(Json(info))
+    })
+    .await
 }
 
 async fn download_perfetto(
@@ -691,4 +742,77 @@ async fn run_action(
     let id = path(params)?;
     let request = body(request)?;
     blocking(move || Ok(Json(json!({ "run": host.action(&id, request.action)? })))).await
+}
+
+#[cfg(test)]
+mod viewer_policy_tests {
+    use super::*;
+
+    fn config(address: &str, embed: bool) -> ViewerConfig {
+        ViewerConfig {
+            url: url::Url::parse(address).unwrap(),
+            embed,
+        }
+    }
+
+    #[test]
+    fn viewer_frame_policy_requires_an_explicit_separate_hostname() {
+        let origins = Origins::new("https://desktop.example.test", None).unwrap();
+        let default = origins.perfetto_viewer(None);
+        assert!(!default
+            .content_security_policy()
+            .to_str()
+            .unwrap()
+            .contains("frame-src"));
+        let independent =
+            origins.perfetto_viewer(Some(&config("https://viewer.example.org/perfetto/", false)));
+        let mut info = json!({});
+        independent.add_info(&mut info);
+        assert_eq!(info["viewerEmbedded"], false);
+        assert_eq!(info["viewerUrl"], "https://viewer.example.org/perfetto/");
+        assert!(!independent
+            .content_security_policy()
+            .to_str()
+            .unwrap()
+            .contains("frame-src"));
+
+        let paired =
+            origins.perfetto_viewer(Some(&config("https://viewer.example.org/perfetto/", true)));
+        assert!(paired
+            .content_security_policy()
+            .to_str()
+            .unwrap()
+            .contains("frame-src https://viewer.example.org/perfetto/"));
+        assert!(paired
+            .content_security_policy()
+            .to_str()
+            .unwrap()
+            .contains("frame-ancestors 'none'"));
+        paired.add_info(&mut info);
+        assert_eq!(info["viewerEmbedded"], true);
+
+        let same_host = origins.perfetto_viewer(Some(&config(
+            "https://desktop.example.test:8443/perfetto/",
+            true,
+        )));
+        assert!(same_host.url.is_none());
+        assert!(same_host.frame_source.is_none());
+        let loopback =
+            Origins::new("http://127.0.0.1:8080", Some("http://localhost:8080")).unwrap();
+        let alias =
+            loopback.perfetto_viewer(Some(&config("http://localhost:8081/perfetto/", true)));
+        assert!(alias.url.is_none());
+        assert!(alias.frame_source.is_none());
+        let isolated = Origins::new("http://127.0.0.1:8080", None).unwrap();
+        assert!(isolated
+            .perfetto_viewer(Some(&config("http://localhost:8081/perfetto/", true)))
+            .frame_source
+            .is_some());
+        // An arbitrary path can remain an independent manual link, but it
+        // does not gain a frame admission.
+        assert!(isolated
+            .perfetto_viewer(Some(&config("https://viewer.example.org/other/", true)))
+            .frame_source
+            .is_none());
+    }
 }

@@ -9,7 +9,7 @@ use crate::{
     TrollmError, TrollmRuntime,
 };
 use anyhow::{ensure, Context, Result};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::{
     fs,
@@ -83,6 +83,147 @@ const STREAMS: [(&str, &str); 2] = [("main", "events.jsonl"), ("proxy", "proxy.e
 const MAX_REPORTS: usize = 12;
 static STORE: Mutex<()> = Mutex::new(());
 
+/// Build metadata captured by the APK at explicit diagnostic admission.
+/// This private presentation identity is deliberately outside the exported
+/// android-diagnostic.v1 device and receipt contracts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DiagnosticBuildIdentity {
+    pub app_version: String,
+    pub app_version_code: u32,
+    pub editor_revision: Option<String>,
+    pub perfetto_revision: Option<String>,
+}
+
+impl DiagnosticBuildIdentity {
+    fn product_version(&self, application_id: &str) -> Result<&str> {
+        ensure!(
+            (1..=80).contains(&self.app_version.len())
+                && self
+                    .app_version
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'+'))
+                && (1..=2_100_000_000).contains(&self.app_version_code),
+            "invalid diagnostic build version"
+        );
+        let product = if application_id == "com.trollm.app.preview" {
+            let (product, suffix) = self
+                .app_version
+                .rsplit_once("-preview.")
+                .context("handset preview version must identify its iteration")?;
+            let iteration: u32 = suffix.parse()?;
+            ensure!(
+                (1..=99).contains(&iteration)
+                    && suffix == iteration.to_string()
+                    && self.app_version_code / 100 > 0
+                    && self.app_version_code % 100 == iteration,
+                "handset preview version and update code differ"
+            );
+            product
+        } else {
+            self.app_version.as_str()
+        };
+        // The native writer checks the exact compiled workspace version.
+        // Reading an earlier checkpoint after an upgrade cannot require
+        // equality with today's version, but still checks its bounded shape.
+        ensure!(
+            valid_product_version(product),
+            "invalid diagnostic product version"
+        );
+        Ok(product)
+    }
+
+    fn validate(&self, application_id: &str, current: bool) -> Result<()> {
+        let product = self.product_version(application_id)?;
+        ensure!(
+            !current || product == env!("CARGO_PKG_VERSION"),
+            "APK product version differs from native runtime"
+        );
+        ensure!(
+            self.editor_revision.is_some() == self.perfetto_revision.is_some()
+                && self
+                    .editor_revision
+                    .as_deref()
+                    .is_none_or(|revision| is_hex(revision, 64))
+                && self
+                    .perfetto_revision
+                    .as_deref()
+                    .is_none_or(perfetto_revision),
+            "invalid embedded browser asset identity"
+        );
+        Ok(())
+    }
+}
+
+fn valid_product_version(value: &str) -> bool {
+    fn identifiers(value: &str, prerelease: bool) -> bool {
+        value.split('.').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+                && !(prerelease
+                    && part.len() > 1
+                    && part.starts_with('0')
+                    && part.bytes().all(|byte| byte.is_ascii_digit()))
+        })
+    }
+
+    let (version, build) = value
+        .split_once('+')
+        .map_or((value, None), |(v, b)| (v, Some(b)));
+    let (core, prerelease) = version
+        .split_once('-')
+        .map_or((version, None), |(v, p)| (v, Some(p)));
+    let parts: Vec<_> = core.split('.').collect();
+    parts.len() == 3
+        && parts.iter().all(|part| {
+            !part.is_empty()
+                && part.bytes().all(|byte| byte.is_ascii_digit())
+                && (part.len() == 1 || !part.starts_with('0'))
+        })
+        && prerelease.is_none_or(|part| identifiers(part, true))
+        && build.is_none_or(|part| identifiers(part, false))
+}
+
+fn perfetto_revision(value: &str) -> bool {
+    if value.len() > 64 {
+        return false;
+    }
+    let Some((version, hash)) = value
+        .strip_prefix('v')
+        .and_then(|value| value.split_once('-'))
+    else {
+        return false;
+    };
+    version.contains('.')
+        && version
+            .split('.')
+            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+        && (7..=64).contains(&hash.len())
+        && is_hex(hash, hash.len())
+}
+
+const BUILD_IDENTITY_FORMAT: &str = "trollm.android-build-identity.v1";
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SavedBuildIdentity {
+    format: String,
+    run_id: String,
+    worker_id: String,
+    application_id: String,
+    apk_sha256: String,
+    source_revision: String,
+    identity: DiagnosticBuildIdentity,
+}
+
+#[derive(Clone, uniffi::Record)]
+pub struct DiagnosticOverview {
+    pub receipts_json: String,
+    pub build_identity: Option<DiagnosticBuildIdentity>,
+}
+
 #[derive(Clone, Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct DiagnosticDevice {
@@ -96,6 +237,8 @@ pub struct DiagnosticDevice {
     pub application_id: String,
     pub apk_sha256: String,
     pub revision: String,
+    #[serde(skip_serializing)]
+    pub build_identity: Option<DiagnosticBuildIdentity>,
 }
 
 impl DiagnosticDevice {
@@ -128,6 +271,9 @@ impl DiagnosticDevice {
             is_hex(&self.apk_sha256, 64) && is_hex(&self.revision, 40),
             "invalid build digest"
         );
+        if let Some(identity) = &self.build_identity {
+            identity.validate(&self.application_id, true)?;
+        }
         Ok(())
     }
 }
@@ -570,9 +716,21 @@ impl WorkerDiagnostic {
         });
         // Freeze both sequences at this worker's checkpoint. Later workers
         // can append without changing the scope of this saved consent.
-        let bytes = serde_json::to_vec(&json!({
+        let mut checkpoint = json!({
             "receipts": summary, "content": content, "journals": journals,
-        }))?;
+        });
+        if let Some(identity) = &self.device.build_identity {
+            checkpoint["buildIdentity"] = serde_json::to_value(SavedBuildIdentity {
+                format: BUILD_IDENTITY_FORMAT.into(),
+                run_id: self.run_id.clone(),
+                worker_id: self.id.clone(),
+                application_id: self.device.application_id.clone(),
+                apk_sha256: self.device.apk_sha256.clone(),
+                source_revision: self.device.revision.clone(),
+                identity: identity.clone(),
+            })?;
+        }
+        let bytes = serde_json::to_vec(&checkpoint)?;
         ensure!(bytes.len() <= MAX_BYTES, "diagnostic report exceeds bound");
         let _lock = STORE.lock().unwrap();
         let dir = directory(base);
@@ -903,6 +1061,54 @@ fn directory(base: &Path) -> PathBuf {
     base.join("diagnostics")
 }
 
+/// Both presentation and export use the same bounded private checkpoint.
+/// Callers serialize access to the latest completed worker under STORE.
+fn read_checkpoint(base: &Path, run_id: &str) -> Result<Option<Value>, TrollmError> {
+    let path = directory(base).join(format!("{run_id}.json"));
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(TrollmError::Io(error.to_string())),
+    };
+    let mut bytes = Vec::new();
+    file.take((MAX_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|e| TrollmError::Io(e.to_string()))?;
+    if bytes.len() > MAX_BYTES {
+        return Err(TrollmError::Run("saved diagnostic exceeds bound".into()));
+    }
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|_| TrollmError::Run("invalid saved diagnostic".into()))
+}
+
+fn saved_build_identity(checkpoint: &Value, run_id: &str) -> Option<DiagnosticBuildIdentity> {
+    let saved: SavedBuildIdentity =
+        serde_json::from_value(checkpoint.get("buildIdentity")?.clone()).ok()?;
+    let receipt = &checkpoint["receipts"];
+    let device = &receipt["device"];
+    if saved.format != BUILD_IDENTITY_FORMAT
+        || saved.run_id != run_id
+        || receipt["format"] != "trollm.android-diagnostic.v1"
+        || receipt["runId"] != run_id
+        || receipt["workerId"] != saved.worker_id
+        || history::validate_run_id(&saved.worker_id).is_err()
+        || device["applicationId"] != saved.application_id
+        || device["apkSha256"] != saved.apk_sha256
+        || device["revision"] != saved.source_revision
+        || !is_hex(&saved.apk_sha256, 64)
+        || !is_hex(&saved.source_revision, 40)
+        || !ANDROID_APPLICATIONS.contains(&saved.application_id.as_str())
+        || saved
+            .identity
+            .validate(&saved.application_id, false)
+            .is_err()
+    {
+        return None;
+    }
+    Some(saved.identity)
+}
+
 #[uniffi::export]
 impl TrollmRuntime {
     /// For a cordoned diagnostic APK. Each explicit action makes its own choice.
@@ -1001,6 +1207,17 @@ impl TrollmRuntime {
         device: DiagnosticDevice,
         budget: DiagnosticArchiveBudget,
     ) -> Result<(), TrollmError> {
+        self.resume_diagnostic_foreground_with_archive_budget(run_id, ceiling, device, budget)
+            .map(|_| ())
+    }
+
+    pub fn resume_diagnostic_foreground_with_archive_budget(
+        &self,
+        run_id: String,
+        ceiling: DiagnosticLevel,
+        device: DiagnosticDevice,
+        budget: DiagnosticArchiveBudget,
+    ) -> Result<Option<u64>, TrollmError> {
         self.validate_diagnostic_device(&device)?;
         history::validate_run_id(&run_id)?;
         let provider = self.token_provider.lock().unwrap().clone();
@@ -1146,21 +1363,9 @@ impl TrollmRuntime {
     ) -> Result<Option<String>, TrollmError> {
         history::validate_run_id(&run_id)?;
         let _lock = STORE.lock().unwrap();
-        let path = directory(&self.base).join(format!("{run_id}.json"));
-        let file = match fs::File::open(path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(TrollmError::Io(error.to_string())),
+        let Some(mut data) = read_checkpoint(&self.base, &run_id)? else {
+            return Ok(None);
         };
-        let mut bytes = Vec::new();
-        file.take((MAX_BYTES + 1) as u64)
-            .read_to_end(&mut bytes)
-            .map_err(|e| TrollmError::Io(e.to_string()))?;
-        if bytes.len() > MAX_BYTES {
-            return Err(TrollmError::Run("saved diagnostic exceeds bound".into()));
-        }
-        let mut data: Value = serde_json::from_slice(&bytes)
-            .map_err(|_| TrollmError::Run("invalid saved diagnostic".into()))?;
         let mut report = data["receipts"].take();
         if report.is_null() {
             return Ok(None);
@@ -1187,6 +1392,27 @@ impl TrollmRuntime {
             }
         }
         Ok(Some(report.to_string()))
+    }
+
+    /// Historical display only. The build identity is bound to this exact
+    /// checkpoint and excluded from the exported diagnostic v1 projection.
+    pub fn read_run_diagnostic_overview(
+        &self,
+        run_id: String,
+    ) -> Result<Option<DiagnosticOverview>, TrollmError> {
+        history::validate_run_id(&run_id)?;
+        let _lock = STORE.lock().unwrap();
+        let Some(data) = read_checkpoint(&self.base, &run_id)? else {
+            return Ok(None);
+        };
+        let report = &data["receipts"];
+        if report.is_null() {
+            return Ok(None);
+        }
+        Ok(Some(DiagnosticOverview {
+            receipts_json: report.to_string(),
+            build_identity: saved_build_identity(&data, &run_id),
+        }))
     }
 
     pub fn diagnostic_archive_failed(&self, run_id: String) -> bool {
@@ -1297,5 +1523,203 @@ mod handset_identity_tests {
             None
         )
         .is_err());
+    }
+}
+
+#[cfg(test)]
+mod build_identity_tests {
+    use super::*;
+
+    fn identity() -> DiagnosticBuildIdentity {
+        DiagnosticBuildIdentity {
+            app_version: env!("CARGO_PKG_VERSION").into(),
+            app_version_code: 92,
+            editor_revision: Some("a".repeat(64)),
+            perfetto_revision: Some("v59.1-1e9c61e98".into()),
+        }
+    }
+
+    fn device() -> DiagnosticDevice {
+        DiagnosticDevice {
+            manufacturer: "synthetic".into(),
+            model: "stub".into(),
+            soc_manufacturer: String::new(),
+            soc_model: String::new(),
+            android_sdk: 33,
+            firmware_build: "fixture".into(),
+            abi: "x86_64".into(),
+            application_id: "com.trollm.app".into(),
+            apk_sha256: "b".repeat(64),
+            revision: "c".repeat(40),
+            build_identity: Some(identity()),
+        }
+    }
+
+    #[test]
+    fn only_native_matching_bounded_current_versions_are_admitted() {
+        let valid = identity();
+        assert!(valid.validate("com.trollm.app", true).is_ok());
+        assert!(device().validate(None).is_ok());
+        let old = DiagnosticBuildIdentity {
+            app_version: "1.1.0".into(),
+            ..valid.clone()
+        };
+        assert!(old.validate("com.trollm.app", true).is_err());
+        assert!(old.validate("com.trollm.app", false).is_ok());
+        for version in [
+            "1.1.0-",
+            "1.1.0+.",
+            "1.1.0-01",
+            "01.1.0",
+            "1.2.3\n",
+            "not a version",
+        ] {
+            assert!(!valid_product_version(version));
+            let invalid = DiagnosticBuildIdentity {
+                app_version: version.into(),
+                ..valid.clone()
+            };
+            assert!(invalid.validate("com.trollm.app", false).is_err());
+        }
+        let preview = DiagnosticBuildIdentity {
+            app_version: format!("{}-preview.7", env!("CARGO_PKG_VERSION")),
+            app_version_code: 9207,
+            ..valid.clone()
+        };
+        assert!(preview.validate("com.trollm.app.preview", true).is_ok());
+        assert!(preview.validate("com.trollm.app", true).is_err());
+        let preview_device = DiagnosticDevice {
+            application_id: "com.trollm.app.preview".into(),
+            build_identity: Some(preview.clone()),
+            ..device()
+        };
+        assert_eq!(
+            preview_device.validate(None).is_ok(),
+            cfg!(feature = "handset-preview")
+        );
+        assert!(DiagnosticBuildIdentity {
+            app_version_code: 9208,
+            ..preview.clone()
+        }
+        .validate("com.trollm.app.preview", true)
+        .is_err());
+        assert!(DiagnosticBuildIdentity {
+            app_version_code: 0,
+            ..valid.clone()
+        }
+        .validate("com.trollm.app", true)
+        .is_err());
+        assert!(DiagnosticBuildIdentity {
+            editor_revision: Some("A".repeat(64)),
+            ..valid.clone()
+        }
+        .validate("com.trollm.app", true)
+        .is_err());
+        assert!(DiagnosticBuildIdentity {
+            perfetto_revision: Some("v59.1-unreviewed".into()),
+            ..valid.clone()
+        }
+        .validate("com.trollm.app", true)
+        .is_err());
+        assert!(DiagnosticBuildIdentity {
+            perfetto_revision: None,
+            ..valid.clone()
+        }
+        .validate("com.trollm.app", true)
+        .is_err());
+        assert!(DiagnosticBuildIdentity {
+            editor_revision: None,
+            perfetto_revision: None,
+            ..valid
+        }
+        .validate("com.trollm.app", true)
+        .is_ok());
+    }
+
+    #[test]
+    fn private_checkpoint_identity_is_atomic_historical_and_independent_of_export() {
+        let root = std::env::temp_dir().join(format!("trollm-build-id-{}", uuid::Uuid::new_v4()));
+        let runtime = TrollmRuntime::new(root.to_string_lossy().into_owned(), None).unwrap();
+        let run_id = uuid::Uuid::new_v4().to_string();
+        let run_dir = runtime.base.join("runs").join(&run_id);
+        fs::create_dir_all(&run_dir).unwrap();
+        let worker = WorkerDiagnostic::new(
+            Consent {
+                level: DiagnosticLevel::Receipts,
+                device: device(),
+                budget: DiagnosticArchiveBudget::Compact,
+            },
+            run_id.clone(),
+            "d".repeat(64),
+            "e".repeat(64),
+            false,
+            None,
+            false,
+            &run_dir,
+        );
+        worker.save(&runtime.base, "succeeded", None).unwrap();
+        let original = runtime
+            .read_run_diagnostic(run_id.clone(), false)
+            .unwrap()
+            .unwrap();
+        let reopened = TrollmRuntime::new(root.to_string_lossy().into_owned(), None).unwrap();
+        let overview = reopened
+            .read_run_diagnostic_overview(run_id.clone())
+            .unwrap()
+            .unwrap();
+        assert_eq!(overview.receipts_json, original);
+        assert_eq!(overview.build_identity, Some(identity()));
+        let report: Value = serde_json::from_str(&original).unwrap();
+        assert!(report.get("buildIdentity").is_none());
+        assert!(report.get("appVersion").is_none());
+        assert!(report["device"].get("buildIdentity").is_none());
+
+        let path = directory(&runtime.base).join(format!("{run_id}.json"));
+        let checkpoint: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(checkpoint["buildIdentity"]["format"], BUILD_IDENTITY_FORMAT);
+        let mut legacy = checkpoint.clone();
+        legacy.as_object_mut().unwrap().remove("buildIdentity");
+        // Emulate an older saved worker that never captured build metadata.
+        let mut old = checkpoint.clone();
+        old["buildIdentity"]["identity"]["appVersion"] = json!("1.9.0");
+        old["buildIdentity"]["identity"]["appVersionCode"] = json!(80);
+        fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
+        let prior = reopened
+            .read_run_diagnostic_overview(run_id.clone())
+            .unwrap()
+            .unwrap();
+        assert_eq!(prior.build_identity.unwrap().app_version, "1.9.0");
+
+        let mut mismatched_worker = checkpoint.clone();
+        mismatched_worker["buildIdentity"]["workerId"] = json!(uuid::Uuid::new_v4().to_string());
+        let mut mismatched_apk = checkpoint.clone();
+        mismatched_apk["buildIdentity"]["apkSha256"] = json!("f".repeat(64));
+        let mut invalid_format = checkpoint.clone();
+        invalid_format["buildIdentity"]["format"] = json!("unknown");
+        let mut invalid_value = checkpoint.clone();
+        invalid_value["buildIdentity"]["identity"]["appVersion"] = json!("untrusted string");
+        for invalid in [
+            legacy,
+            mismatched_worker,
+            mismatched_apk,
+            invalid_format,
+            invalid_value,
+        ] {
+            fs::write(&path, serde_json::to_vec(&invalid).unwrap()).unwrap();
+            let display = reopened
+                .read_run_diagnostic_overview(run_id.clone())
+                .unwrap()
+                .unwrap();
+            assert!(display.build_identity.is_none());
+            assert_eq!(display.receipts_json, original);
+            assert_eq!(
+                reopened
+                    .read_run_diagnostic(run_id.clone(), false)
+                    .unwrap()
+                    .unwrap(),
+                original
+            );
+        }
+        fs::remove_dir_all(&root).unwrap();
     }
 }

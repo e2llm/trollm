@@ -3,6 +3,8 @@ package com.trollm.app
 import android.content.Context
 import java.io.File
 
+internal data class RunSelectionReceipt(val runId: String, val screenKey: String?)
+
 /** IDs remain discoverable independently of installed flow pins and UI lifetime. */
 class RunHistory(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences("run-history", Context.MODE_PRIVATE)
@@ -13,19 +15,28 @@ class RunHistory(context: Context) {
         directory.listFiles()?.filter { it.isDirectory }?.map { it.name } ?: emptyList(),
     )
 
-    @Synchronized
-    fun record(id: String) {
+    fun record(id: String, screenKey: String? = null) = synchronized(lock) {
         require(RunIdentity.valid(id))
         val ids = (preferences.getStringSet("ids", emptySet()) ?: emptySet()).toMutableSet()
         ids.add(id)
-        check(preferences.edit().putStringSet("ids", ids).putString("selected", id).commit()) {
+        check(preferences.edit().putStringSet("ids", ids).putString("selected", id)
+            .putString("selected-screen", screenKey).commit()) {
             "Unable to persist run identity; recover it from run history"
         }
     }
 
-    fun selected(): String? = preferences.getString("selected", null)?.takeIf(RunIdentity::valid)
-    fun select(id: String?) {
-        require(id == null || RunIdentity.valid(id))
-        preferences.edit().putString("selected", id).apply()
+    internal fun selectedReceipt(): RunSelectionReceipt? = synchronized(lock) {
+        preferences.getString("selected", null)?.takeIf(RunIdentity::valid)?.let {
+            RunSelectionReceipt(it, preferences.getString("selected-screen", null))
+        }
     }
+    fun selected(): String? = selectedReceipt()?.runId
+    fun select(id: String?) = synchronized(lock) {
+        require(id == null || RunIdentity.valid(id))
+        val edit = preferences.edit().putString("selected", id)
+        if (id == null || selected() != id) edit.remove("selected-screen")
+        edit.apply()
+    }
+
+    companion object { private val lock = Any() }
 }

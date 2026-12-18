@@ -2,8 +2,13 @@
 
 Open **Edit** to [copy Summarize text](../../docs/FLOW-EDITOR.md), **Review**
 to inspect a package or **Traces** to [open a Perfetto file](../../docs/PERFETTO.md).
-The 2.3.0 web client handles all three on the viewing device. The public
+The web client handles all three on the viewing device. The public
 image keeps the name **trollm-flow-review** for existing deployments.
+
+For a phone on its own, Android 2.4 includes the editor and the full
+Perfetto UI. To move a revision from the browser, download its file or
+[set up Send to phone](../../docs/PERSONAL-PAIRING.md) on a dedicated
+HTTPS installation. Publishing a revision requires explicit owner approval.
 
 ## Review a flow
 
@@ -71,8 +76,14 @@ See [deployment instructions](deploy/README.md) for rootless operation, storage,
 access control, replacement, shutdown and the actual container smoke command.
 
 The default host bind is loopback. For a remote browser, configure the bind and
-your existing TLS/access-control proxy. The application has no built-in accounts
-or shared database. Local review runs in the browser. For server inspection, open
+your existing TLS/access-control proxy. A separate trusted deployment can
+[be paired with Desktop](deploy/README.md#pair-a-viewer-with-desktop) for
+direct trace viewing. The default browser frame policy remains in effect
+until both services are configured. The application has no multi-user accounts or shared database. An optional
+[personal publication service](deploy/README.md#optional-personal-send-to-phone)
+lets a self-hosted owner publish a verified editor copy for explicit pull and
+review on a paired phone. It requires a dedicated HTTPS origin and private
+persistent storage, and is disabled by default. Local review runs in the browser. For server inspection, open
 **Review → Use a self-hosted catalogue**. The browser sends files you open
 in this mode to the selected host. Check the address before opening files.
 
@@ -194,9 +205,12 @@ asset hashes. [Viewer audit policy](web/scripts/audit-policy.json)
 The container uses `trollm-flow-review --healthcheck` to probe its own endpoint.
 This command succeeds only for HTTP 200 with `status: ok`, has a three-second
 deadline and bounded response size, and does not initialize imports or models.
-The image uses distroless Debian 13 `base-nossl` with libgcc and its
-package/license metadata. The server uses Rustls for TLS and runs its health
-probe without a shell or curl.
+The shell-less image uses the pinned Chainguard `glibc-dynamic` runtime
+with its matching loader, libgcc, public CA bundle and C.UTF-8 locale.
+The runtime retains its APK package database, per-package SPDX records
+under `/var/lib/db/sbom/`, and runtime license notices under
+`/usr/share/licenses/trollm-runtime/`. The server uses Rustls for TLS and
+runs its health probe without a shell or curl.
 
 ## Code map
 

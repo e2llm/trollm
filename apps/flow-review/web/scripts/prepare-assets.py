@@ -55,6 +55,30 @@ def without_trace_cache(data):
 
 
 def local_loader(data, script):
+    # Embedded viewers cannot assume third-party storage is available. Keep
+    # SQL history and UI state in their own document, including on Android.
+    # Install before the loader accesses preferences. A standalone viewer can
+    # still keep its settings when the browser permits it.
+    script = b"""'use strict';
+function useEphemeralStorage() {
+  if (self !== top || location.origin === 'https://trace.trollm.invalid') return true;
+  try { return !window.localStorage || !window.sessionStorage; }
+  catch { return true; }
+}
+if (useEphemeralStorage()) {
+  for (const property of ['localStorage', 'sessionStorage']) {
+    const values = new Map();
+    Object.defineProperty(window, property, {value: Object.freeze({
+      get length() { return values.size; },
+      getItem(key) { return values.get(String(key)) ?? null; },
+      setItem(key, value) { values.set(String(key), String(value)); },
+      removeItem(key) { values.delete(String(key)); },
+      key(index) { return Array.from(values.keys())[index] ?? null; },
+      clear() { values.clear(); }
+    })});
+  }
+}
+""" + script
     # The upstream error page prints localStorage and offers to clear all
     # data for the origin, including unrelated apps hosted on the same site.
     start = script.index(b"const storageJson = JSON.stringify(window.localStorage);")
@@ -99,6 +123,12 @@ def viewer(archive):
                 end = data.index(b"return scriptLoaded;", loader) + len(b"return scriptLoaded;")
                 data = (data[:start] + b"// Modified by trollm. Omit the Google-internal userscript.\n\t"
                         + data[globals_start:loader] + b"return Promise.resolve(globals);" + data[end:])
+                # Always use the packaged Trace Processor. Avoid even a blocked
+                # request to a local RPC server when starting the embedded UI.
+                probe = b"checkHttpRpcConnection().then(() => {"
+                if data.count(probe) != 1:
+                    raise ValueError("Unexpected Perfetto RPC bootstrap")
+                data = data.replace(probe, b"Promise.resolve().then(() => {")
                 # Keep the upstream password field, without a token-shaped example.
                 example = b'placeholder: "github_pat_' + b'x' * 36 + b'"'
                 if data.count(example) != 1:

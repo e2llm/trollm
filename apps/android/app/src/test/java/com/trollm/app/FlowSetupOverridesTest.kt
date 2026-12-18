@@ -22,6 +22,9 @@ class FlowSetupOverridesTest {
         val publicConnection = ConnectionRequirement("https://docs.example/mcp", "anonymous", null)
         val mixed = defaults.copy(connections = defaults.connections + ("docs" to publicConnection))
         assertEquals(setOf("browser"), mixed.signInConnections.keys)
+        assertEquals(setOf("browser"), mixed.requiredSignInConnections(true).keys)
+        assertTrue(mixed.requiredSignInConnections(false).isEmpty())
+        assertEquals(setOf("browser", "docs"), mixed.connections.keys)
         val equivalent = FlowSetupOverrides(connections = mapOf(
             "docs" to "https://DOCS.EXAMPLE:443/mcp",
             "browser" to "https://other.example/mcp",
@@ -59,6 +62,83 @@ class FlowSetupOverridesTest {
         store().restore(flow)
         assertTrue(saved.isEmpty())
         assertEquals(defaults, store().load(flow, defaults))
+    }
+
+    @Test fun reviewedPersonalRevisionRetryRequiresExplicitApprovalOfSavedModelAndSamplingOverrides() {
+        val personal = defaults.copy(connections = emptyMap())
+        val pinned = personal.models.getValue("coder")
+        val saved = mutableMapOf<String, String>()
+        val store = FlowSetupOverrideStore({ saved[it] }, { key, value ->
+            if (value == null) saved.remove(key) else saved[key] = value
+            true
+        })
+        val custom = pinned.copy(
+            url = "https://downloads.example:8443/private/model.gguf?token=secret",
+            sha256 = "d".repeat(64), sizeBytes = 200, ctx = 2048,
+            temperature = 0.7, topP = 0.8,
+        )
+        store.save(flow, personal, personal.copy(models = mapOf("coder" to custom)))
+        val storedBytes = saved.getValue(flow)
+        val reopened = store.load(flow, personal)
+        val changes = reviewedModelChanges(personal, reopened)
+        assertEquals(1, changes.size)
+        val change = changes.single()
+        assertEquals("Pinned coder", change.reviewedLabel)
+        assertEquals("coder (custom model)", change.effectiveLabel)
+        assertEquals(pinned.sha256, change.reviewedSha256)
+        assertEquals(custom.sha256, change.effectiveSha256)
+        assertEquals("https://downloads.example:8443", change.source)
+        assertEquals("https://downloads.example:8443",
+            change.changes.first { it.label == "Model source" }.effective)
+        assertFalse(change.toString().contains("secret"))
+        assertFalse(change.toString().contains("/private/"))
+        assertEquals("4096 tokens", change.changes.first { it.label == "Context" }.reviewed)
+        assertEquals("2048 tokens", change.changes.first { it.label == "Context" }.effective)
+        assertEquals("0.7", change.changes.first { it.label == "Temperature" }.effective)
+        assertEquals("0.8", change.changes.first { it.label == "Top P" }.effective)
+
+        // The same gate is used for Download, file selection and Start.
+        assertFalse(reviewedModelsAccepted(true, personal, reopened, null))
+        assertFalse(reviewedModelsAccepted(true, personal, reopened, personal.models))
+        assertTrue(reviewedModelsAccepted(true, personal, reopened, reopened.models))
+        val configured = JSONObject(reopened.configuration(mapOf("coder" to "/local/verified-custom.gguf")))
+            .getJSONObject("models").getJSONObject("coder")
+        assertEquals(custom.sha256, configured.getString("sha256"))
+        assertEquals(custom.ctx, configured.getInt("ctx"))
+        assertEquals(custom.temperature, configured.getDouble("temperature"), 0.0)
+        assertEquals(custom.topP, configured.getDouble("topP"), 0.0)
+        assertEquals(storedBytes, saved.getValue(flow))
+
+        // Saving other effective values invalidates prior UI approval.
+        val changedSampling = reopened.copy(models = mapOf("coder" to custom.copy(temperature = 0.9)))
+        assertFalse(reviewedModelsAccepted(true, personal, changedSampling, reopened.models))
+
+        // A fresh review can explicitly restore the manifest's original pins.
+        store.restore(flow)
+        val restored = store.load(flow, personal)
+        assertEquals(personal, restored)
+        assertTrue(reviewedModelChanges(personal, restored).isEmpty())
+        assertTrue(reviewedModelsAccepted(true, personal, restored, null))
+    }
+
+    @Test fun sameDigestSamplingAndSameHostUrlChangesRemainVisibleAndRequireReview() {
+        val personal = defaults.copy(connections = emptyMap())
+        val pinned = personal.models.getValue("coder")
+        val sampling = personal.copy(models = mapOf("coder" to pinned.copy(temperature = 0.6)))
+        val samplingChange = reviewedModelChanges(personal, sampling).single()
+        assertEquals(pinned.sha256, samplingChange.effectiveSha256)
+        assertEquals(listOf(ModelSettingChange("Temperature", "0.2", "0.6")), samplingChange.changes)
+        assertFalse(reviewedModelsAccepted(true, personal, sampling, null))
+        assertTrue(reviewedModelsAccepted(true, personal, sampling, sampling.models))
+        assertTrue(reviewedModelsAccepted(false, personal, sampling, null)) // ordinary or owner-configured operator setup
+
+        val alternateSource = sampling.copy(models = mapOf("coder" to
+            sampling.models.getValue("coder").copy(url = "https://example.com/secret-file?signature=private")))
+        val sourceChange = reviewedModelChanges(personal, alternateSource).single()
+        assertEquals("https://example.com (URL changed)", sourceChange.changes.first { it.label == "Model source" }.effective)
+        assertFalse(sourceChange.toString().contains("secret-file"))
+        assertFalse(sourceChange.toString().contains("signature"))
+        assertFalse(reviewedModelsAccepted(true, personal, alternateSource, sampling.models))
     }
 
     @Test fun samplingAndEndpointChangesKeepModelIdentityAndPinnedAuth() {

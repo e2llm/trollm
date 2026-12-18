@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 anyhow = "1"
+getrandom = "0.3"
 rustix = { version = "1", features = ["fs"] }
 axum = "0.8"
 serde = { version = "1", features = ["derive"] }

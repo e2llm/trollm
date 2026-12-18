@@ -1,5 +1,6 @@
 package com.trollm.app.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -59,6 +60,7 @@ import com.trollm.app.R
 import com.trollm.app.RunHistoryEntry
 import com.trollm.app.StarterFlows
 import com.trollm.app.StatusTone
+import com.trollm.app.ToolRecordingZip
 import com.trollm.app.UiError
 import com.trollm.app.UiOperation
 import com.trollm.app.catchingOperation
@@ -70,10 +72,12 @@ import com.trollm.app.libraryFlows
 import com.trollm.app.operationError
 import java.text.DateFormat
 import java.util.Date
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import uniffi.trollm_uniffi.PersonalRevision
+import uniffi.trollm_uniffi.PersonalLibraryIssue
 import kotlinx.coroutines.withContext
 import uniffi.trollm_uniffi.FlowInfo
 import uniffi.trollm_uniffi.RunSummaryInfo
@@ -94,6 +98,9 @@ internal fun FlowListScreen(
     onGenieProfile: (() -> Unit)? = null,
     onSingleFlow: (() -> Unit)? = null,
     onFrozenReplay: (() -> Unit)? = null,
+    onCreateFlow: (() -> Unit)? = null,
+    onPersonalWorkspace: (() -> Unit)? = null,
+    onEditRevision: ((String, String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -102,6 +109,10 @@ internal fun FlowListScreen(
     var historyLoading by remember(runIds) { mutableStateOf(true) }
     var catalog by remember { mutableStateOf<List<LibraryFlow>>(emptyList()) }
     var revisions by remember { mutableStateOf<List<PersonalRevision>>(emptyList()) }
+    var libraryIssues by remember { mutableStateOf<List<PersonalLibraryIssue>>(emptyList()) }
+    var exportRevision by remember { mutableStateOf<PersonalRevision?>(null) }
+    var recoveryBusy by remember { mutableStateOf(false) }
+    var recoveryMessage by remember { mutableStateOf<String?>(null) }
     var revisionDialog by remember { mutableStateOf<String?>(null) }
     val revisionScope = rememberCoroutineScope()
     var selecting by remember { mutableStateOf(false) }
@@ -115,6 +126,7 @@ internal fun FlowListScreen(
     var historyErrors by remember { mutableStateOf<Map<String, UiError>>(emptyMap()) }
     var details by remember { mutableStateOf<LibraryDetails?>(null) }
     var showDataInfo by remember { mutableStateOf(false) }
+    var showAbout by remember { mutableStateOf(false) }
     val history = remember(runIds, summaries, titles) { historyEntries(runIds, summaries, titles) }
     val currentRun = remember(history, summaries) { featuredLibraryRun(history, summaries) }
     val featuredFlow = activeCatalog.firstOrNull { it.starter == BundledStarter.TEXT_SUMMARY }.takeIf { currentRun == null }
@@ -122,11 +134,38 @@ internal fun FlowListScreen(
     val pastRuns = history.filterNot { it.id == currentRun?.id }
     val dateFormat = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
 
+    val saveRecovery = rememberLauncherForActivityResult(remember { CreateLocalEvidenceDocument("application/x-tar") }) { uri ->
+        val selected = exportRevision
+        exportRevision = null
+        if (uri != null && selected == null) {
+            val appContext = context.applicationContext
+            Dispatchers.IO.dispatch(EmptyCoroutineContext, Runnable { ToolRecordingZip.removeIncompleteDestination(appContext, uri) })
+            recoveryMessage = "The revision save could not continue after reopening. Select the revision and save again."
+        }
+        if (uri != null && selected != null) {
+            recoveryBusy = true
+            revisionScope.launch {
+                val result = catchingOperation {
+                    withContext(Dispatchers.IO) {
+                        var complete = false
+                        try {
+                            val bytes = runtime.readPersonalBundle(selected.flowSha256, selected.installationSha256)
+                            checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
+                            complete = true
+                        } finally { if (!complete) ToolRecordingZip.removeIncompleteDestination(context, uri) }
+                    }
+                }
+                recoveryMessage = if (result.isSuccess) "Verified revision saved." else "The revision could not be recovered. Keep the original installed data."
+                recoveryBusy = false
+            }
+        }
+    }
+
     LaunchedEffect(runtime) {
         val installation = StarterFlows.ensureInstalled(context, runtime)
         val setupErrors = mutableListOf<UiError>()
         val listingError = catchingOperation {
-            val (entries, choices) = withContext(Dispatchers.IO) {
+            val (entries, choices, issues) = withContext(Dispatchers.IO) {
                 val overrideStore = flowSetupOverrideStore(context)
                 val flows = runtime.listFlows()
                 val defaults = mutableMapOf<String, FlowSetup?>()
@@ -141,10 +180,12 @@ internal fun FlowListScreen(
                         catchingOperation { overrideStore.load(flow.sha256, it) }.getOrNull()
                     }
                 }
-                libraryFlows(flows, defaults, effective, installation.verified) to runtime.personalRevisions()
+                Triple(libraryFlows(flows, defaults, effective, installation.verified), runtime.personalRevisions(),
+                    catchingOperation { runtime.personalLibraryIssues() }.getOrDefault(emptyList()))
             }
             catalog = entries
             revisions = choices
+            libraryIssues = issues
             flowsLoaded = true
         }.exceptionOrNull()
         error = combineUiErrors(
@@ -205,6 +246,10 @@ internal fun FlowListScreen(
                             revisionDialog = null
                             onRunFlow(entry.flow)
                         }) { Text("Open this revision") }
+                        if (onEditRevision != null) TextButton(enabled = !selecting, onClick = {
+                            revisionDialog = null
+                            onEditRevision(revision.flowSha256, revision.installationSha256)
+                        }) { Text("Edit this revision") }
                         if (!revision.active) SecondaryAction("Make active", enabled = !selecting, onClick = {
                             selecting = true
                             revisionScope.launch {
@@ -225,6 +270,7 @@ internal fun FlowListScreen(
         )
     }
 
+    if (showAbout) AboutTrollmDialog { showAbout = false }
     if (showDataInfo) {
         AlertDialog(
             onDismissRequest = { showDataInfo = false },
@@ -243,6 +289,14 @@ internal fun FlowListScreen(
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         LibraryToolbar(themeMode, onChooseTheme) {
             ActionMenu("Manage flows", leadingIcon = R.drawable.ic_tune) { dismiss ->
+                if (onCreateFlow != null) DropdownMenuItem(
+                    text = { Text("Create from example") }, onClick = { dismiss(); onCreateFlow() },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
+                if (onPersonalWorkspace != null) DropdownMenuItem(
+                    text = { Text("Send to phone") }, onClick = { dismiss(); onPersonalWorkspace() },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
                 DropdownMenuItem(
                     text = { Text("Import flow file") },
                     onClick = {
@@ -274,6 +328,8 @@ internal fun FlowListScreen(
                     onClick = { dismiss(); showDataInfo = true },
                     modifier = Modifier.heightIn(min = 48.dp),
                 )
+                DropdownMenuItem(text = { Text("About trollm") }, onClick = { dismiss(); showAbout = true },
+                    modifier = Modifier.heightIn(min = 48.dp))
                 if (onGenieProfile != null) DropdownMenuItem(
                     text = { Text("Genie device profile") },
                     onClick = { dismiss(); onGenieProfile() },
@@ -297,6 +353,9 @@ internal fun FlowListScreen(
                 Text("Flow library", style = MaterialTheme.typography.displaySmall,
                     modifier = Modifier.padding(bottom = 12.dp).semantics { heading() })
             }
+            if (onCreateFlow != null) item(key = "create-flow") {
+                SecondaryAction("Create from example", onClick = onCreateFlow)
+            }
             currentRun?.let { entry ->
                 item(key = "featured-run") {
                     val cardTone = entry.tone
@@ -314,6 +373,26 @@ internal fun FlowListScreen(
                 }
             }
             error?.let { diagnostic -> item { OperationError(diagnostic) } }
+            if (libraryIssues.isNotEmpty()) item(key = "recovery") {
+                ContentCard {
+                    SectionHeading("Personal revision recovery")
+                    Text("Some personal revisions need recovery. Other flows and existing run history remain available.")
+                    libraryIssues.forEach { issue ->
+                        Text("Project ${issue.flowId}")
+                        Text(issue.message, style = MaterialTheme.typography.bodySmall)
+                        issue.recoverableRevisions.forEach { revision ->
+                            SecondaryAction("Save version ${revision.version} · ${revision.installationSha256.take(10)}…",
+                                enabled = !recoveryBusy && exportRevision == null,
+                                onClick = {
+                                    exportRevision = revision
+                                    catchingOperation { saveRecovery.launch("recovered-${revision.installationSha256.take(12)}.tar") }
+                                        .onFailure { exportRevision = null; recoveryMessage = "The file picker could not open. Try again." }
+                                })
+                        }
+                    }
+                }
+            }
+            recoveryMessage?.let { message -> item { Text(message) } }
             featuredFlow?.let { entry ->
                 item(key = "featured-flow") {
                     FeaturedCard(

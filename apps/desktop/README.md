@@ -279,6 +279,13 @@ docker build \
 docker compose --file apps/desktop/compose.yaml up --detach
 ```
 
+The GNU compiler and model engines build in the Rust image. The final
+container uses a pinned Wolfi glibc runtime with a UTF-8 locale. The build
+retrieves OpenMP from `packages.wolfi.dev` for x86-64 or ARM64, checks its
+SHA-256 and installs it offline against the signed package index. Both
+architectures retain the package database, SPDX inventories and
+[runtime notices](../../licenses/runtime/README.md).
+
 The checked-in `Containerfile.dockerignore` limits Docker's build context.
 Podman users can build the same image with an explicit ignore file:
 
@@ -314,20 +321,50 @@ docker compose --file apps/desktop/compose.yaml down
 | `TROLLM_DESKTOP_STARTERS` | Checked starter bundles | `/app/starters` |
 | `TROLLM_DESKTOP_HOSTED_MODELS_FILE` | Operator-supplied hosted model profiles | unset |
 | `TROLLM_DESKTOP_PERFETTO_URL` | Trusted Perfetto UI directory for explicit viewing | unset |
+| `TROLLM_DESKTOP_PERFETTO_EMBED` | Enable direct trace transfer to an explicitly paired cross-origin viewer | `0` |
 
-To open recorded traces directly, run the Flow Editor container on a separate
-port such as 8081. Set the URL below on the **desktop** container, using a
-viewer directory reachable from the browser. The trailing slash is required.
+### Pair a Perfetto viewer
+
+The Desktop browser retains the login and makes its authenticated trace
+request only after an explicitly selected viewer responds. Use a dedicated,
+trusted viewer origin with a hostname distinct from every configured
+Desktop origin and alias. Sharing a hostname across ports does not isolate
+host cookies. If your reverse proxy sets cookies for a parent domain, use a
+viewer outside that cookie scope. The whole recording is visible to the
+selected viewer.
+
+For a local example, use Desktop at `http://127.0.0.1:8080` without the
+`localhost` Desktop alias, and Flow Review at `http://localhost:8081`.
+Add these settings when starting the **Desktop** container.
 
 ```sh
---env TROLLM_DESKTOP_PERFETTO_URL=http://127.0.0.1:8081/perfetto/
+--env TROLLM_DESKTOP_PERFETTO_URL=http://localhost:8081/perfetto/ \
+--env TROLLM_DESKTOP_PERFETTO_EMBED=1
 ```
 
-HTTPS works on remote hosts. Plain HTTP is limited to loopback. Select a
-viewer you trust to receive the whole trace. On a recording in History,
-**View in Perfetto** opens a new window, checks the viewer's origin and
-passes the trace through the browser. Allow pop-ups for the desktop or
-use **Download Perfetto trace** and open it manually.
+On the **Flow Review** container, publish its internal port 8080 as local
+port 8081 and set the exact paired origins.
+
+```sh
+--publish 127.0.0.1:8081:8080 \
+--env FLOW_REVIEW_PERFETTO_ORIGIN=http://localhost:8081 \
+--env FLOW_REVIEW_PERFETTO_PARENT_ORIGIN=http://127.0.0.1:8080
+```
+
+For remote deployments, use the respective exact HTTPS origins and trusted
+TLS proxies. HTTP is limited to loopback. The configured viewer directory
+must end in `/perfetto/` for the paired frame. Both services need the
+settings above. See the [viewer deployment guide](../flow-review/deploy/README.md#pair-a-viewer-with-desktop).
+
+On a recording in History, review the displayed viewer URL and select
+**View in Perfetto**. The browser opens the sandboxed viewer within the
+Desktop page and transfers only the trace after the exact viewer window and
+origin respond. Use **Close viewer** to cancel or leave it. If framing or
+stream transfer fails, you can **Download Perfetto trace**. A browser without
+transferable streams can buffer up to 32 MiB for the viewer. The
+**Open viewer separately** link opens a new tab independently, with no
+automatic trace transfer. Leave `TROLLM_DESKTOP_PERFETTO_EMBED` unset to
+offer only that manual viewer link and file download.
 
 The health command is `/app/trollm-desktop --healthcheck`. Dependency notices are
 under `/app/notices`; browser notices are also included with the static assets.
@@ -364,6 +401,18 @@ test runs only when a desktop URL is supplied.
 ```sh
 npm --prefix apps/desktop/web exec -- playwright install chromium
 npm --prefix apps/desktop/web run test:browser
+```
+
+The browser suite exercises exact frame provenance, a blocked/redirected
+viewer, cancellation, transfer timeout and the bounded buffer fallback.
+To also exercise the actual pinned Perfetto UI, provide a local extracted
+viewer asset directory containing `index.html` and a synthetic or approved
+trace file. The browser test serves them through a separate intercepted origin.
+
+```sh
+TROLLM_TEST_PERFETTO_DIR=/path/to/perfetto \
+TROLLM_TEST_PERFETTO_TRACE=/path/to/fixture.pftrace \
+  npm --prefix apps/desktop/web run test:browser -- --grep 'real pinned Perfetto viewer'
 ```
 
 To exercise the running host, point `host.spec.ts` at a disposable desktop

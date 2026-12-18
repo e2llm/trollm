@@ -2546,10 +2546,16 @@ fn android_diagnostic_checks_consent_and_exports_original_event_links() {
     use serde_json::{json, Value};
     use std::thread;
     use std::time::{Duration, Instant};
-    use trollm_uniffi::{setup::DiagnosticLevel, DiagnosticDevice};
+    use trollm_uniffi::{setup::DiagnosticLevel, DiagnosticBuildIdentity, DiagnosticDevice};
 
     let base = temp_base("android-diagnostic");
     let rt = TrollmRuntime::new(base.to_string_lossy().to_string(), None).unwrap();
+    let identity = DiagnosticBuildIdentity {
+        app_version: env!("CARGO_PKG_VERSION").into(),
+        app_version_code: 92,
+        editor_revision: Some("c".repeat(64)),
+        perfetto_revision: Some("v59.1-1e9c61e98".into()),
+    };
     let device = DiagnosticDevice {
         manufacturer: "Host test".into(),
         model: "Stub".into(),
@@ -2561,6 +2567,7 @@ fn android_diagnostic_checks_consent_and_exports_original_event_links() {
         application_id: "com.trollm.app.diagnostic.rc".into(),
         apk_sha256: "a".repeat(64),
         revision: "b".repeat(40),
+        build_identity: Some(identity.clone()),
     };
     let finish = |runtime: &TrollmRuntime, run: &str| {
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -2621,6 +2628,18 @@ fn android_diagnostic_checks_consent_and_exports_original_event_links() {
         .unwrap()
     };
     let report = parse(&capped, false);
+    let overview = rt
+        .read_run_diagnostic_overview(capped.clone())
+        .unwrap()
+        .unwrap();
+    assert_eq!(overview.build_identity, Some(identity));
+    assert_eq!(
+        serde_json::from_str::<Value>(&overview.receipts_json).unwrap(),
+        report
+    );
+    assert!(report.get("buildIdentity").is_none());
+    assert!(report.get("appVersion").is_none());
+    assert!(report["device"].get("buildIdentity").is_none());
     assert_eq!(report["level"], "receipts");
     assert_eq!(report["flowSha256"], pack.flow_sha256);
     assert_eq!(report["installationSha256"], pack.installation_sha256);
@@ -2819,6 +2838,7 @@ fn android_captured_replay_binds_the_ordinary_checkpoint_and_model_store() {
         application_id: "com.trollm.app".into(),
         apk_sha256: "a".repeat(64),
         revision: "b".repeat(40),
+        build_identity: None,
     };
     let installed = rt.install_flow_bundle(good_bundle()).unwrap();
     let start = |device, level| {
@@ -2961,6 +2981,7 @@ fn android_diagnostic_hardware_samples_check_worker_consent_and_share_legacy_quo
         application_id: "com.trollm.app.diagnostic.rc".into(),
         apk_sha256: "a".repeat(64),
         revision: "b".repeat(40),
+        build_identity: None,
     };
     let start = |ceiling| {
         rt.start_diagnostic_run(
@@ -3168,6 +3189,7 @@ fn android_diagnostic_journals_exclude_off_workers_after_process_loss() {
                     application_id: "com.trollm.app.diagnostic.rc".into(),
                     apk_sha256: "a".repeat(64),
                     revision: "b".repeat(40),
+                    build_identity: None,
                 },
             )
             .unwrap();
@@ -3305,6 +3327,7 @@ fn android_diagnostic_failed_fresh_start_reserves_no_archive_storage() {
         application_id: "com.trollm.app.diagnostic.rc".into(),
         apk_sha256: "a".repeat(64),
         revision: "b".repeat(40),
+        build_identity: None,
     };
     assert!(rt
         .start_diagnostic_run_with_archive_budget(
@@ -3386,6 +3409,7 @@ fn model_check_install_isolated_from_an_import_with_the_same_entry_flow() {
         application_id: "com.trollm.app.diagnostic.rc".into(),
         apk_sha256: "a".repeat(64),
         revision: "b".repeat(40),
+        build_identity: None,
     };
     let wait = |run: &str| {
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -3655,6 +3679,7 @@ fn shares_multiple_typed_files_via_explicit_model_free_native_start() {
                 installation_sha256: "f".repeat(64),
                 draft_id: Some(draft_id.clone()),
                 attempt_id: None,
+                operator_remote_allowed: None,
                 capture: None,
                 record_tool_calls: false,
             },
@@ -3670,6 +3695,7 @@ fn shares_multiple_typed_files_via_explicit_model_free_native_start() {
                 installation_sha256: installation.clone(),
                 draft_id: Some(draft_id),
                 attempt_id: Some(attempt.clone()),
+                operator_remote_allowed: Some(false),
                 capture: None,
                 record_tool_calls: false,
             },
@@ -3769,6 +3795,7 @@ fn shares_only_reviewed_single_original_bytes_and_refuses_bad_media() {
                 installation_sha256: installation,
                 draft_id: Some(id),
                 attempt_id: None,
+                operator_remote_allowed: None,
                 capture: None,
                 record_tool_calls: false,
             },
@@ -3875,6 +3902,7 @@ fn shared_files_survive_process_death_and_explicit_cold_resume() {
                     installation_sha256: installation,
                     draft_id: Some(draft),
                     attempt_id: None,
+                    operator_remote_allowed: None,
                     capture: None,
                     record_tool_calls: false,
                 },
@@ -3998,6 +4026,7 @@ fn verified_ordinary_start_records_imported_tool_calls_with_independent_measurem
         installation_sha256: installation.clone(),
         draft_id: Some(draft),
         attempt_id: None,
+        operator_remote_allowed: None,
         capture: Some(VerifiedRunCapture {
             level: DiagnosticLevel::Receipts,
             device: DiagnosticDevice {
@@ -4011,6 +4040,7 @@ fn verified_ordinary_start_records_imported_tool_calls_with_independent_measurem
                 application_id: "com.trollm.app".into(),
                 apk_sha256: "a".repeat(64),
                 revision: "b".repeat(40),
+                build_identity: None,
             },
             budget: DiagnosticArchiveBudget::Compact,
         }),
@@ -4149,6 +4179,7 @@ fn share_refuses_latest_artifact_from_a_rejected_producer_even_on_recovered_succ
                 installation_sha256: installation,
                 draft_id: Some(draft),
                 attempt_id: None,
+                operator_remote_allowed: None,
                 capture: None,
                 record_tool_calls: false,
             },
@@ -4249,4 +4280,482 @@ fn editor_copies_and_divergent_edits_install_as_distinct_pins() {
         );
     }
     std::fs::remove_dir_all(base).unwrap();
+}
+
+// Reuse the actual loopback-only TLS MCP fixture for permission and dispatch
+// checks. No external service or credentials are used.
+#[path = "../../trollm-mcp/tests/common/mod.rs"]
+#[allow(dead_code, unused_imports)]
+mod common;
+#[path = "../../trollm-mcp/tests/common/tls_mock.rs"]
+#[allow(dead_code)]
+mod tls_mock;
+
+mod operator_remote_policy {
+    use super::*;
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+    use std::time::{Duration, Instant};
+    use trollm_uniffi::{ConnectionAuth, RunPhaseApi, TokenProvider, VerifiedAndroidRunOptions};
+
+    struct Provider(Arc<AtomicUsize>);
+
+    impl TokenProvider for Provider {
+        fn connection_auth(&self, _: String, _: String) -> ConnectionAuth {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            ConnectionAuth::Bearer
+        }
+
+        fn bearer_token(&self, _: String, _: String) -> Option<String> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Some("synthetic-loopback-token".into())
+        }
+
+        fn oauth_token(&self, _: String, _: String, _: String) -> Option<String> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            panic!("unexpected OAuth request")
+        }
+    }
+
+    fn bundle(url: &str, next: &str, mutation: bool) -> Vec<u8> {
+        let (tool, policy, mutations) = if mutation {
+            (
+                "close_issue",
+                "{class: mutation, passthrough: true, resultArtifact: remote-result}",
+                "    mutations: {idempotency: intent-log, onUncertain: fail-run}",
+            )
+        } else {
+            (
+                "get_issue",
+                "{class: read, resultArtifact: remote-result}",
+                "",
+            )
+        };
+        let servers = if url.is_empty() {
+            "[]".into()
+        } else {
+            format!("[{{name: tracker, url: '{url}'}}]")
+        };
+        let flow = format!(
+            r#"
+schemaVersion: ledger.execution-plan.v1
+id: operator-policy
+version: 1
+limits: {{maxSteps: 8, maxReasonerCalls: 0, maxTokensTotal: 0, timeoutS: 120, artifactMaxMb: 1}}
+onLimit: abort
+models: {{}}
+mcp:
+  servers: {servers}
+  policies:
+    local.calculate: {{class: read, resultArtifact: calculation}}
+    tracker.{tool}: {policy}
+entryStep: calculate
+nodes:
+  calculate: {{kind: task, taskRef: calculate, onVerified: {next}}}
+  remote: {{kind: task, taskRef: remote, onVerified: done, onError: {{retry: 0, then: done}}}}
+  done: {{kind: end, outcome: succeeded}}
+"#
+        );
+        let registry = format!(
+            r#"
+schemaVersion: ledger.task-registry.v1
+tasks:
+  calculate:
+    execution: tool
+    completion: tool-result
+    tools: [local.calculate]
+    toolArguments:
+      local.calculate: {{modelFields: [], fixed: {{operation: add, left: '1', right: '2'}}}}
+    outputContract:
+      outputs: {{calculation: {{fromArtifact: calculation, format: json, type: object}}}}
+      requireArtifactComplete: [calculation]
+  remote:
+    execution: tool
+    completion: tool-result
+    tools: [tracker.{tool}]
+    toolArguments:
+      tracker.{tool}: {{modelFields: [], fixed: {{id: 7}}}}
+{mutations}
+    outputContract:
+      outputs: {{result: {{fromArtifact: remote-result, format: json, type: object}}}}
+      requireArtifactComplete: [remote-result]
+"#
+        );
+        let files = [
+            ("operator-policy.flow.yaml", flow.as_bytes()),
+            ("operator-policy.tasks.yaml", registry.as_bytes()),
+        ];
+        let manifest = manifest(files[0].0, files[1].0, &files);
+        build_tar(&[("manifest.json", &manifest), files[0], files[1]])
+    }
+
+    fn runtime(base: &Path, calls: &Arc<AtomicUsize>) -> Arc<TrollmRuntime> {
+        TrollmRuntime::android(
+            base.display().to_string(),
+            None,
+            Some(Box::new(Provider(calls.clone()))),
+        )
+        .unwrap()
+    }
+
+    fn options(installation: String, allowed: bool) -> VerifiedAndroidRunOptions {
+        VerifiedAndroidRunOptions {
+            installation_sha256: installation,
+            draft_id: None,
+            attempt_id: Some(uuid::Uuid::new_v4().to_string()),
+            operator_remote_allowed: Some(allowed),
+            capture: None,
+            record_tool_calls: false,
+        }
+    }
+
+    fn wait(rt: &TrollmRuntime, id: &str, paused: bool) -> RunPhaseApi {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let status = rt.poll_status(id.into()).unwrap();
+            if !status.worker_active
+                || (paused && matches!(status.phase, RunPhaseApi::Paused { .. }))
+            {
+                return status.phase;
+            }
+            assert!(Instant::now() < deadline, "{status:?}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn denied_start_and_resume_never_consult_credentials_trust_cache_or_mcp() {
+        let temp = temp_base("operator-permission");
+        let base = temp.join("user/0/com.trollm.app/files");
+        std::fs::create_dir_all(&base).unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let url = "https://example.invalid/mcp";
+        let mut rt = runtime(&base, &calls);
+        let storage = base.join("trollm");
+        let trust = storage.join("trust");
+        std::fs::create_dir_all(&trust).unwrap();
+        std::fs::write(
+            trust.join("mcp-roots.pem"),
+            b"invalid trust must be ignored",
+        )
+        .unwrap();
+        // Existing cache data must never be consulted by the denied gateway.
+        let cache = storage.join("cache/mcp");
+        std::fs::create_dir_all(&cache).unwrap();
+        let retired_cache = {
+            let gateway = trollm_mcp::McpGateway::new(
+                vec![],
+                Default::default(),
+                cache.clone(),
+                storage.join("test-artifacts"),
+                None,
+            )
+            .unwrap();
+            gateway
+                .cache()
+                .write_single(
+                    "tracker",
+                    "get_issue",
+                    &"0".repeat(64),
+                    &serde_json::json!({"id":7}),
+                    0,
+                    &serde_json::json!({}),
+                )
+                .unwrap();
+            gateway.cache().root().to_owned()
+        };
+
+        let local = rt.install_flow_bundle(bundle(url, "done", false)).unwrap();
+        let mut missing_permission = options(local.installation_sha256.clone(), false);
+        missing_permission.operator_remote_allowed = None;
+        assert!(rt
+            .start_verified_android_run(
+                local.flow_sha256.clone(),
+                "".into(),
+                None,
+                missing_permission
+            )
+            .is_err());
+        let mut missing_attempt = options(local.installation_sha256.clone(), false);
+        missing_attempt.attempt_id = None;
+        assert!(rt
+            .start_verified_android_run(local.flow_sha256.clone(), "".into(), None, missing_attempt)
+            .is_err());
+        let run = rt
+            .start_verified_android_run(
+                local.flow_sha256.clone(),
+                "".into(),
+                None,
+                options(local.installation_sha256, false),
+            )
+            .unwrap();
+        assert!(matches!(wait(&rt, &run, false), RunPhaseApi::Succeeded));
+        assert_eq!(
+            rt.android_run_remote_allowed(run.clone(), local.flow_sha256)
+                .unwrap(),
+            Some(false)
+        );
+
+        for cold in [false, true] {
+            let flow = rt
+                .install_flow_bundle(bundle(
+                    url,
+                    "{status: paused, reason: checkpoint, resumeAt: remote}",
+                    true,
+                ))
+                .unwrap();
+            let flow_sha = flow.flow_sha256.clone();
+            let run = rt
+                .start_verified_android_run(
+                    flow_sha.clone(),
+                    "".into(),
+                    None,
+                    options(flow.installation_sha256, false),
+                )
+                .unwrap();
+            assert!(matches!(wait(&rt, &run, true), RunPhaseApi::Paused { .. }));
+            let dir = storage.join("runs").join(&run);
+            assert!(!dir.join("connection-auth.json").exists());
+            assert!(dir.join("artifacts/calculation.json").exists());
+            std::fs::write(dir.join("connection-auth.json"), b"must never be loaded").unwrap();
+            let receipt = dir.join("android-operator-permission.json");
+            let original = std::fs::read(&receipt).unwrap();
+
+            // Different owner permission cannot be supplied to an existing worker.
+            let mut changed: serde_json::Value = serde_json::from_slice(&original).unwrap();
+            changed["remoteAllowed"] = true.into();
+            std::fs::write(&receipt, serde_json::to_vec(&changed).unwrap()).unwrap();
+            assert!(rt.resume(run.clone()).is_err());
+            std::fs::write(&receipt, &original).unwrap();
+
+            if cold {
+                drop(rt);
+                rt = runtime(&base, &calls);
+                std::fs::write(&receipt, serde_json::to_vec(&changed).unwrap()).unwrap();
+                assert!(rt.resume(run.clone()).is_err());
+                std::fs::write(&receipt, &original).unwrap();
+            }
+            let resume_rt = &rt;
+            // Cold reconstruction rejects missing policy evidence before credentials.
+            std::fs::remove_file(&receipt).unwrap();
+            assert!(resume_rt.resume(run.clone()).is_err());
+            let attempt_marker = dir.join("android-flow-attempt");
+            let attempt = std::fs::read(&attempt_marker).unwrap();
+            std::fs::remove_file(&attempt_marker).unwrap();
+            assert!(resume_rt.resume(run.clone()).is_err());
+            std::fs::write(&attempt_marker, &attempt).unwrap();
+            std::fs::write(&receipt, &original).unwrap();
+            assert_eq!(
+                resume_rt
+                    .android_run_remote_allowed(run.clone(), flow_sha.clone())
+                    .unwrap(),
+                Some(false)
+            );
+            resume_rt.resume(run.clone()).unwrap();
+            let result = wait(resume_rt, &run, false);
+            assert!(
+                matches!(result, RunPhaseApi::Failed {reason} if reason.contains("remote-tools-disabled") && reason.contains("tracker.close_issue"))
+            );
+            let denial = resume_rt
+                .poll_status(run.clone())
+                .unwrap()
+                .remote_tool_denial
+                .unwrap();
+            assert!(denial.message.contains("tracker.close_issue"));
+            assert!(!denial.mutation_uncertain);
+            assert!(resume_rt
+                .observe_run(run.clone(), 0)
+                .unwrap()
+                .status
+                .remote_tool_denial
+                .is_some());
+            assert_eq!(
+                resume_rt
+                    .android_run_remote_allowed(run.clone(), flow_sha)
+                    .unwrap(),
+                Some(false)
+            );
+            let events = resume_rt.tail_events(run.clone(), 0).unwrap();
+            assert_eq!(
+                events
+                    .iter()
+                    .filter(|e| e.event_type == "direct_tool_step")
+                    .count(),
+                2
+            );
+            assert!(!events.iter().any(|e| e.event_type == "tool_call_intent"));
+            assert!(!dir.join("artifacts/remote-result.json").exists());
+            resume_rt.resume(run).unwrap();
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert!(
+            retired_cache.exists(),
+            "denied runs must skip MCP cache collection"
+        );
+        drop(rt);
+        std::fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn authored_failure_prefix_is_not_a_native_policy_decision_even_in_remote_off_mode() {
+        let temp = temp_base("operator-false-policy-prefix");
+        let base = temp.join("user/0/com.trollm.app/files");
+        std::fs::create_dir_all(&base).unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let rt = runtime(&base, &calls);
+        let flow = rt
+            .install_flow_bundle(bundle(
+                "",
+                "{status: failed, reason: 'remote-tools-disabled: authored private payload'}",
+                false,
+            ))
+            .unwrap();
+        for permission in [None, Some(true), Some(false)] {
+            let run = if let Some(allowed) = permission {
+                rt.start_verified_android_run(
+                    flow.flow_sha256.clone(),
+                    "".into(),
+                    None,
+                    options(flow.installation_sha256.clone(), allowed),
+                )
+                .unwrap()
+            } else {
+                rt.start_run(flow.flow_sha256.clone(), "".into()).unwrap()
+            };
+            assert!(
+                matches!(wait(&rt, &run, false), RunPhaseApi::Failed {reason} if reason.starts_with("remote-tools-disabled:"))
+            );
+            assert!(rt
+                .poll_status(run.clone())
+                .unwrap()
+                .remote_tool_denial
+                .is_none());
+            assert!(rt
+                .observe_run(run, 0)
+                .unwrap()
+                .status
+                .remote_tool_denial
+                .is_none());
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        drop(rt);
+        std::fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn legacy_local_operator_receipt_upgrades_without_granting_remote_access() {
+        let temp = temp_base("legacy-operator");
+        let base = temp.join("user/0/com.trollm.app/files");
+        std::fs::create_dir_all(&base).unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let rt = runtime(&base, &calls);
+        let flow = rt
+            .install_flow_bundle(bundle(
+                "",
+                "{status: paused, reason: checkpoint, resumeAt: done}",
+                false,
+            ))
+            .unwrap();
+        let run = rt
+            .start_verified_android_run(
+                flow.flow_sha256.clone(),
+                "".into(),
+                None,
+                options(flow.installation_sha256.clone(), false),
+            )
+            .unwrap();
+        assert!(matches!(wait(&rt, &run, true), RunPhaseApi::Paused { .. }));
+        let directory = base.join("trollm/runs").join(&run);
+        std::fs::write(
+            directory.join("android-flow-identity"),
+            &flow.installation_sha256,
+        )
+        .unwrap();
+        std::fs::remove_file(directory.join("android-operator-permission.json")).unwrap();
+        drop(rt);
+        let reopened = runtime(&base, &calls);
+        assert_eq!(
+            reopened
+                .android_run_remote_allowed(run.clone(), flow.flow_sha256.clone())
+                .unwrap(),
+            Some(false)
+        );
+        reopened.resume(run.clone()).unwrap();
+        assert!(matches!(
+            wait(&reopened, &run, false),
+            RunPhaseApi::Succeeded
+        ));
+        assert_eq!(
+            reopened
+                .android_run_remote_allowed(run, flow.flow_sha256)
+                .unwrap(),
+            Some(false)
+        );
+        assert!(directory.join("android-operator-permission.json").exists());
+        assert!(
+            std::fs::read_to_string(directory.join("android-flow-identity"))
+                .unwrap()
+                .starts_with("operator-denied:")
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        drop(reopened);
+        std::fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn allowed_operator_and_ordinary_start_keep_remote_read_behavior() {
+        let temp = temp_base("operator-allowed");
+        let base = temp.join("user/0/com.trollm.app/files");
+        std::fs::create_dir_all(&base).unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let rt = runtime(&base, &calls);
+        let trust = base.join("trollm/trust");
+        std::fs::create_dir_all(&trust).unwrap();
+        std::fs::write(trust.join("mcp-roots.pem"), common::tls_fixture::ROOT_1_PEM).unwrap();
+        let server = tls_mock::TlsMcpServer::start();
+        let flow = rt
+            .install_flow_bundle(bundle(&server.url, "remote", false))
+            .unwrap();
+        let denied = rt
+            .start_verified_android_run(
+                flow.flow_sha256.clone(),
+                "".into(),
+                None,
+                options(flow.installation_sha256.clone(), false),
+            )
+            .unwrap();
+        assert!(
+            matches!(wait(&rt, &denied, false), RunPhaseApi::Failed {reason} if reason.contains("remote-tools-disabled"))
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert_eq!(server.count("initialize"), 0);
+        assert_eq!(server.count("list"), 0);
+        assert_eq!(server.count("call:get_issue"), 0);
+        for operator in [true, false] {
+            let run = if operator {
+                rt.start_verified_android_run(
+                    flow.flow_sha256.clone(),
+                    "".into(),
+                    None,
+                    options(flow.installation_sha256.clone(), true),
+                )
+                .unwrap()
+            } else {
+                rt.start_run(flow.flow_sha256.clone(), "".into()).unwrap()
+            };
+            assert!(matches!(wait(&rt, &run, false), RunPhaseApi::Succeeded));
+            assert!(base
+                .join("trollm/runs")
+                .join(run)
+                .join("artifacts/remote-result.json")
+                .exists());
+        }
+        assert!(calls.load(Ordering::SeqCst) > 0);
+        assert_eq!(server.count("call:get_issue"), 2);
+        assert_eq!(server.count("call:close_issue"), 0);
+        drop(rt);
+        std::fs::remove_dir_all(temp).unwrap();
+    }
 }

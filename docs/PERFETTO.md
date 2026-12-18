@@ -1,16 +1,18 @@
 # Find where a flow spent its time
 
 Starting with 2.2.0, you can save a run as a Perfetto trace directly from Android
-or the Linux desktop. Open the `.pftrace` file in [Perfetto](https://ui.perfetto.dev/)
-with **Open trace file**. You can inspect overlapping work, waits, failures and
-device readings without connecting a debugger or recording model text.
+or the Linux desktop. Android 2.4 includes the full viewer inside the APK, so
+**View in Perfetto** opens a stopped recording on the same phone, including
+on first use offline. You can also open the `.pftrace` file in
+[Perfetto](https://ui.perfetto.dev/) with **Open trace file**. Inspect overlapping
+work, waits, failures and device readings without recording model text.
 
 ## Record a run
 
 | Where | Before starting | When the worker has stopped |
 | --- | --- | --- |
-| Android flow | Choose **Save extra run details → Measurements only**. **Measurements and text** also saves prompts and replies separately. | Open the run in **Run history**, then choose **Perfetto trace → Save Perfetto trace…** and a local destination. |
-| Android prompt rerun | Run a saved prompt or a reviewed prompt pack. The rerun records measurements, with an independent choice about replies. | In **Prompt reruns**, choose **Save Perfetto trace…** beside the finished or interrupted session. |
+| Android flow | Choose **Save extra run details → Measurements only**. **Measurements and text** also saves prompts and replies separately. | Open the run in **Run history**. Choose **View timeline**, **View in Perfetto** or **Save Perfetto trace…**. |
+| Android prompt rerun | Run a saved prompt or a reviewed prompt pack. The rerun records measurements, with an independent choice about replies. | In **Prompt reruns**, choose one of the same three actions beside the finished or interrupted session. |
 | Linux desktop | Select **Record a Perfetto trace** on the flow preparation screen. | Open the run from **History** and select **Download Perfetto trace**. |
 
 Flow recording starts off. An author can disable measurements with
@@ -25,7 +27,9 @@ collection for that run. On Android, deleting saved diagnostic data removes the
 associated timelines. Deleting a prompt rerun removes its recording. Any files
 you already exported stay where you saved them.
 
-## View a recording in 2.3.0
+<a id="view-a-recording-in-230"></a>
+
+## View a recording on Android
 
 On Android, choose **View timeline** beside the export action for a stopped
 run or prompt rerun. Start with **Slowest steps** to see the longest finished
@@ -43,8 +47,23 @@ up to 12 unfinished starts, loss counts and hardware ranges over the worker.
 A range describes available samples. It cannot establish what happened
 between polls. Use the full file to inspect other events and exact samples.
 
-In [Flow Editor](FLOW-EDITOR.md), choose **Traces → Open trace file…** and
-select a local file. The browser loads Perfetto v59.1 on demand. Turn the
+In 2.4, **View in Perfetto** opens the full, packaged Perfetto v59.1 viewer
+only when selected. The phone reads the closed recording through a one-use,
+local stream in chunks up to 64 KiB. The viewer and editor use separate
+app-local origins with external requests blocked. The trace stays out of
+recent files and persistent browser trace caches. Each opening receives its
+own stream. Closing the viewer ends the stream and releases that view's
+resources. Rotation can reopen a fresh session. Coverage warnings from the
+recording stay above the viewer.
+
+If WebView cannot transfer a stream, the phone permits a buffered trace up
+to 32 MiB. Trace Processor needs additional memory for its tables. If the
+viewer cannot open the recording, return to **View timeline** or choose
+**Save Perfetto trace…** and inspect the original file on a larger machine.
+Earlier 2.2 and 2.3 recordings remain useful as saved files.
+
+In the browser [Flow Editor](FLOW-EDITOR.md), choose **Traces → Open trace file…**
+and select a local file. The browser loads Perfetto v59.1 on demand. Turn the
 phone sideways to see more time on each track. Tap the run and then a
 worker to expand its tracks. On short screens the viewer hides the overview
 and, when needed, the status strip to make room for those tracks. Turn the
@@ -57,10 +76,16 @@ inspect it again. Trace Processor needs additional memory
 for its tables. If the device runs out of memory, keep the file and open
 it on a larger machine.
 
-Linux Desktop also offers **View in Perfetto** when the operator configured
-a trusted viewer. Check the displayed URL. Your browser gives that viewer
-the selected trace. It keeps the desktop login and API address out of the
-message. The trace itself contains identifiers. [Configure the viewer](../apps/desktop/README.md#container-settings)
+Linux Desktop also offers **View in Perfetto** when the operator has paired
+a trusted viewer on a separate hostname. Check the displayed URL. Your
+browser opens the sandboxed frame and gives it the selected trace only after
+the exact viewer window and origin respond. The Desktop login and API
+address stay in the parent. The trace itself contains identifiers. Download
+the trace to open it manually if framing or transfer fails. Embedded viewers
+keep SQL history in the open document. Copy a query you want to keep before
+closing the viewer. The independent
+viewer link opens a separate tab without automatic transfer.
+[Configure the viewer](../apps/desktop/README.md#pair-a-perfetto-viewer)
 
 ## Read a trace
 
@@ -98,6 +123,31 @@ WHERE name GLOB 'node *' AND dur >= 0
 ORDER BY dur DESC
 LIMIT 20
 ```
+
+## Compare the same workload on two phones
+
+1. On each phone, open **Manage flows → About trollm**. Record the app,
+   editor and viewer builds. Use the same flow revision, model digest,
+   context and generation settings. Record the initial thermal state and
+   whether each device is charging.
+2. Open **Check a total**. Use the note “Two items cost 39.99 and 40.10.”
+   and a budget of 80. Enable **Measurements only**. Check that the model
+   chose those two prices and that the calculator returned 80.09. Keep
+   wrong answers and interrupted runs in the report.
+3. Once the worker stops, open **View in Perfetto**. Compare model
+   preparation, the first sampled token, prefill, decode and the direct
+   calculator step. Check output tokens and whether two model preparations
+   overlapped. A run with different selected amounts or output length did
+   different work.
+4. Keep the first run separate, repeat the same workload after warm-up,
+   then repeat with capture off to estimate recording overhead. Report
+   individual results and any loss markers. Save the traces to run the
+   same SQL on a workstation. Check the scope of the device readings before
+   attributing a delay to a particular core or accelerator.
+
+Viewing a completed trace keeps the viewer's own rendering work outside
+that recording. For kernel scheduling or hardware power rails, use a
+separate [system capture](../integrations/evidence/ANDROID-PERFETTO.md).
 
 ## Clocks and missing data
 

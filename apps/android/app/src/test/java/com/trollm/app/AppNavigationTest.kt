@@ -60,6 +60,30 @@ class AppNavigationTest {
         assertEquals(original, restored.back())
     }
 
+    @Test fun edit_from_history_retains_exact_revision_and_back_returns_to_run() {
+        val original = AppNavigation.savedRun(run)
+        val edit = original.editRevision("a".repeat(64), "b".repeat(64))
+        assertEquals(edit, AppNavigation.restore(edit.savedValues()))
+        assertEquals(original, edit.back())
+        assertEquals(AppNavigation(), AppNavigation.editor().back())
+        val corrupt = edit.savedValues().toMutableList()
+        corrupt[13] = "wrong"
+        assertEquals(AppNavigation(), AppNavigation.restore(corrupt))
+    }
+
+    @Test fun try_from_history_keeps_new_exact_installation_across_rotation() {
+        val personal = FlowInfo(sha256 = "b".repeat(64), id = "personal-" + "a".repeat(32), version = 2u)
+        val newPin = "c".repeat(64)
+        val draft = AppNavigation.flow(personal, "flow:new", personalInstallation = newPin)
+        val restored = AppNavigation.restore(draft.savedValues())
+        assertEquals(draft, restored)
+        assertEquals(draft, restored.reconcileSelectedRun(run, "flow:old"))
+        assertEquals(draft, restored.reconcileSelectedRun(run))
+        assertEquals(AppNavigation.savedRun(run), restored.reconcileSelectedRun(run, draft.runScreenKey))
+        assertEquals(newPin, draft.started(run).personalInstallation)
+        assertEquals(draft, AppNavigation.restore(draft.connections().savedValues()).back())
+    }
+
     @Test fun invalid_saved_state_returns_to_the_library() {
         assertEquals(AppNavigation(), AppNavigation.restore(emptyList()))
         val invalid = AppNavigation.savedRun(run).savedValues().toMutableList()
@@ -69,8 +93,12 @@ class AppNavigationTest {
 
     @Test fun a_durably_selected_uuid_reconciles_an_older_draft_without_resubmission() {
         val draft = AppNavigation.flow(flow, "draft-3")
-        assertEquals(AppNavigation.savedRun(run), draft.reconcileSelectedRun(run))
-        assertEquals(AppNavigation.savedRun(run), draft.connections().reconcileSelectedRun(run))
+        assertEquals(AppNavigation.savedRun(run), draft.reconcileSelectedRun(run, draft.runScreenKey))
+        assertEquals(AppNavigation.savedRun(run), draft.connections().reconcileSelectedRun(run, draft.runScreenKey))
+        assertEquals(draft, draft.reconcileSelectedRun(run, "other-screen"))
+        // Older snapshots predate screen-bound durable receipts.
+        val legacy = AppNavigation.restore(draft.savedValues().take(14))
+        assertEquals(AppNavigation.savedRun(run), legacy.reconcileSelectedRun(run))
         assertEquals(draft, draft.reconcileSelectedRun(null))
         val connection = AppNavigation().connections("service", "https://example.com/mcp")
         assertEquals(connection, connection.reconcileSelectedRun(run))

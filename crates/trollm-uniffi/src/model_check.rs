@@ -651,6 +651,7 @@ mod tests {
             application_id: "com.trollm.app.diagnostic.rc".into(),
             apk_sha256: "a".repeat(64),
             revision: "b".repeat(40),
+            build_identity: None,
         };
         let runtime = TrollmRuntime::new(base.to_string_lossy().into_owned(), None).unwrap();
         for application_id in [

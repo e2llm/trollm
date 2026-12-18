@@ -187,6 +187,12 @@ fn gateway_failure(error: anyhow::Error, class: ErrorClass, prefix: &str) -> Tas
     if let Some(stop) = error.downcast_ref::<trollm_mcp::ReplayStop>() {
         return TaskFailure::new(ErrorClass::RecordedToolReplay, stop.to_string());
     }
+    if error
+        .downcast_ref::<trollm_mcp::RemoteToolDenied>()
+        .is_some()
+    {
+        return TaskFailure::remote_tools_disabled("current step", "remote tool");
+    }
     TaskFailure::new(class, format!("{prefix}{error:#}"))
 }
 
@@ -537,6 +543,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             .context("opening event log")?;
 
         let snapshot = run_dir.snapshot_path();
+        let mut interrupted_denial: Option<(Value, bool)> = None;
         let (state, restored, pending_uncertain, unsafe_completed_replay) = if snapshot.exists() {
             let bytes = std::fs::read(&snapshot).context("reading state.snapshot.json")?;
             let mut state: RunState =
@@ -560,6 +567,18 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                         let seq = event["seq"].as_u64().expect("validated event sequence");
                         if !answered.contains(&seq) {
                             pending.insert(seq, PendingIntent::from_event(seq, event));
+                        }
+                    }
+                    Some("error")
+                        if event["policyReason"] == "remote-tools-disabled"
+                            && event["seq"].as_u64().unwrap_or(0) > state.event_watermark =>
+                    {
+                        interrupted_denial = Some((event.clone(), false));
+                    }
+                    Some("run_ended") => {
+                        if let Some((denial, ended)) = &mut interrupted_denial {
+                            *ended =
+                                event["outcome"] == "failed" && event["reason"] == denial["detail"];
                         }
                     }
                     Some("tool_call_result") => {
@@ -619,7 +638,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         let tool_capture = tool_recording_enabled
             .then(|| recorded_tools::Capture::open(&run_dir))
             .transpose()?;
-        Ok(Self {
+        let mut executor = Self {
             timeline: None,
             timeline_position: Identity::default(),
             timeline_outcome: None,
@@ -655,7 +674,33 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             mutation_outcome: crate::state::MutationOutcome::None,
             tool_capture,
             control: None,
-        })
+        };
+        if let Some((event, ended)) = interrupted_denial {
+            // A retained policy refusal is terminal even if the worker died
+            // before publishing the terminal snapshot. Never rerun its model.
+            let error: crate::state::LastError =
+                serde_json::from_value(event["lastError"].clone())?;
+            let reason = event["detail"]
+                .as_str()
+                .context("missing terminal policy reason")?;
+            executor
+                .state
+                .stack
+                .last_mut()
+                .context("missing policy failure frame")?
+                .last_error = Some(error);
+            executor.state.terminal_policy =
+                Some(crate::error::TerminalPolicy::RemoteToolsDisabled);
+            if ended {
+                executor.state.status = StateStatus::Failed;
+                executor.state.terminal_reason = Some(reason.to_owned());
+                executor.fail_reason = reason.to_owned();
+                executor.persist_snapshot()?;
+            } else {
+                executor.finish_failed(reason)?;
+            }
+        }
+        Ok(executor)
     }
 
     /// Install the run's cooperative control before driving this executor.
@@ -1623,6 +1668,39 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             )?;
         }
 
+        self.mutation_outcome = crate::state::MutationOutcome::None;
+        if !task.tools.is_empty()
+            && (task.execution == TaskExecution::Tool
+                || task.completion != TaskCompletion::ModelProse
+                || !task.output_contract.allow_noop)
+            && task.tools.iter().all(|grant| !self.allows_grant(grant))
+        {
+            return self.handle_task_error(
+                node_id,
+                node,
+                fp,
+                TaskFailure::remote_tools_disabled(
+                    node_id,
+                    if task.tools.len() == 1 {
+                        &task.tools[0]
+                    } else {
+                        "one of the authored remote tools"
+                    },
+                ),
+            );
+        }
+
+        if task.completion != TaskCompletion::ToolOrRoute {
+            if let Some(denied) = self.denied_artifact_producer(node, &task, &BTreeMap::new()) {
+                return self.handle_task_error(
+                    node_id,
+                    node,
+                    fp,
+                    TaskFailure::remote_tools_disabled(node_id, denied),
+                );
+            }
+        }
+
         if task.execution == TaskExecution::Tool
             || task.completion == TaskCompletion::ToolOrRoute
             || task.result_artifact.is_some()
@@ -1632,7 +1710,6 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             frame.node_outputs.remove(node_id);
             self.verified_binding_sizes = None;
         }
-        self.mutation_outcome = crate::state::MutationOutcome::None;
         self.gateway
             .set_deadline(Instant::now().checked_add(self.remaining_duration()));
         let outcome = if let Some(name) = &task.result_artifact {
@@ -1682,6 +1759,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         match outcome {
             // A failed journal write must never be reported as a durable
             // cancellation, even if the user cancels while that write fails.
+            Err(f) if f.terminal_policy.is_some() => self.handle_task_error(node_id, node, fp, f),
             Err(f) if cancelled && f.class == ErrorClass::ArtifactIo => Err(anyhow!(f)),
             Ok(TaskLoopOutcome::Cancelled) => self.finish_cancelled(),
             _ if cancelled => self.finish_cancelled(),
@@ -1745,6 +1823,12 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                 .unwrap()
                 .insert("runtime".into(), runtime.clone());
         }
+        let allowed_grants: Vec<_> = task
+            .tools
+            .iter()
+            .filter(|grant| self.allows_grant(grant))
+            .cloned()
+            .collect();
         let bound_arguments = self.resolve_tool_arguments(task, &frame_vars)?;
         let assembly = self.phase("executor", "Assemble prompt");
         let prompt_started = Instant::now();
@@ -1807,6 +1891,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             .tool_arguments
             .iter()
             .flat_map(|rules| rules.iter())
+            .filter(|(tool, _)| allowed_grants.contains(tool))
             .filter_map(|(tool, rule)| {
                 rule.model_fields.as_ref().map(|fields| {
                     let (server, name) = tool.split_once('.').expect("validated tool name");
@@ -1842,13 +1927,16 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                 json!(fields)
             ));
         }
-        if !task.tools.is_empty() {
+        if allowed_grants.len() != task.tools.len() {
+            context.push_str("\nRemote tools are disabled by the device owner. Use only the permitted local tools or authored routes.\n");
+        }
+        if !allowed_grants.is_empty() {
             // Guidance uses only already available metadata. Catalog discovery
             // belongs to authoritative preflight of the selected tool.
-            let mut descriptors = self.gateway.available_tools(&task.tools);
+            let mut descriptors = self.gateway.available_tools(&allowed_grants);
             // Setup requirements remain useful before a remote catalog has
             // been fetched; unknown field types retain generic JSON decoding.
-            for grant in &task.tools {
+            for grant in &allowed_grants {
                 let Some((server, tool)) = grant.split_once('.') else {
                     continue;
                 };
@@ -1867,7 +1955,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             }
             for mut descriptor in descriptors {
                 let fqn = format!("{}.{}", descriptor.server, descriptor.name);
-                if !task.tools.contains(&fqn) {
+                if !allowed_grants.contains(&fqn) {
                     continue;
                 }
                 let prepared_names = self
@@ -1987,7 +2075,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                     model_argument_schemas.insert((descriptor.server, descriptor.name), schema);
                 }
             }
-            if task.tools.iter().any(|grant| grant == "flow.choose") {
+            if allowed_grants.iter().any(|grant| grant == "flow.choose") {
                 closed_arguments.insert(("flow".into(), "choose".into()), vec!["route".into()]);
                 model_argument_schemas.insert(
                     ("flow".into(), "choose".into()),
@@ -2041,13 +2129,12 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             let build_request = self.phase("executor", "Build model request");
             let req = GenerateRequest {
                 prompt: context.clone(),
-                grammar_gbnf: if task.tools.is_empty() {
+                grammar_gbnf: if allowed_grants.is_empty() {
                     None
                 } else {
                     Some(
                         trollm_models::fence::tool_call_grammar_with_argument_schemas(
-                            &task
-                                .tools
+                            &allowed_grants
                                 .iter()
                                 .filter_map(|grant| grant.split_once('.'))
                                 .map(|(server, tool)| (server.to_string(), tool.to_string()))
@@ -2058,7 +2145,7 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                                     trollm_models::fence::ToolCallGrammarMode::SingleToolCall
                                 }
                                 TaskCompletion::FlowRoute => {
-                                    if task.tools.len() == 1 {
+                                    if allowed_grants.len() == 1 {
                                         trollm_models::fence::ToolCallGrammarMode::SingleToolCall
                                     } else {
                                         trollm_models::fence::ToolCallGrammarMode::ToolCallsOnly
@@ -2288,19 +2375,26 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             }
 
             let parsing = self.phase("executor", "Parse model reply");
-            let mut calls =
-                fence::extract_tool_calls_with_closed_arguments(&resp.text, &closed_arguments)
-                    .map_err(|e| {
-                        self.save_model_failure_diagnostic(
-                            node_id,
-                            node,
-                            task,
-                            fp,
-                            &req,
-                            Some(&resp),
-                        );
-                        TaskFailure::new(ErrorClass::ToolCallParse, e.to_string())
-                    })?;
+            let parsed =
+                fence::parsed_tool_calls_with_closed_arguments(&resp.text, &closed_arguments);
+            // A successfully parsed denied call makes the whole generation
+            // terminal, even when another fence in the same reply is malformed.
+            // No partial reply is dispatched.
+            if let Some(denied) = parsed
+                .iter()
+                .filter_map(|call| call.as_ref().ok())
+                .find(|call| !self.gateway.allows_tool(&call.server, &call.tool))
+            {
+                let fqn = format!("{}.{}", denied.server, denied.tool);
+                return Err(Self::denied_call_failure(node_id, task, &fqn));
+            }
+            let mut calls = parsed
+                .into_iter()
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| {
+                    self.save_model_failure_diagnostic(node_id, node, task, fp, &req, Some(&resp));
+                    TaskFailure::new(ErrorClass::ToolCallParse, e.to_string())
+                })?;
             drop(parsing);
             // Control and action calls may never share a generation. Validate
             // this before any gateway preflight or dispatch.
@@ -2507,6 +2601,24 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         }))
     }
 
+    fn denied_call_failure(node_id: &str, task: &TaskDef, fqn: &str) -> TaskFailure {
+        // Model-supplied identifiers can contain arbitrary text. Retain a
+        // verified authored grant name or use a fixed label for the refusal.
+        let tool = task
+            .tools
+            .iter()
+            .find(|grant| grant.as_str() == fqn)
+            .map(String::as_str)
+            .unwrap_or("remote tool outside the authored grants");
+        TaskFailure::remote_tools_disabled(node_id, tool)
+    }
+
+    fn allows_grant(&self, grant: &str) -> bool {
+        grant
+            .split_once('.')
+            .is_some_and(|(server, tool)| self.gateway.allows_tool(server, tool))
+    }
+
     fn resolve_tool_arguments(
         &self,
         task: &TaskDef,
@@ -2518,7 +2630,10 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             .and_then(|_| self.phase("executor", "Resolve tool bindings"));
         let mut bound_arguments = BTreeMap::new();
         if let Some(bindings) = &task.tool_arguments {
-            let input = if bindings.values().any(|rule| !rule.from_input.is_empty()) {
+            let input = if bindings
+                .iter()
+                .any(|(grant, rule)| self.allows_grant(grant) && !rule.from_input.is_empty())
+            {
                 match serde_json::from_str::<Value>(&self.user_input) {
                     Ok(Value::Object(input)) => Some(input),
                     _ => {
@@ -2532,6 +2647,9 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                 None
             };
             for (tool, rule) in bindings {
+                if !self.allows_grant(tool) {
+                    continue;
+                }
                 let mut values = BTreeMap::new();
                 for (argument, path) in &rule.from_vars {
                     let value = template::lookup(path, frame_vars).ok_or_else(|| {
@@ -2640,6 +2758,9 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         let binding = self.phase("executor", "Check grant and bind arguments");
         let model_proposal = call.clone();
         let fqn = format!("{}.{}", call.server, call.tool);
+        if !self.gateway.allows_tool(&call.server, &call.tool) {
+            return Err(Self::denied_call_failure(node_id, task, &fqn));
+        }
         if !task.tools.iter().any(|t| t == &fqn) {
             // Post-hoc validation failure (§5.1): the model called a
             // tool outside its allowlist. Counted as tool-call-parse
@@ -3421,6 +3542,20 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         fp: &FramePlan,
         failure: TaskFailure,
     ) -> anyhow::Result<()> {
+        if failure.terminal_policy.is_some() {
+            if !self.pending_uncertain.is_empty() {
+                self.mutation_outcome = crate::state::MutationOutcome::Unknown;
+            }
+            self.record_task_failure(node_id, &failure);
+            self.emit(
+                EventType::Error,
+                json!({"class": failure.class.as_str(), "detail": failure.detail, "node": node_id, "plan": fp.id,
+                    "policyReason": "remote-tools-disabled",
+                    "lastError": self.state.stack.last().and_then(|frame| frame.last_error.as_ref())}),
+            )?;
+            self.state.terminal_policy = failure.terminal_policy;
+            return self.finish_failed(&failure.detail);
+        }
         if self.selected_call_pending {
             self.record_task_failure(node_id, &failure);
             return self.finish_failed(
@@ -3524,6 +3659,86 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         }
     }
 
+    fn required_artifacts(node: &Node, task: &TaskDef) -> Vec<String> {
+        let contract = &task.output_contract;
+        let mut required = contract.require_artifact_complete.clone();
+        for (name, output) in &contract.outputs {
+            if matches!(&node.outputs, Some(NodeOutputs::Task(outputs)) if outputs.contains_key(name))
+            {
+                continue;
+            }
+            if let OutputSpec::FromArtifact { from_artifact, .. } = output {
+                required.push(from_artifact.clone());
+            }
+        }
+        if let Some(NodeOutputs::Task(outputs)) = &node.outputs {
+            for output in outputs.values() {
+                if let NodeOutputBinding::FromArtifact { from_artifact, .. } = output {
+                    required.push(from_artifact.clone());
+                }
+            }
+        }
+        if let Some(name) = node
+            .verify
+            .as_ref()
+            .and_then(|verify| verify.artifact_complete.as_ref())
+        {
+            required.push(name.clone());
+        }
+        required
+    }
+
+    /// An explicit artifact contract can require a remote tool even when
+    /// other grants are local. Preserve existing run artifacts where the
+    /// authored completion permits them.
+    fn denied_artifact_producer<'a>(
+        &self,
+        node: &Node,
+        task: &'a TaskDef,
+        outcome_artifacts: &BTreeMap<String, PathBuf>,
+    ) -> Option<&'a str> {
+        if task.tools.iter().all(|grant| self.allows_grant(grant)) {
+            return None;
+        }
+        let current_artifacts_required = task.execution == TaskExecution::Tool
+            || task.completion == TaskCompletion::ToolOrRoute
+            || task.result_artifact.is_some();
+        for artifact in Self::required_artifacts(node, task) {
+            let produces = |grant: &str| {
+                self.plan.mcp.policies.get(grant).is_some_and(|policy| {
+                    policy["resultArtifact"].as_str() == Some(artifact.as_str())
+                        || (!policy["paginate"].is_null() && artifact == format!("{grant}.latest"))
+                })
+            };
+            let Some(denied) = task
+                .tools
+                .iter()
+                .find(|grant| !self.allows_grant(grant) && produces(grant))
+            else {
+                continue;
+            };
+            if task
+                .tools
+                .iter()
+                .any(|grant| self.allows_grant(grant) && produces(grant))
+            {
+                continue;
+            }
+            let available = if current_artifacts_required {
+                outcome_artifacts
+                    .get(&artifact)
+                    .is_some_and(|path| artifacts::is_complete(path))
+            } else {
+                self.find_artifact(&artifact, outcome_artifacts)
+                    .is_ok_and(|path| artifacts::is_complete(&path))
+            };
+            if !available {
+                return Some(denied);
+            }
+        }
+        None
+    }
+
     /// Output-contract verification (§4.3): structure only — required outputs
     /// exist, types match, artifact references exist and are complete.
     fn verify_and_bind(
@@ -3553,35 +3768,14 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
             self.verified_binding_sizes = None;
             return Ok(());
         }
-        if task.execution == TaskExecution::Tool
+        let current_artifacts_required = task.execution == TaskExecution::Tool
             || task.completion == TaskCompletion::ToolOrRoute
-            || task.result_artifact.is_some()
-        {
-            let mut required = contract.require_artifact_complete.clone();
-            for (name, output) in &contract.outputs {
-                if matches!(&node.outputs, Some(NodeOutputs::Task(outputs)) if outputs.contains_key(name))
-                {
-                    continue;
-                }
-                if let OutputSpec::FromArtifact { from_artifact, .. } = output {
-                    required.push(from_artifact.clone());
-                }
-            }
-            if let Some(NodeOutputs::Task(outputs)) = &node.outputs {
-                for output in outputs.values() {
-                    if let NodeOutputBinding::FromArtifact { from_artifact, .. } = output {
-                        required.push(from_artifact.clone());
-                    }
-                }
-            }
-            if let Some(names) = node
-                .verify
-                .as_ref()
-                .and_then(|verify| verify.artifact_complete.as_ref())
-            {
-                required.push(names.clone());
-            }
-            if let Some(missing) = required
+            || task.result_artifact.is_some();
+        if let Some(denied) = self.denied_artifact_producer(node, task, &outcome.artifacts) {
+            return Err(TaskFailure::remote_tools_disabled(node_id, denied));
+        }
+        if current_artifacts_required {
+            if let Some(missing) = Self::required_artifacts(node, task)
                 .iter()
                 .find(|name| !outcome.artifacts.contains_key(*name))
             {

@@ -92,6 +92,7 @@ export interface RunUpdates {
 
 export interface PerfettoInfo {
   viewerUrl?: string;
+  viewerEmbedded?: boolean;
   workers: number;
   bytes: number;
   incompleteWorkers: number;

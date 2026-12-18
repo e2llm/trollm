@@ -1,9 +1,11 @@
 # Install trollm on Android
 
-With a 2.3.0 build, use **Manage flows → Import flow file** to open
-a [personal flow from the browser editor](FLOW-EDITOR.md). The file
-picker works on the same phone. You can choose which revision receives
-shared text and open **View timeline** from recorded run history.
+With a 2.4.0 build, choose **Manage flows → Create from example** to edit
+and try a personal flow on the phone. The editor and Perfetto viewer come
+with the APK and open offline on first use. **Manage flows → Import flow file**
+continues to accept bundles from the browser editor or another computer.
+A flow that needs an absent model still requires its verified download.
+[Edit and try a copy](FLOW-EDITOR.md)
 
 Start with **Summarize text** on an Android 13 or newer phone. Download the
 model once, then try a short note offline. Sharing from another Android app
@@ -17,10 +19,12 @@ over an earlier signed public release to keep your models and history.
 If Android asks, allow the browser or file manager you used to install the
 app. Keep Play Protect enabled. [Latest release](https://github.com/e2llm/trollm/releases/latest) · [All releases](https://github.com/e2llm/trollm/releases)
 
-Open **trollm** from the launcher. In 2.1, look for the pink, furry mascot
-with two lime eyes. Android can tint it when themed icons are enabled.
-Long-press the app and open **App info** to check it. Some file browsers
-show their own badge for downloaded APKs.
+Open **trollm** from the launcher. Look for the pink, furry mascot with
+two lime eyes. Android can tint it when themed icons are enabled. In 2.4,
+**Manage flows → About trollm** shows the installed version, update code,
+build type and source revision. Use **Copy build details** when reporting
+an issue with that installed build. Older APKs also show their version in
+Android's **App info**.
 
 ## First run
 
@@ -60,6 +64,21 @@ To try a different engine, import the small BitNet example on a 64-bit phone.
 Its first run offers the verified weights as a separate download.
 [Run BitNet on Android](BITNET.md#try-it-on-android)
 
+## Make and try your own flow
+
+Choose **Create from example**, then **Make a copy** under Summarize text.
+Edit the name and the instructions, and preview them with a sample note.
+Choose **Try on this phone**. Review the candidate's exact revision, model,
+permissions and changes in the native dialog. Select **Install and open setup**,
+enter the real input, and choose **Start run** when ready.
+
+Open the result later from History and choose **Edit this revision** to
+continue from its original version. The first installed copy becomes active.
+Later copies retain the earlier default until you choose **Make active** under
+**Revisions** in the library. You can also publish a revision in a personal
+self-hosted workspace and retrieve it through **Manage flows → Send to phone**.
+[Change a prompt and run it again](FLOW-EDITOR.md) · [Pair a personal workspace](PERSONAL-PAIRING.md)
+
 ## Browser workflows
 
 Choose the bundled **Browse and summarize** flow to ask about a web page. In
@@ -79,10 +98,13 @@ settings and both recorded runs are available together.
 
 ## See where a run spent time
 
-Starting with 2.2.0, choose **Save extra run details → Measurements only** before
-starting. When the worker stops, open its entry in **Run history** and
-tap **Save Perfetto trace…**. The file opens directly in Perfetto. Follow
-the model and tool steps alongside the device readings.
+Choose **Save extra run details → Measurements only** before starting.
+When the worker stops, open its entry in **Run history**. In 2.4,
+**View timeline** opens a compact native summary and **View in Perfetto**
+opens the detailed viewer inside the app. These controls are also available
+for recorded prompt reruns. Rotate the phone to see more of the time axis.
+Use **Save Perfetto trace…** to keep the full recording for another viewer.
+An older 2.2 or 2.3 APK can save the file for inspection elsewhere.
 [Inspect a timeline and its coverage](PERFETTO.md)
 
 ## Try a saved prompt again
@@ -122,6 +144,9 @@ the free-space figure on the setup screen with the space on your device.
 capture off. If a tool may already have changed a remote cart or record,
 check that destination before trying the write again. **Troubleshooting**
 shows the recent activity and identifiers you can include in a report.
+For a measured run, **Saved run data → Reproduction details** shows the
+captured build and model digests, flow installation and capture level when
+available. Unknown fields in an earlier recording remain unknown.
 [Report a problem](../CONTRIBUTING.md) · [Report a security issue privately](../SECURITY.md)
 
 ## Verify the download

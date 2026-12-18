@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { json, message, runPath, type Api, type PerfettoInfo, type Run, type RunEvent, type RunUpdates } from "./api";
 import { PageTitle, Problem, ReadFailure, runLabel, useResource } from "./common";
-import { openViewer } from "./perfetto";
+import { embeddedViewerAddress, openViewer, viewerAddress } from "./perfetto";
 
 const retainedEvents = 160;
 
@@ -132,22 +132,53 @@ function PerfettoPanel({ api, id }: { api: Api; id: string }) {
   const load = useCallback((signal: AbortSignal) => api<PerfettoInfo>(`${path}/info`, { signal }), [api, path]);
   const trace = useResource(load);
   const [busy, setBusy] = useState(false);
+  const [viewer, setViewer] = useState<string>();
+  const [viewerBusy, setViewerBusy] = useState(false);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const viewerAbort = useRef<AbortController | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState("");
   const download = useRef<AbortController | null>(null);
   useEffect(() => () => download.current?.abort(), []);
 
-  async function saveTrace(viewerUrl?: string) {
+  useEffect(() => {
+    if (!viewer || !frame.current) return;
+    const controller = new AbortController();
+    viewerAbort.current = controller;
+    setViewerBusy(true);
+    void openViewer(api, path, frame.current, viewer, controller.signal).catch((error) => {
+      if (!controller.signal.aborted) {
+        setError(message(error));
+        setViewer(undefined);
+      }
+    }).finally(() => {
+      if (viewerAbort.current === controller) {
+        viewerAbort.current = null;
+        setViewerBusy(false);
+      }
+    });
+    return () => {
+      controller.abort();
+      if (viewerAbort.current === controller) {
+        viewerAbort.current = null;
+        setViewerBusy(false);
+      }
+    };
+  }, [api, path, viewer]);
+
+  function closeViewer() {
+    viewerAbort.current?.abort();
+    setViewer(undefined);
+    setViewerBusy(false);
+  }
+
+  async function saveTrace() {
     if (download.current) return;
     const controller = new AbortController();
     download.current = controller;
     setBusy(true);
     setError("");
     try {
-      if (viewerUrl) {
-        await openViewer(api, path, viewerUrl, controller.signal);
-        return;
-      }
       const response = await api<Response>(path, {
         signal: controller.signal,
         headers: { Accept: "application/octet-stream" },
@@ -189,21 +220,39 @@ function PerfettoPanel({ api, id }: { api: Api; id: string }) {
   if (trace.error) return <ReadFailure text={`Trace information unavailable. ${trace.error}`} retry={trace.refresh} />;
   if (!info || info.active || (!info.workers && !info.unavailable)) return null;
   const partial = info.incompleteWorkers || info.droppedBoundaries || info.droppedPolls;
+  const viewerUrl = viewerAddress(info.viewerUrl);
+  const canEmbed = info.viewerEmbedded === true && viewerUrl?.pathname === "/perfetto/";
   return <section className="panel panel-stack" aria-labelledby="trace-heading">
     <div className="section-heading">
       <h2 id="trace-heading">Perfetto trace</h2>
       <div className="actions">
-        {info.workers > 0 && info.viewerUrl && <button className="secondary compact" disabled={busy || trace.loading || confirmDelete}
-          onClick={() => void saveTrace(info.viewerUrl)}>View in Perfetto</button>}
-        {info.workers > 0 && <button className="secondary compact" disabled={busy || trace.loading || confirmDelete}
+        {info.workers > 0 && canEmbed && !viewer && <button className="secondary compact" disabled={busy || viewerBusy || trace.loading || confirmDelete}
+          onClick={() => { setError(""); setViewer(viewerUrl!.href); }}>View in Perfetto</button>}
+        {info.workers > 0 && <button className="secondary compact" disabled={busy || viewerBusy || trace.loading || confirmDelete}
           onClick={() => void saveTrace()}>Download Perfetto trace</button>}
-        {!confirmDelete && <button className="quiet compact" disabled={busy || trace.loading}
+        {!confirmDelete && <button className="quiet compact" disabled={busy || viewerBusy || !!viewer || trace.loading}
           onClick={() => setConfirmDelete(true)}>Delete trace…</button>}
       </div>
     </div>
-    {info.workers > 0 && info.viewerUrl && <p className="muted">
-      View in Perfetto opens {info.viewerUrl} and passes this trace to that viewer in your browser.
+    {info.workers > 0 && viewerUrl && <p className="muted">
+      {canEmbed && <>View in Perfetto passes the trace to the trusted viewer at {viewerUrl.href} in your browser. </>}
+      <a href={viewerUrl.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Open viewer separately</a>
+      {" to open a downloaded trace."}
     </p>}
+    {viewer && <div className="perfetto-frame">
+      <div className="section-heading">
+        <button className="secondary compact" onClick={closeViewer}>Close viewer</button>
+        {viewerBusy && <p role="status">Opening Perfetto and transferring trace…</p>}
+      </div>
+      <iframe
+        key={viewer}
+        ref={frame}
+        title="Perfetto trace viewer"
+        src={embeddedViewerAddress(viewer)}
+        sandbox="allow-scripts allow-same-origin"
+        referrerPolicy="no-referrer"
+      />
+    </div>}
     {info.workers > 0 && <p className="muted">
       Saved activity from {info.workers} {info.workers === 1 ? "worker" : "workers"}.
       Open the .pftrace file in Perfetto to inspect the timeline.

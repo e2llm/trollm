@@ -27,11 +27,11 @@ import uniffi.trollm_uniffi.HardwareReading
 internal fun CoroutineScope.startHardwareSampler(
     elapsedMs: () -> Long = SystemClock::elapsedRealtime,
     waitMs: suspend (Long) -> Unit = { delay(it) },
-    sample: () -> Unit,
+    sample: suspend () -> Unit,
 ) = launch {
     var next = elapsedMs()
     while (isActive) {
-        catchingOperation(sample)
+        catchingOperation { sample() }
         val now = elapsedMs()
         next += 1_000L
         if (next <= now) next = now + 1_000L

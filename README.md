@@ -9,9 +9,11 @@ downloaded. [Install on Android](docs/INSTALL-ANDROID.md)
 In trollm (pronounced “tro-le-lem”), a **flow** is the recipe behind a task.
 It gives the model short instructions, makes specific tools available and
 carries results from one step to the next. Tools can run on the phone or
-through a remote Model Context Protocol (MCP) service. To make a flow your
-own, change its Markdown prompts or YAML steps. The Android app and Linux desktop share an
-Apache-2.0 Rust runtime you can also build into your own project.
+through a remote Model Context Protocol (MCP) service. The 2.4.0 source adds
+a local Android editor and the full Perfetto viewer. You can make a copy of
+a text flow, run it and examine a recording on the same phone. More advanced
+flows use Markdown prompts and YAML steps. The Android app and Linux desktop
+share an Apache-2.0 Rust runtime you can also build into your own project.
 [Follow a flow from input to answer](docs/LEARN-TROLLM.md) · [License](LICENSE)
 
 ## Run a flow on Android
@@ -40,6 +42,10 @@ before starting if you'd also like to inspect the saved prompt afterward.
    copy it or use **Share result** on a flow that offers it. **Run history**
    lets you come back to the same result.
 
+In 2.4, **Manage flows → About trollm** shows the installed version, Android
+update code, build type and source revision. The website has its own release
+version in the footer. [Version and build identity](docs/VERSIONING.md)
+
 Want a first run without a model download? Import **Inspect shared files**
 and share a photo or PDF to it. The phone checks the file and creates an
 inventory you can share as JSON. [Get the 2.1 example and try it](docs/ANDROID-FLOW-SHARING.md#try-sharing-a-file)
@@ -58,6 +64,15 @@ and connect it to the **same account**. That browser can be on another
 computer. Back on the phone, enter its name or ID and the flow's inputs, then
 tap **Start run**. [Set up the browser extension](https://e2llm.com/start/)
 
+### Prepare a phone for one flow
+
+To lend the phone to someone for one task, use **Manage flows → Single-flow
+mode** and confirm the selected flow and permissions. In 2.4, remote tools
+default to off. Local steps can finish, and a step that needs a denied remote
+tool stops with an explanation before contacting its service. The owner can
+approve remote access for a new run. Resume retains the original permission.
+[Set up a flow for an operator](docs/ANDROID-FLOW-SHARING.md#prepare-one-flow-for-an-operator)
+
 ## Run a flow on Linux (preview)
 
 ![Previewing a browser flow in the Linux desktop app with simulated models](docs/screenshots/linux-desktop-setup.png)
@@ -69,15 +84,38 @@ history between sessions. To deploy the desktop and viewer in a Kubernetes or
 OKD project, use the optional Helm chart.
 [Start the desktop app](apps/desktop/README.md#install-and-start) · [Deploy with Helm](deploy/helm/trollm/README.md)
 
-## Customize a flow in the browser
+<a id="customize-a-flow-in-the-browser"></a>
 
-In 2.3.0, open **Edit → Make a copy** to turn **Summarize text** into
-a meeting action list. Change the instructions, select a model and preview
-a sample note. Download the bundle, then import and run it on the same
-phone or a Linux desktop. You can switch the active revision later. Saved
-runs keep their original files. [Try the meeting example](docs/FLOW-EDITOR.md)
+## Make a flow on your phone
+
+Turn **Summarize text** into a meeting action list. With a 2.4.0 Android build,
+the embedded editor is ready offline from its first opening.
+
+1. Open **Manage flows → Create from example** and choose **Make a copy**.
+2. Name the flow, change its instructions and preview them with a sample note.
+   Choose a suitable model from the pinned catalogue.
+3. Tap **Try on this phone**, review the candidate's instructions, model and
+   permissions, then choose **Install and open setup**. Enter the note and
+   tap **Start run** once the model is verified.
+4. Open the saved result in **Run history**. Choose **Edit this revision** to
+   revise the instructions and try the same note again. Older runs retain
+   their original revision. The first copy becomes active. Later installs
+   keep that default until you choose **Make active** in the revision list.
+
+The constrained editor supports a single text input, one model task and a
+prose result. Flows with tools or branching use source authoring. An absent
+model needs its verified download before a run. [Try the meeting example](docs/FLOW-EDITOR.md)
 
 ![Changing the instructions in a local copy of Summarize text](docs/screenshots/flow-editor.png)
+
+Public Camp remains account-free. Use the browser to edit, review and download
+bundles for the phone or desktop, as in 2.3.0. Personal publication and pairing
+require your own enabled self-hosted HTTPS workspace. **Send to phone**
+publishes a revision for a paired phone to review and install. Pairing is
+optional and project-scoped, and retrieves bundle revisions while keeping
+the phone's models, inputs and history on the phone. Installed flows stay
+usable offline when the workspace disconnects. [Open the Camp editor](https://camp.trollm.im/editor/) ·
+[Pair a personal workspace](docs/PERSONAL-PAIRING.md)
 
 ## Inspect a flow on a desktop
 
@@ -102,13 +140,25 @@ in the desktop app when you're ready to try it.
 
 ## Improve flows with run evidence
 
-Starting with 2.2.0, choose **Measurements only** on Android or **Record a
-Perfetto trace** on Linux before starting a flow. Open its history entry
-afterward to save a `.pftrace`. Follow a model call from loading to the
-first token, compare it with device readings and see where a tool waited
-for a reply. In 2.3.0, tap **View timeline** in Android history for a
-compact view, or choose **Traces → Open trace file…** in the browser for
-the full viewer. [Record and read a Perfetto trace](docs/PERFETTO.md)
+Choose **Save extra run details → Measurements only** on Android before
+starting a flow, or **Record a Perfetto trace** on Linux. When the worker
+stops, open its history entry. Android 2.4 includes the full Perfetto
+viewer in the APK. Tap **View in Perfetto** to inspect the recording on
+the phone, even on first use offline. **View timeline** opens the compact
+native view introduced in 2.3.0. **Save Perfetto trace…** keeps the full
+recording for another viewer, as in 2.2.0 and later.
+
+For hardware and software engineers, follow model verification and loading,
+prefill, decoding and the first sampled token. Inspect where preparation
+overlapped a running task, where a tool waited for a reply and how app-wide
+CPU time, memory and available thermal or battery readings changed. Check
+coverage warnings for missing measurements. For CPU scheduling, chip
+temperature, power rails or remote service internals, collect their own
+measurements. The recording contains private run data such as authored names,
+identifiers, model digests, timing and readings. Model text and tool payloads
+use separate capture choices. If the full viewer needs more memory, use the
+compact timeline or keep the trace for a larger machine.
+[Record and read a Perfetto trace](docs/PERFETTO.md) · [Hardware profiling](integrations/evidence/ANDROID-HARDWARE-PROFILING.md)
 
 If a summary drops the meeting time, look at what the model saw. Choose
 **Save extra run details → Measurements and text** before the run. Afterward
@@ -116,7 +166,9 @@ you can read the prompt and reply or rerun that exact request on the phone.
 To test new wording, edit the flow’s prompt and use the same note again.
 For a tool-using flow on 2.1, **Save tool calls and results** also lets you
 try a revision on a workstation against the responses your tools already
-gave. Exact replay stops at an unfamiliar call. [Inspect a saved request](docs/INSTALL-ANDROID.md#try-a-saved-prompt-again) · [Replay recorded tools](docs/RECORDED-TOOL-REPLAY.md)
+gave. In 2.4 the owner can reveal retained arguments and results from the
+recording before saving its ZIP. Exact replay stops at an unfamiliar call.
+[Inspect a saved request](docs/INSTALL-ANDROID.md#try-a-saved-prompt-again) · [Replay recorded tools](docs/RECORDED-TOOL-REPLAY.md)
 
 Compare the answers against the same examples, then take your preferred version
 back to a phone to measure it there. If you use MLflow, Inspect AI or EvalHub,
@@ -126,8 +178,8 @@ the optional integrations accept reviewed evidence and labeled examples.
 ## Learn, author and contribute
 
 Start with the calculator to see how a model choice becomes an exact tool
-call. For a first edit, change one prompt in the summary starter and build a
-bundle you can import. The flow guides also cover adding tools and choosing
+call. Try a personal summary copy on Android or make a source edit to a starter
+prompt and build a bundle. The flow guides cover adding tools and choosing
 what a later step should do with a saved result.
 [Learn trollm](docs/LEARN-TROLLM.md) · [Anatomy of a flow](docs/ANATOMY-OF-A-FLOW.md) · [Edit a starter prompt](docs/FLOW-AUTHORING.md#make-one-small-change-to-an-existing-starter)
 
@@ -137,8 +189,9 @@ what a later step should do with a saved result.
 
 The two Amazon logs show what happened on those phones, with those model files
 and that flow. Use them to inspect a decision or choose something to test on
-your own device. For release-specific device checks, open the notes attached
-to the APK you installed. [Read the two runs](examples/run-342/README.md) · [Release notes](https://github.com/e2llm/trollm/releases)
+your own device. The 2.4 features described here are part of the source
+release. For device and upgrade evidence, use the notes attached to the
+exact APK you install. [Read the two runs](examples/run-342/README.md) · [Release notes](https://github.com/e2llm/trollm/releases)
 
 <a id="repository-and-contribution-boundaries"></a>
 

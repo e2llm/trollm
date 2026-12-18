@@ -358,6 +358,7 @@ pub struct Recording {
     unsupported: BTreeMap<String, &'static str>,
     uncertain_mutation: bool,
     export_entries: Vec<RecordingExportEntry>,
+    omitted_calls: Vec<RecordingCallInfo>,
 }
 
 impl Recording {
@@ -413,13 +414,22 @@ impl Recording {
         let mut intents = BTreeMap::new();
         let mut prepared = BTreeMap::new();
         let mut unsupported = BTreeMap::new();
+        let mut omitted_calls = BTreeMap::new();
         let mut budget = EvidenceBudget::default();
         for event in &events {
             let seq = sequence(event);
             match event["type"].as_str() {
                 Some("tool_call_prepared") => {
                     let tool = event_tool(&event["resolvedCall"])?;
-                    unsupported.insert(tool, "source tool requires selected preparation");
+                    unsupported.insert(tool.clone(), "source tool requires selected preparation");
+                    omitted_calls.insert(
+                        context_key(event)?,
+                        RecordingCallInfo::omitted(
+                            seq,
+                            tool,
+                            "Selected preparation has journal evidence only.",
+                        ),
+                    );
                     let raw: trollm_mcp::preparation::RawContext =
                         serde_json::from_value(event["nativeContext"].clone())?;
                     ensure!(
@@ -456,9 +466,14 @@ impl Recording {
                         "duplicate recorded tool request correlation"
                     );
                     let Some(pin) = evidence_pin(&event["recording"])? else {
+                        let tool = event_tool(event)?;
                         unsupported.insert(
-                            event_tool(event)?,
+                            tool.clone(),
                             "source tool has an incomplete request capture",
+                        );
+                        omitted_calls.insert(
+                            key,
+                            RecordingCallInfo::omitted(seq, tool, "Request capture was omitted."),
                         );
                         continue;
                     };
@@ -543,10 +558,18 @@ impl Recording {
                         continue;
                     }
                     let Some(&index) = positions.get(&key) else {
+                        let tool = event_tool(event)?;
                         unsupported.insert(
-                            event_tool(event)?,
+                            tool.clone(),
                             "source result has no matching request capture",
                         );
+                        omitted_calls.entry(key).or_insert_with(|| {
+                            RecordingCallInfo::omitted(
+                                seq,
+                                tool,
+                                "Result has no matching retained request.",
+                            )
+                        });
                         continue;
                     };
                     let call = &mut calls[index];
@@ -636,8 +659,22 @@ impl Recording {
                 .iter()
                 .any(|call| call.request.class == ToolClass::Mutation && call.result.is_none());
         for intent in intents.into_values() {
-            unsupported.insert(event_tool(intent)?, "source tool has an unresolved intent");
+            let tool = event_tool(intent)?;
+            unsupported.insert(tool.clone(), "source tool has an unresolved intent");
+            let key =
+                context_key(intent).unwrap_or_else(|_| format!("intent:{}", sequence(intent)));
+            if !positions.contains_key(&key) {
+                omitted_calls.entry(key).or_insert_with(|| {
+                    RecordingCallInfo::omitted(
+                        sequence(intent),
+                        tool,
+                        "Unresolved write intent has journal evidence only.",
+                    )
+                });
+            }
         }
+        let omitted_calls = omitted_calls.into_values().collect::<Vec<_>>();
+
         let mut export_entries = Vec::with_capacity(budget.entries.len() + 1);
         export_entries.push(RecordingExportEntry {
             name: "events.jsonl".into(),
@@ -653,15 +690,29 @@ impl Recording {
             unsupported,
             uncertain_mutation,
             export_entries,
+            omitted_calls,
         })
     }
 
     /// Drop parsed tool data before streaming the allowlisted package.
     pub fn into_export(self) -> RecordingExport {
+        let mut calls = self.omitted_calls;
+        calls.extend(self.calls.into_iter().map(|call| RecordingCallInfo {
+            sequence: call.seq,
+            tool: policy_key(&call.request.call.server, &call.request.call.tool),
+            request_available: true,
+            result_sequence: call.result.as_ref().map(|result| result.seq),
+            omitted_reason: call.result.is_none().then(|| call.unavailable.to_owned()),
+        }));
+        calls.sort_by_key(|call| call.sequence);
+        let omitted_rows = calls.len().saturating_sub(MAX_FILES);
+        calls.truncate(MAX_FILES);
         RecordingExport {
             root: self.directory.parent().expect("recording root").to_owned(),
             run_id: self.run_id,
             entries: self.export_entries,
+            calls,
+            omitted_rows,
         }
     }
 
@@ -753,6 +804,82 @@ pub struct RecordingExport {
     root: PathBuf,
     run_id: String,
     entries: Vec<RecordingExportEntry>,
+    calls: Vec<RecordingCallInfo>,
+    omitted_rows: usize,
+}
+
+#[derive(Clone)]
+pub struct RecordingCallInfo {
+    pub sequence: u64,
+    pub tool: String,
+    pub request_available: bool,
+    pub result_sequence: Option<u64>,
+    pub omitted_reason: Option<String>,
+}
+
+impl RecordingCallInfo {
+    fn omitted(sequence: u64, tool: String, reason: &str) -> Self {
+        Self {
+            sequence,
+            tool,
+            request_available: false,
+            result_sequence: None,
+            omitted_reason: Some(reason.into()),
+        }
+    }
+}
+
+pub struct RecordingPreviewText {
+    pub text: Option<String>,
+    pub byte_count: u64,
+    pub truncated: bool,
+    pub binary: bool,
+}
+
+pub struct RecordingArtifactInfo {
+    pub name: String,
+    pub byte_count: u64,
+}
+
+pub struct RecordingCallPreview {
+    pub arguments: Option<RecordingPreviewText>,
+    pub result: Option<RecordingPreviewText>,
+    pub artifacts: Vec<RecordingArtifactInfo>,
+}
+
+const PREVIEW_BYTES: usize = 8 * 1024;
+
+fn preview_text(bytes: &[u8]) -> RecordingPreviewText {
+    let byte_count = bytes.len() as u64;
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return RecordingPreviewText {
+            text: None,
+            byte_count,
+            truncated: false,
+            binary: true,
+        };
+    };
+    if text
+        .chars()
+        .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
+    {
+        return RecordingPreviewText {
+            text: None,
+            byte_count,
+            truncated: false,
+            binary: true,
+        };
+    }
+    let mut end = text.len().min(PREVIEW_BYTES);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    RecordingPreviewText {
+        text: Some(text[..end].to_owned()),
+        byte_count,
+        truncated: end < text.len(),
+        binary: false,
+    }
 }
 
 #[derive(Clone)]
@@ -769,6 +896,109 @@ impl RecordingExport {
 
     pub fn entries(&self) -> &[RecordingExportEntry] {
         &self.entries
+    }
+
+    /// Metadata only. No original arguments, response or artifact bytes remain
+    /// held by the export object between explicit reveal operations.
+    pub fn calls(&self) -> &[RecordingCallInfo] {
+        &self.calls
+    }
+
+    pub fn omitted_rows(&self) -> usize {
+        self.omitted_rows
+    }
+
+    fn call(&self, sequence: u64) -> Result<&RecordingCallInfo> {
+        self.calls
+            .iter()
+            .find(|call| call.sequence == sequence)
+            .context("invalid recording call")
+    }
+
+    fn verified_bytes(&self, name: &str) -> Result<Vec<u8>> {
+        let index = self
+            .entries
+            .iter()
+            .position(|entry| entry.name == name)
+            .context("recording entry is not authorized")?;
+        ensure!(
+            self.entries[index].byte_count <= MAX_FILE_BYTES,
+            "recording preview entry exceeds capacity"
+        );
+        let mut bytes = Vec::new();
+        self.stream_entry(index, |chunk| {
+            bytes.extend_from_slice(chunk);
+            Ok(())
+        })?;
+        Ok(bytes)
+    }
+
+    fn verified_response(&self, sequence: u64) -> Result<Response> {
+        parse_private(&self.verified_bytes(&format!("{DIRECTORY}/{sequence}.result.json"))?)
+    }
+
+    /// Explicit reveal verifies the reviewed journal and requested sidecars
+    /// before returning a bounded UTF-8 prefix. Missing capture stays omitted.
+    pub fn preview_call(&self, sequence: u64) -> Result<RecordingCallPreview> {
+        self.stream_entry(0, |_| Ok(()))?;
+        let call = self.call(sequence)?;
+        let arguments = if call.request_available {
+            let request: Request = parse_private(
+                &self.verified_bytes(&format!("{DIRECTORY}/{sequence}.request.json"))?,
+            )?;
+            Some(preview_text(&serde_json::to_vec(&request.call.args)?))
+        } else {
+            None
+        };
+        let (result, artifacts) = if let Some(result_sequence) = call.result_sequence {
+            let response = self.verified_response(result_sequence)?;
+            (
+                Some(preview_text(&serde_json::to_vec(
+                    &response.content_for_model,
+                )?)),
+                response
+                    .artifacts
+                    .into_iter()
+                    .map(|artifact| RecordingArtifactInfo {
+                        name: artifact.relative_path.to_string_lossy().into_owned(),
+                        byte_count: artifact.data.bytes,
+                    })
+                    .collect(),
+            )
+        } else {
+            (None, Vec::new())
+        };
+        Ok(RecordingCallPreview {
+            arguments,
+            result,
+            artifacts,
+        })
+    }
+
+    /// Artifact paths are resolved from a pinned response, never from UI input.
+    /// A binary payload is identified but its raw bytes are never previewed.
+    pub fn preview_artifact(&self, sequence: u64, index: usize) -> Result<RecordingPreviewText> {
+        self.stream_entry(0, |_| Ok(()))?;
+        let call = self.call(sequence)?;
+        let result = call
+            .result_sequence
+            .context("recording result was omitted")?;
+        let response = self.verified_response(result)?;
+        ensure!(
+            index < response.artifacts.len(),
+            "invalid recording artifact"
+        );
+        let bytes = self.verified_bytes(&format!("{DIRECTORY}/{result}.artifact-{index}"))?;
+        Ok(preview_text(&bytes))
+    }
+
+    /// Recheck every reviewed entry before allowing a private staging file to
+    /// be published. A failed verification leaves the destination untouched.
+    pub fn verify_entries(&self) -> Result<()> {
+        for index in 0..self.entries.len() {
+            self.stream_entry(index, |_| Ok(()))?;
+        }
+        Ok(())
     }
 
     /// A ZIP writer must stage the result until every streamed pin passes.
@@ -1386,5 +1616,67 @@ impl<G: ToolGateway> ToolGateway for RecordedGateway<G> {
         self.recording.calls[index].consumed = true;
         self.used_recorded_result = true;
         Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::*;
+
+    #[test]
+    fn preview_is_bounded_valid_utf8_and_distinguishes_empty_and_binary() {
+        let empty = preview_text(b"");
+        assert_eq!(empty.text.as_deref(), Some(""));
+        assert_eq!(empty.byte_count, 0);
+        assert!(!empty.binary && !empty.truncated);
+        for bytes in [b"\x00hello".as_slice(), b"\xff".as_slice()] {
+            let binary = preview_text(bytes);
+            assert!(binary.binary);
+            assert!(binary.text.is_none());
+            assert_eq!(binary.byte_count, bytes.len() as u64);
+        }
+        let input = format!("{}é trailing", "a".repeat(PREVIEW_BYTES - 1));
+        let preview = preview_text(input.as_bytes());
+        assert!(preview.truncated);
+        assert_eq!(preview.byte_count, input.len() as u64);
+        assert_eq!(preview.text.unwrap().len(), PREVIEW_BYTES - 1);
+    }
+
+    #[test]
+    fn final_chunk_integrity_failure_cannot_be_treated_as_stream_success() {
+        let root =
+            std::env::temp_dir().join(format!("recording-last-chunk-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("events.jsonl");
+        let bytes = vec![b'a'; 2 * 64 * 1024 + 7];
+        fs::write(&path, &bytes).unwrap();
+        let export = RecordingExport {
+            root: root.clone(),
+            run_id: "fixture".into(),
+            calls: Vec::new(),
+            omitted_rows: 0,
+            entries: vec![RecordingExportEntry {
+                name: "events.jsonl".into(),
+                byte_count: bytes.len() as u64,
+                sha256: hex_sha256(&bytes),
+            }],
+        };
+        export.verify_entries().unwrap();
+        let mut changed = bytes.clone();
+        *changed.last_mut().unwrap() = b'b';
+        fs::write(&path, &changed).unwrap();
+        let mut staged = Vec::new();
+        assert!(export
+            .stream_entry(0, |chunk| {
+                staged.extend_from_slice(chunk);
+                Ok(())
+            })
+            .is_err());
+        assert_eq!(
+            staged, changed,
+            "even the last chunk can arrive before final verification"
+        );
+        assert!(export.verify_entries().is_err());
+        fs::remove_dir_all(root).unwrap();
     }
 }

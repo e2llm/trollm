@@ -19,6 +19,17 @@ pub fn extract_tool_calls_with_closed_arguments(
     text: &str,
     closed_arguments: &std::collections::BTreeMap<(String, String), Vec<String>>,
 ) -> Result<Vec<ToolCall>, FenceError> {
+    parsed_tool_calls_with_closed_arguments(text, closed_arguments)
+        .into_iter()
+        .collect()
+}
+
+/// Preserve individual parse outcomes so the executor can recognize a
+/// denied call anywhere in a generation before reducing malformed replies.
+pub(crate) fn parsed_tool_calls_with_closed_arguments(
+    text: &str,
+    closed_arguments: &std::collections::BTreeMap<(String, String), Vec<String>>,
+) -> Vec<Result<ToolCall, FenceError>> {
     trollm_models::fence::extract_tool_calls_with_closed_arguments(text, closed_arguments)
         .into_iter()
         .map(|parsed| {

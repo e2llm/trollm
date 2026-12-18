@@ -38,6 +38,7 @@ is therefore part of the Android runtime dependency graph.
 | tempfile | 3.27.0 | Transient import staging | MIT OR Apache-2.0 |
 | tar | 0.4.46 | Strict upload archive preflight | MIT OR Apache-2.0 |
 | rustix | 1.1.5 | Descriptor-based mapped-directory reads | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
+| getrandom | 0.3.4 | Device pairing codes and grants on the personal server | MIT OR Apache-2.0 |
 
 The flow review browser uses React and React DOM 19.3.1, React Flow
 (`@xyflow/react`) 12.12.0 and Dagre (`@dagrejs/dagre`) 1.1.5, all MIT-licensed
@@ -45,6 +46,16 @@ according to the installed locked packages. Its exact dependency tree is in
 `apps/flow-review/web/package-lock.json`. Vite, TypeScript, ESLint, Vitest and
 Playwright are development/build/test tools. Retain upstream notices when
 distributing browser assets or the container image.
+
+Android 2.4 embeds the browser editor and Perfetto v59.1. The APK carries
+the browser dependency notices in `assets/embedded/editor/third-party-notices.txt`,
+the editor Wasm notices in `assets/embedded/editor/editor/LICENSE.txt` and
+the [Perfetto license](licenses/upstream/perfetto-v59.1-LICENSE.txt) in
+`assets/embedded/perfetto/LICENSE.txt`. The [asset preparation script](apps/flow-review/web/scripts/prepare-assets.py)
+verifies the upstream archive and adapts the loader, small-screen layout,
+script policy, trace caching and local connection behavior. The Android
+viewer keeps SQL history in the open document. The upstream application
+and project remain available at [Perfetto](https://perfetto.dev/).
 
 The desktop browser uses React and React DOM 19.3.1 with its own pinned tree in
 `apps/desktop/web/package-lock.json`. Its image includes browser notices and a
@@ -55,9 +66,14 @@ The native build also compiles `find_cuda_helper` 0.2.0; the pinned upstream
 MIT and Apache-2.0 texts are recorded in `licenses/upstream/sources.json`.
 This build helper does not enable CUDA in the CPU image.
 
-The desktop image retains the Debian compiler runtime packages for GNU C++ and
-OpenMP, including their package records and copyright notices in
-`/usr/share/doc`. [Debian GCC source and package information](https://packages.debian.org/source/trixie/gcc-14).
+The Flow Review and desktop images use the pinned Chainguard Wolfi
+`glibc-dynamic` runtime with GNU libc 2.44-r37, libgcc 16.2.0-r5 and
+libstdc++ 16.2.0-r5. Desktop additionally uses the official Wolfi libgomp
+16.2.0-r5 package for GNU OpenMP. The runtime packages retain their
+license declarations, package records and available vendor SPDX documents.
+The images include the GNU license texts and source attribution under
+`/usr/share/licenses/trollm-runtime/`.
+[Runtime licenses, source identities and provenance](licenses/runtime/README.md)
 
 | Project | Locked version | Use | Upstream license / source |
 | --- | --- | --- | --- |

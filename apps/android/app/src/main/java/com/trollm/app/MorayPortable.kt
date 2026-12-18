@@ -184,7 +184,7 @@ class MorayPortable(
             require(response.headers["x-content-sha256"] == identity.sourceString("sha256"))
             response.bytes
         }
-        require(bytes.size.toLong() == identity.getLong("byteSize") && sha(bytes) == identity.sourceString("sha256"))
+        BundleInput.verifyPublication(bytes, identity.getLong("byteSize"), identity.sourceString("sha256"))
         // Current source availability/owner and original deadline, not a restamp.
         require(JsonValues.same(descriptor(publicationId), descriptor)) { "PUBLICATION_IDENTITY_CHANGED" }
         atomic(archiveFile, bytes)

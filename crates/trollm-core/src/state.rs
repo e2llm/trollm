@@ -155,6 +155,9 @@ pub struct RunState {
     /// Terminal failure/cancellation reason. Older snapshots omit this field.
     #[serde(default)]
     pub terminal_reason: Option<String>,
+    /// Internal terminal decision, separate from authored failure text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_policy: Option<crate::error::TerminalPolicy>,
     #[serde(default)]
     pub stack: Vec<Frame>,
     /// Legacy flat snapshots only. Executor migrates these into active frames.
@@ -188,6 +191,7 @@ impl RunState {
             run_id: run_id.to_string(),
             status: StateStatus::Running,
             terminal_reason: None,
+            terminal_policy: None,
             stack: vec![Frame {
                 plan: entry_plan_pin.to_string(),
                 node: entry_node.to_string(),

@@ -468,6 +468,8 @@ if __name__ == '__main__':
     parser.add_argument('--native-symbols-output', type=Path, help='Private diagnostic symbol ZIP')
     parser.add_argument('--ndk-bin', type=Path, help='NDK LLVM tools for diagnostic symbol packaging')
     parser.add_argument('--notices', type=Path)
+    parser.add_argument('--check-embedded', action='store_true',
+                        help='Require the reviewed browser inventory and exact assets')
     args = parser.parse_args()
     # Never leave a stale provenance artifact if packaging validation fails.
     if args.build_info:
@@ -494,6 +496,9 @@ if __name__ == '__main__':
             or args.ordinary_unsigned or not args.notices or not args.expected_target_sdk
             or not args.expected_source_revision):
         raise ValueError('Handset preview requires the ordinary native ABI set, source pin, target SDK and notices')
+    if args.check_embedded:
+        from android.embedded_web import WEB, verify_package
+        verify_package(args.apk, WEB / "dist")
     validated_abis = validate(args.apk, args.backend, args.abi)
     notices_sha256 = validate_notices(args.apk, args.notices) if args.notices else None
     release = (validate_release(args.apk, args.aapt, args.apksigner, args.expected_signer_sha256,

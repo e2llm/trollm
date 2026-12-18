@@ -76,6 +76,9 @@ data class FlowSetup(
     val diagnosticCapture: String? = null,
     val sharing: FlowSharing? = null,
 ) {
+    fun requiredSignInConnections(remoteAllowed: Boolean): Map<String, ConnectionRequirement> =
+        if (remoteAllowed) signInConnections else emptyMap()
+
     val signInConnections: Map<String, ConnectionRequirement> get() = connections.filterValues { !it.isAnonymous }
 
     fun unavailableModelEngineReason(bitnetIncluded: Boolean): String? =

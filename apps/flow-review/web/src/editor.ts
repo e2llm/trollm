@@ -152,6 +152,10 @@ export interface Draft {
   key: string;
   id: string;
   base: string;
+  baseInstallation?: string;
+  // Authored parent of the most recent local export, independent of the
+  // server's current head and of an Android installation approval.
+  authoredBase?: string | null;
   settings: Settings;
   savedAt: number;
 }

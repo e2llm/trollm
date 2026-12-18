@@ -2,7 +2,9 @@
 //! Files are opened under the resume lock. Slow readers never hold that lock.
 use crate::{hardware_timeline, history, perfetto, TrollmError, TrollmRuntime};
 use std::io::{self, BufWriter, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
+use std::time::Duration;
 
 const CHUNK: usize = 64 * 1024;
 
@@ -33,6 +35,7 @@ impl Write for Output {
 #[derive(uniffi::Object)]
 pub struct PerfettoExport {
     input: Mutex<Option<mpsc::Receiver<Message>>>,
+    cancelled: AtomicBool,
 }
 
 impl PerfettoExport {
@@ -57,18 +60,40 @@ impl PerfettoExport {
             .map_err(|_| TrollmError::Run("cannot start trace export".into()))?;
         Ok(Arc::new(Self {
             input: Mutex::new(Some(recv)),
+            cancelled: AtomicBool::new(false),
         }))
     }
 }
 
 #[uniffi::export]
 impl PerfettoExport {
+    /// Revoke a one-use stream without waiting on a blocked producer or reader.
+    /// A cancelled stream always reports failure, never a successful short file.
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+        if let Ok(mut input) = self.input.try_lock() {
+            *input = None;
+        }
+    }
+
     pub fn next_chunk(&self) -> Result<Vec<u8>, TrollmError> {
         let mut input = self.input.lock().unwrap();
-        let Some(receiver) = input.as_ref() else {
-            return Ok(Vec::new());
+        let result = loop {
+            if self.cancelled.load(Ordering::Acquire) {
+                *input = None;
+                return Err(TrollmError::Run("trace transfer cancelled".into()));
+            }
+            let Some(receiver) = input.as_ref() else {
+                return Ok(Vec::new());
+            };
+            let result = receiver.recv_timeout(Duration::from_millis(50));
+            if !matches!(result, Err(mpsc::RecvTimeoutError::Timeout))
+                && !self.cancelled.load(Ordering::Acquire)
+            {
+                break result;
+            }
         };
-        match receiver.recv() {
+        match result {
             Ok(Message::Data(data)) => Ok(data),
             Ok(Message::Done) => {
                 *input = None;
@@ -140,6 +165,46 @@ impl TrollmRuntime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancel_unblocks_a_waiting_reader_and_rejects_further_reads() {
+        let (release, stalled) = mpsc::channel::<()>();
+        let export = PerfettoExport::stream(move |writer| {
+            let _ = stalled.recv();
+            writer.write_all(b"delayed")?;
+            Ok(())
+        })
+        .unwrap();
+        let reader = export.clone();
+        let (sent, result) = mpsc::channel();
+        let handle = std::thread::spawn(move || sent.send(reader.next_chunk().is_err()).unwrap());
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while export.input.try_lock().is_ok() {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        export.cancel();
+        assert!(result.recv_timeout(Duration::from_secs(2)).unwrap());
+        export.cancel();
+        assert!(export.next_chunk().is_err());
+        drop(release);
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn cancel_releases_backpressure_even_without_another_pull() {
+        let (done, result) = mpsc::channel();
+        let export = PerfettoExport::stream(move |writer| {
+            let failed = writer.write_all(&vec![3; 10 * CHUNK]).is_err();
+            done.send(failed)?;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(export.next_chunk().unwrap().len(), CHUNK);
+        export.cancel();
+        assert!(result.recv_timeout(Duration::from_secs(2)).unwrap());
+        assert!(export.next_chunk().is_err());
+    }
 
     #[test]
     fn streaming_keeps_partial_write_failures_distinct_from_eof() {

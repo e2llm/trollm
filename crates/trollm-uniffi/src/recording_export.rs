@@ -13,6 +13,47 @@ pub struct ToolRecordingExportEntry {
     pub sha256: String,
 }
 
+#[derive(uniffi::Record)]
+pub struct ToolRecordingCallInfo {
+    pub sequence: u64,
+    pub tool: String,
+    pub request_available: bool,
+    pub result_available: bool,
+    pub omitted_reason: Option<String>,
+}
+
+#[derive(uniffi::Record)]
+pub struct ToolRecordingPreviewText {
+    pub text: Option<String>,
+    pub byte_count: u64,
+    pub truncated: bool,
+    pub binary: bool,
+}
+
+impl From<trollm_core::recorded_tools::RecordingPreviewText> for ToolRecordingPreviewText {
+    fn from(preview: trollm_core::recorded_tools::RecordingPreviewText) -> Self {
+        Self {
+            text: preview.text,
+            byte_count: preview.byte_count,
+            truncated: preview.truncated,
+            binary: preview.binary,
+        }
+    }
+}
+
+#[derive(uniffi::Record)]
+pub struct ToolRecordingArtifactInfo {
+    pub name: String,
+    pub byte_count: u64,
+}
+
+#[derive(uniffi::Record)]
+pub struct ToolRecordingCallPreview {
+    pub arguments: Option<ToolRecordingPreviewText>,
+    pub result: Option<ToolRecordingPreviewText>,
+    pub artifacts: Vec<ToolRecordingArtifactInfo>,
+}
+
 #[derive(uniffi::Object)]
 pub struct ToolRecordingExport {
     recording: RecordingExport,
@@ -41,8 +82,68 @@ impl ToolRecordingExport {
             .collect()
     }
 
-    /// Publish a staged archive only after every stream_entry call succeeds.
-    /// A sink may have received all chunks before this method returns an error.
+    /// Metadata only. Reveal private content deliberately, one call at a time.
+    pub fn calls(&self) -> Vec<ToolRecordingCallInfo> {
+        self.recording
+            .calls()
+            .iter()
+            .map(|call| ToolRecordingCallInfo {
+                sequence: call.sequence,
+                tool: call.tool.clone(),
+                request_available: call.request_available,
+                result_available: call.result_sequence.is_some(),
+                omitted_reason: call.omitted_reason.clone(),
+            })
+            .collect()
+    }
+
+    pub fn omitted_rows(&self) -> u32 {
+        self.recording.omitted_rows().try_into().unwrap_or(u32::MAX)
+    }
+
+    pub fn reveal_call(&self, sequence: u64) -> Result<ToolRecordingCallPreview, TrollmError> {
+        let preview = self.recording.preview_call(sequence).map_err(|_| {
+            TrollmError::Io("The tool recording could not be verified for preview.".into())
+        })?;
+        Ok(ToolRecordingCallPreview {
+            arguments: preview.arguments.map(Into::into),
+            result: preview.result.map(Into::into),
+            artifacts: preview
+                .artifacts
+                .into_iter()
+                .map(|artifact| ToolRecordingArtifactInfo {
+                    name: artifact.name,
+                    byte_count: artifact.byte_count,
+                })
+                .collect(),
+        })
+    }
+
+    pub fn reveal_artifact(
+        &self,
+        sequence: u64,
+        index: u32,
+    ) -> Result<ToolRecordingPreviewText, TrollmError> {
+        self.recording
+            .preview_artifact(sequence, index as usize)
+            .map(Into::into)
+            .map_err(|_| {
+                TrollmError::Io("The tool recording could not be verified for preview.".into())
+            })
+    }
+
+    /// Recheck every reviewed entry after writing a private staged archive.
+    /// The caller may publish only if this and all stream calls succeed.
+    pub fn verify_entries(&self) -> Result<(), TrollmError> {
+        self.recording.verify_entries().map_err(|_| {
+            TrollmError::Io("The tool recording changed. Review it again before saving.".into())
+        })
+    }
+
+    /// The sink must write only into private staging. It may receive the last
+    /// chunk before verification fails. Delete staging on any failed check,
+    /// cancellation or sink error; publish only after every stream_entry call
+    /// and the final verify_entries check succeed.
     pub fn stream_entry(
         &self,
         index: u32,
@@ -240,6 +341,50 @@ mod tests {
         assert!(runtime
             .prepare_tool_recording_export(run_id, Some(pin.clone()))
             .is_err());
+        fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn reveal_verified_original_arguments_results_and_artifacts_then_refuse_tampering() {
+        let temp = std::env::temp_dir().join(format!("recording-preview-{}", uuid::Uuid::new_v4()));
+        let runtime = TrollmRuntime::new(temp.to_str().unwrap().into(), None).unwrap();
+        let run = closed_run(&runtime, true);
+        let export = runtime
+            .prepare_tool_recording_export(run.run_id().into(), None)
+            .unwrap();
+        let calls = export.calls();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].tool, "local.calculate");
+        assert!(calls[0].request_available && calls[0].result_available);
+        let preview = export.reveal_call(calls[0].sequence).unwrap();
+        let arguments: serde_json::Value =
+            serde_json::from_str(&preview.arguments.unwrap().text.unwrap()).unwrap();
+        assert_eq!(
+            arguments,
+            serde_json::json!({"operation":"add","left":"39.99","right":"40.10"})
+        );
+        let result: serde_json::Value =
+            serde_json::from_str(&preview.result.unwrap().text.unwrap()).unwrap();
+        assert_eq!(result["result"], "80.09");
+        assert_eq!(preview.artifacts.len(), 1);
+        let artifact = export.reveal_artifact(calls[0].sequence, 0).unwrap();
+        assert!(!artifact.binary && !artifact.truncated);
+        let artifact: serde_json::Value = serde_json::from_str(&artifact.text.unwrap()).unwrap();
+        assert_eq!(artifact["result"], "80.09");
+        export.verify_entries().unwrap();
+
+        let entry = export
+            .entries()
+            .into_iter()
+            .find(|entry| entry.name.ends_with(".request.json"))
+            .unwrap();
+        let path = run.path().join(entry.name);
+        let mut changed = fs::read(&path).unwrap();
+        let last = changed.len() - 1;
+        changed[last] ^= 1;
+        fs::write(path, changed).unwrap();
+        assert!(export.reveal_call(calls[0].sequence).is_err());
+        assert!(export.verify_entries().is_err());
         fs::remove_dir_all(temp).unwrap();
     }
 

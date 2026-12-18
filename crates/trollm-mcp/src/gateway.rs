@@ -462,6 +462,7 @@ struct DispatchTimings {
 }
 
 pub struct McpGateway {
+    remote_allowed: bool,
     required_preparations: HashSet<String>,
     preparer: Option<Arc<dyn CallPreparer>>,
     pending_preparation: Option<PreparedDispatch>,
@@ -491,12 +492,28 @@ pub struct McpGateway {
 
 impl McpGateway {
     pub fn new(
-        mut servers: Vec<ServerConfig>,
+        servers: Vec<ServerConfig>,
         policies: PolicySet,
         cache_root: PathBuf,
         artifact_dir: PathBuf,
         sink: Option<EventSink>,
     ) -> Result<Self> {
+        Self::new_with_remote_access(servers, policies, cache_root, artifact_dir, sink, true)
+    }
+
+    /// A denied run has no remote server entries or credentials to initialize.
+    pub fn new_with_remote_access(
+        mut servers: Vec<ServerConfig>,
+        policies: PolicySet,
+        cache_root: PathBuf,
+        artifact_dir: PathBuf,
+        sink: Option<EventSink>,
+        remote_allowed: bool,
+    ) -> Result<Self> {
+        anyhow::ensure!(
+            remote_allowed || servers.is_empty(),
+            "denied gateway cannot accept remote server configuration"
+        );
         policies.validate()?;
         for (key, policy) in &policies.policies {
             if let Some((server, tool)) = split_policy_key(key) {
@@ -599,6 +616,7 @@ impl McpGateway {
             })
             .collect();
         Ok(Self {
+            remote_allowed,
             required_preparations: HashSet::new(),
             preparer: None,
             pending_preparation: None,
@@ -761,6 +779,13 @@ impl McpGateway {
             entry.hosted_read_tools.insert(tool.to_owned());
         }
         Ok(self)
+    }
+
+    fn require_tool_access(&self, server: &str, tool: &str) -> Result<()> {
+        if !self.allows_tool(server, tool) {
+            return Err(crate::RemoteToolDenied(format!("{server}.{tool}")).into());
+        }
+        Ok(())
     }
 
     fn ensure_catalog_for(&self, server: &str) -> Result<()> {
@@ -967,6 +992,10 @@ impl McpGateway {
 }
 
 impl ToolGateway for McpGateway {
+    fn allows_tool(&self, server: &str, _tool: &str) -> bool {
+        self.remote_allowed || server == local::SERVER || server == "flow"
+    }
+
     fn requires_preparation(&self, server: &str, tool: &str) -> bool {
         self.required_preparations
             .contains(&crate::policy::policy_key(server, tool))
@@ -978,6 +1007,7 @@ impl ToolGateway for McpGateway {
         context: &PreparationContext,
         intent_seq: Option<u64>,
     ) -> Result<()> {
+        self.require_tool_access(&call.server, &call.tool)?;
         if !self
             .required_preparations
             .contains(&crate::policy::policy_key(&call.server, &call.tool))
@@ -1019,6 +1049,7 @@ impl ToolGateway for McpGateway {
         intent_seq: Option<u64>,
         result_seq: u64,
     ) -> Result<()> {
+        self.require_tool_access(&call.server, &call.tool)?;
         if !self
             .required_preparations
             .contains(&crate::policy::policy_key(&call.server, &call.tool))
@@ -1059,6 +1090,7 @@ impl ToolGateway for McpGateway {
         Ok(())
     }
     fn validate_direct_call(&self, call: &ToolCall) -> Result<()> {
+        self.require_tool_access(&call.server, &call.tool)?;
         anyhow::ensure!(
             !self
                 .required_preparations
@@ -1072,6 +1104,7 @@ impl ToolGateway for McpGateway {
         call: &ToolCall,
         context: &PreparationContext,
     ) -> Result<Option<PreparedCall>> {
+        self.require_tool_access(&call.server, &call.tool)?;
         if context.origin.model_identity().is_none() {
             self.validate_direct_call(call)?;
         }
@@ -1154,6 +1187,9 @@ impl ToolGateway for McpGateway {
             .unwrap_or_default()
     }
     fn argument_constraints(&self, server: &str, tool: &str) -> Option<Value> {
+        if !self.allows_tool(server, tool) {
+            return None;
+        }
         self.argument_constraint_schemas
             .get(&format!("{server}.{tool}"))
             .cloned()
@@ -1215,6 +1251,7 @@ impl ToolGateway for McpGateway {
     }
 
     fn validate_call(&self, call: &ToolCall) -> Result<()> {
+        self.require_tool_access(&call.server, &call.tool)?;
         self.require_audit()?;
         self.prepared_for(call)?;
         self.validate_argument_constraints(&call.server, &call.tool, &call.args)?;
@@ -1248,6 +1285,7 @@ impl ToolGateway for McpGateway {
         tool: &str,
         name: &str,
     ) -> Result<()> {
+        self.require_tool_access(server, tool)?;
         self.policies.task_result_policy(server, tool, name)?;
         let owner = crate::policy::policy_key(server, tool);
         anyhow::ensure!(
@@ -1271,6 +1309,7 @@ impl ToolGateway for McpGateway {
         call: &ToolCall,
         name: Option<&str>,
     ) -> Result<ToolResult> {
+        self.require_tool_access(&call.server, &call.tool)?;
         if self
             .required_preparations
             .contains(&crate::policy::policy_key(&call.server, &call.tool))

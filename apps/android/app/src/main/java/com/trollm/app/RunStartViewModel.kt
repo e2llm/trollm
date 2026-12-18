@@ -35,6 +35,7 @@ internal data class RunStartRequest(
     val verifiedInstallation: String? = null,
     val shareDraftId: String? = null,
     val operatorAttempt: String? = null,
+    val operatorRemoteAllowed: Boolean? = null,
     val recordToolCalls: Boolean = false,
 )
 
@@ -64,7 +65,7 @@ internal class RunStartViewModel(savedState: SavedStateHandle) : ViewModel() {
 
     fun start(screenKey: String, context: Context, runtime: TrollmRuntime, request: RunStartRequest): Boolean {
         val application = context.applicationContext
-        return handoff.submit(screenKey) { startAndRecord(application, runtime, request) }
+        return handoff.submit(screenKey) { startAndRecord(application, runtime, request, screenKey) }
     }
 
     fun acknowledge(screenKey: String, runId: String) = handoff.acknowledge(screenKey, runId)
@@ -168,12 +169,18 @@ internal suspend fun <T> checkRunStartPreflight(block: suspend () -> T): T =
     catchingOperation { block() }.getOrElse { throw StartPreflightRejected(it) }
 
 private suspend fun startAndRecord(
-    context: Context, runtime: TrollmRuntime, request: RunStartRequest,
+    context: Context, runtime: TrollmRuntime, request: RunStartRequest, screenKey: String,
 ): RunStartResult = withContext(Dispatchers.IO) {
     val installation = request.sourceInstallation
     val association = checkRunStartPreflight {
         RunTemporaryStorage.sweep(context, request.shareDraftId)
         check(!request.recordToolCalls || request.verifiedInstallation != null)
+        check((request.operatorAttempt != null) == (request.operatorRemoteAllowed != null))
+        check(request.operatorAttempt == null || request.verifiedInstallation != null)
+        check(!SingleFlowStore(context).configured() || request.operatorAttempt != null)
+        check(!FrozenReplayLaunch.startInFlight && UnconfirmedForeground.reconcileBeforeStart(runtime)) {
+            "A previous foreground worker is still unconfirmed."
+        }
         check(!runtime.hasActiveRun()) { "Finish or cancel the active run before starting another." }
         if (installation != null) runInterruptible {
             MoraySource.authorizeFreshStart(context, JSONObject(checkNotNull(request.sourceAssociation)))
@@ -206,13 +213,14 @@ private suspend fun startAndRecord(
                     val selection = checkNotNull(store.read())
                     check(selection.attempt == null && selection.runId == null &&
                         selection.flow.sha256 == request.flowSha && selection.installation == verifiedInstallation)
-                    check(selection.allowRemote || !runtime.flowUsesRemoteTools(request.flowSha))
+                    check(deviceCredentialReady(context))
+                    check(selection.allowRemote == request.operatorRemoteAllowed)
                     store.save(selection.copy(attempt = request.operatorAttempt))
                 } else check(!store.configured())
             }
             runtime.startVerifiedAndroidRun(request.flowSha, executionInput, configuration,
                 VerifiedAndroidRunOptions(verifiedInstallation, request.shareDraftId, request.operatorAttempt,
-                    capture, request.recordToolCalls))
+                    request.operatorRemoteAllowed, capture, request.recordToolCalls))
         }
     } else if (checkModel != null) {
         val (device, modelConfiguration) = checkRunStartPreflight {
@@ -236,12 +244,13 @@ private suspend fun startAndRecord(
         if (request.operatorAttempt != null) {
             val store = SingleFlowStore(context)
             val selection = checkNotNull(store.read())
-            check(selection.attempt == request.operatorAttempt)
+            check(selection.attempt == request.operatorAttempt &&
+                selection.allowRemote == request.operatorRemoteAllowed)
             store.save(selection.copy(runId = id))
         }
-        RunHistory(context).record(id)
+        RunHistory(context).record(id, screenKey)
     }.exceptionOrNull()
-    val serviceError = catchingOperation { RunService.start(context, id) }.exceptionOrNull()
+    val serviceError = catchingOperation { RunService.startNew(context, runtime, id) }.exceptionOrNull()
     RunStartResult(id, combineUiErrors(
         storageError?.let { operationError(UiOperation.SAVE_HISTORY, it) },
         serviceError?.let { operationError(UiOperation.BACKGROUND_PROGRESS, it) },

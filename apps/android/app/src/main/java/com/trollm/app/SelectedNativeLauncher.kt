@@ -192,7 +192,7 @@ internal object SelectedNativeLauncher {
                 writeNew(File(directory, "$key.started.json"), JSONObject()
                     .put("nativeRunId", started.runId).put("invocationKey", invocation).toString().toByteArray())
                 RunHistory(context).record(started.runId)
-                RunService.start(context, started.runId)
+                RunService.startNew(context, RuntimeHolder.get(context), started.runId)
             } else {
                 stage = "same-process-handle"
                 require(operation == "binding" || operation == "cancel")

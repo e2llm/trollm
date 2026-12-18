@@ -22,11 +22,13 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import uniffi.trollm_uniffi.ForegroundWorkerState
+import uniffi.trollm_uniffi.RunPhaseApi
 import uniffi.trollm_uniffi.TrollmRuntime
 
 /**
@@ -42,7 +44,27 @@ class RunService : Service() {
     // Mutated only on the service main thread, including observer completion.
     private val activeRuns = ActiveRuns()
     private val foregroundTimeout = ForegroundRunTimeout()
-    private val observationVersions = mutableMapOf<String, Long>()
+    private class Observer(val owner: ForegroundOwner) {
+        val failure = ObservationFailureWindow(SystemClock::elapsedRealtime)
+        var reader: Job? = null
+        var sampler: Job? = null
+        var watchdog: Job? = null
+
+        fun stopReading() {
+            reader?.cancel()
+            reader = null
+            sampler?.cancel()
+            sampler = null
+        }
+
+        fun stop() {
+            stopReading()
+            watchdog?.cancel()
+            watchdog = null
+        }
+    }
+
+    private val observers = mutableMapOf<String, Observer>()
     private val frozenOwners = mutableSetOf<String>()
     private var frozenStarting: String? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -66,17 +88,40 @@ class RunService : Service() {
             return START_NOT_STICKY
         }
         val runId = intent?.getStringExtra(EXTRA_RUN_ID)?.takeIf(RunIdentity::valid)
-        if (runId == null) {
-            if (activeRuns.isEmpty()) stopSelf()
+        val generation = intent?.getStringExtra(EXTRA_GENERATION)?.toULongOrNull()?.takeIf { it != 0uL }
+        if (runId == null || generation == null || intent?.getStringExtra(EXTRA_PROCESS) != PROCESS_ID) {
+            // An unbound or previous-process observer cannot own a future Resume.
+            stopUnownedIntent(startId, runId)
             return START_NOT_STICKY
         }
-        observationVersions[runId] = (observationVersions[runId] ?: 0L) + 1L
-        if (!activeRuns.attach(runId)) return START_NOT_STICKY
-        startForeground(NOTIFICATION_ID, notification(getString(R.string.notification_run_active), runId))
-        acquireWakeLock()
-
-        val runtime = RuntimeHolder.get(this)
-        observe(runId, runtime)
+        val runtime = RuntimeHolder.current() ?: run {
+            stopUnownedIntent(startId, runId)
+            return START_NOT_STICKY
+        }
+        val owner = ForegroundOwner(runId, false, generation)
+        val worker = runCatching {
+            runtime.foregroundWorkerStatus(runId, false, generation, false).state
+        }.getOrDefault(ForegroundWorkerState.UNKNOWN)
+        when (observerAdmission(observers[runId]?.owner?.generation, generation, worker)) {
+            ObserverAdmission.ATTACH -> {
+                activeRuns.attach(runId)
+                startForeground(NOTIFICATION_ID, notification(getString(R.string.notification_run_active), runId))
+                acquireWakeLock()
+                observe(owner, runtime)
+            }
+            ObserverAdmission.RETIRE -> {
+                if (worker != ForegroundWorkerState.STALE) {
+                    UnconfirmedForeground.confirmedNewGeneration(owner)
+                }
+                UnconfirmedForeground.resolved(owner)
+                detach(runId)
+            }
+            ObserverAdmission.IGNORE -> {
+                if (worker == ForegroundWorkerState.STALE || worker == ForegroundWorkerState.INACTIVE ||
+                    worker == ForegroundWorkerState.PAUSED) UnconfirmedForeground.resolved(owner)
+                stopUnownedIntent(startId, runId)
+            }
+        }
         // A cold process needs an explicit UI resume, not an observer of stale status.
         return START_NOT_STICKY
     }
@@ -87,6 +132,17 @@ class RunService : Service() {
         frozenOwners += requestId
         activeRuns.attach(requestId)
         frozenStarting = requestId
+        // Native admission can itself block before it returns a replay ID.
+        scope.launch(Dispatchers.Main) {
+            delay(90_000L)
+            if (!destroyed && frozenStarting == requestId) {
+                foregroundTimeout.expireFrozen(requestId)
+                FrozenReplayLaunch.markUnconfirmed(requestId)
+                UnconfirmedForeground.mark(ForegroundOwner(requestId, true, null))
+                frozenStarting = null
+                detach(requestId)
+            }
+        }
         try {
             acquireWakeLock()
         } catch (failure: RuntimeException) {
@@ -112,6 +168,9 @@ class RunService : Service() {
                     observerRuntime = runtime
                     catchingOperation {
                         RunTemporaryStorage.sweep(applicationContext)
+                        check(UnconfirmedForeground.reconcileBeforeStart(runtime)) {
+                            "A previous foreground worker is still unconfirmed."
+                        }
                         runtime.startFrozenReplayWithId(
                             requestId, request.packJson, request.configurationJson, request.expectedSizeBytes,
                             device, request.includeContent,
@@ -123,7 +182,9 @@ class RunService : Service() {
                                 foregroundTimeout.nativeSession(id) -> FrozenReplayLaunchState.Started(id)
                                 else -> {
                                     // Android expired the service while native start was returning.
-                                    runCatching { runtime.cancelFrozenReplay(id) }
+                                    val owner = ForegroundOwner(id, true, null)
+                                    UnconfirmedForeground.mark(owner)
+                                    requestRecovery(listOf(owner), runtime)
                                     FrozenReplayLaunchState.Unconfirmed
                                 }
                             }
@@ -134,15 +195,22 @@ class RunService : Service() {
             } finally {
                 val runId = (outcome as? FrozenReplayLaunchState.Started)?.runId
                 withContext(NonCancellable + Dispatchers.Main) {
+                    val stillOwned = !destroyed && frozenStarting == requestId
                     foregroundTimeout.finishFrozen(requestId, runId)
-                    FrozenReplayLaunch.finish(requestId, outcome)
-                    if (destroyed) return@withContext
+                    if (!stillOwned && runId != null) {
+                        val owner = ForegroundOwner(runId, true, null)
+                        UnconfirmedForeground.mark(owner)
+                        requestRecovery(listOf(owner), checkNotNull(observerRuntime))
+                        FrozenReplayLaunch.finish(requestId, FrozenReplayLaunchState.Unconfirmed)
+                    } else {
+                        FrozenReplayLaunch.finish(requestId, outcome)
+                    }
+                    if (!stillOwned) return@withContext
                     frozenStarting = null
                     if (runId != null) {
                         // The claimed ticket and the native session share an
                         // ID. Keep the existing foreground owner on success.
-                        observationVersions[runId] = 1L
-                        observe(runId, checkNotNull(observerRuntime), frozen = true)
+                        observe(ForegroundOwner(runId, true, null), checkNotNull(observerRuntime))
                     } else {
                         detach(requestId, updateNotification = false)
                     }
@@ -151,79 +219,117 @@ class RunService : Service() {
         }
     }
 
-    private fun observe(runId: String, runtime: TrollmRuntime, frozen: Boolean = false) {
-        val version = observationVersions[runId]
-        scope.launch {
+    private fun observe(owner: ForegroundOwner, runtime: TrollmRuntime) {
+        val runId = owner.id
+        val previousGeneration = observers[runId]?.owner?.generation
+        if (previousGeneration != null && (owner.generation == null || owner.generation < previousGeneration)) return
+        observers.remove(runId)?.stop()
+        val observer = Observer(owner)
+        observers[runId] = observer
+        UnconfirmedForeground.confirmedNewGeneration(owner)
+        observer.sampler = scope.startHardwareSampler {
+            ForegroundReadGate.read(runId, sampling = true) {
+                DeviceDiagnostics.sample(applicationContext, runtime, runId)
+            }
+        }
+        observer.reader = scope.launch(Dispatchers.Main) {
             var cursor = 0uL
             var previousText = getString(R.string.notification_run_active)
             val backoff = RunObservationBackoff()
-            val sampler = startHardwareSampler {
-                DeviceDiagnostics.sample(applicationContext, runtime, runId)
-            }
-            while (isActive) {
-                // A repeated start can change the generation without replacing
-                // this observer. Snapshot it for each fresh read, not just once.
-                val readVersion = withContext(Dispatchers.Main) {
-                    observationVersions[runId].takeUnless { destroyed }
-                } ?: break
-                val presentation = runCatching {
-                    if (frozen) {
-                        val status = FrozenReplayStatus.parse(runId, runtime.frozenReplayStatus(runId))
-                        val text = if (status.planned == 1) {
-                            "Running a saved prompt"
-                        } else {
-                            "Running saved prompts · ${status.completed}/${status.planned}"
-                        }
-                        status.workerActive to text
-                    } else {
-                        val observation = runtime.observeRun(runId, cursor)
-                        val status = observation.status
-                        cursor = status.lastSeq
-                        val run = presentRun(status.phase, status.workerActive, status.activity)
-                        run.observeInBackground to run.text
-                    }
-                }.getOrNull() // Read errors keep ownership, but cannot renew the timed lease.
-                if (presentation != null) {
-                    val (active, _) = presentation
-                    if (!active) break
-                    withContext(Dispatchers.Main) {
-                        if (!destroyed && observationVersions[runId] == readVersion &&
-                            wakeLease.shouldRenew(SystemClock.elapsedRealtime(), active)) {
-                            wakeLock?.let {
-                                it.acquire(RunWakeLease.TIMEOUT_MS)
-                                wakeLease.acquired(SystemClock.elapsedRealtime())
+            while (isActive && current(observer)) {
+                val presentation = ForegroundReadGate.read(runId) {
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            if (owner.frozen) {
+                                val status = FrozenReplayStatus.parse(runId, runtime.frozenReplayStatus(runId))
+                                val text = if (status.planned == 1) "Running a saved prompt"
+                                    else "Running saved prompts · ${status.completed}/${status.planned}"
+                                status.workerActive to text
+                            } else {
+                                val observation = runtime.observeRun(runId, cursor)
+                                val status = observation.status
+                                cursor = status.lastSeq
+                                val run = presentRun(status.phase, status.workerActive, status.activity,
+                                    remoteToolDenial = status.remoteToolDenial)
+                                // A terminal phase can precede native teardown.
+                                (status.workerActive && status.phase !is RunPhaseApi.Paused) to run.text
                             }
+                        }.getOrNull()
+                    }
+                }
+                if (!current(observer)) return@launch
+                val ownership = runCatching {
+                    runtime.foregroundWorkerStatus(runId, owner.frozen, owner.generation, false).state
+                }.getOrDefault(ForegroundWorkerState.UNKNOWN)
+                if (ownership == ForegroundWorkerState.STALE) {
+                    UnconfirmedForeground.resolved(owner)
+                    detach(runId)
+                    return@launch
+                }
+                if (presentation != null) {
+                    observer.failure.succeeded()
+                    UnconfirmedForeground.resolved(owner)
+                    if (!presentation.first) {
+                        detach(runId)
+                        return@launch
+                    }
+                    if (wakeLease.shouldRenew(SystemClock.elapsedRealtime(), true)) {
+                        wakeLock?.let {
+                            it.acquire(RunWakeLease.TIMEOUT_MS)
+                            wakeLease.acquired(SystemClock.elapsedRealtime())
                         }
                     }
                 }
                 val text = presentation?.second ?: getString(R.string.notification_run_status_unavailable)
-                if (text != previousText) withContext(Dispatchers.Main) {
-                    if (!destroyed && observationVersions[runId] == readVersion &&
-                        ContextCompat.checkSelfPermission(this@RunService, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
-                        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                        manager.notify(NOTIFICATION_ID, notification(text, runId))
-                        previousText = text
-                    }
+                if (text != previousText) {
+                    notifyProgress(runId, text)
+                    previousText = text
                 }
                 delay(backoff.afterRead(presentation != null))
             }
-            // A resumed observer must never share ownership of sensor polling.
-            sampler.cancelAndJoin()
-            withContext(Dispatchers.Main) {
-                if (destroyed) return@withContext
-                // Resume may restart observation while a paused observer is
-                // detaching. Honor that newer request before releasing ownership.
-                if (observationVersions[runId] != version) {
-                    observe(runId, runtime, frozen)
-                    return@withContext
+        }
+        observer.watchdog = scope.launch(Dispatchers.Main) {
+            while (current(observer)) {
+                delay(1_000L)
+                if (!current(observer)) return@launch
+                if (observer.failure.beginRecoveryIfDue()) {
+                    UnconfirmedForeground.mark(owner)
+                    observer.stopReading()
+                    notifyProgress(runId, "Checking unconfirmed worker")
+                    // The native query does no journal/report reads and never
+                    // waits for a native lock. A stale generation cannot pause
+                    // a newer explicit Resume.
+                    do {
+                        val state = runCatching {
+                            runtime.foregroundWorkerStatus(runId, owner.frozen, owner.generation, true).state
+                        }.getOrDefault(ForegroundWorkerState.UNKNOWN)
+                        if (!current(observer)) return@launch
+                        if (state == ForegroundWorkerState.INACTIVE || state == ForegroundWorkerState.PAUSED ||
+                            state == ForegroundWorkerState.STALE) {
+                            UnconfirmedForeground.resolved(owner)
+                            detach(runId)
+                            return@launch
+                        }
+                        delay(1_000L)
+                    } while (current(observer) && !observer.failure.graceExpired())
+                    if (current(observer)) detach(runId)
+                    return@launch
                 }
-                detach(runId)
             }
         }
     }
 
+    private fun current(observer: Observer): Boolean =
+        !destroyed && observers[observer.owner.id] === observer
+
+    private fun notifyProgress(runId: String, text: String) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(NOTIFICATION_ID, notification(text, runId))
+    }
+
     private fun detach(ownerId: String, updateNotification: Boolean = true) {
-        observationVersions.remove(ownerId)
+        observers.remove(ownerId)?.stop()
         frozenOwners.remove(ownerId)
         if (activeRuns.complete(ownerId)) {
             releaseWakeLock()
@@ -235,6 +341,13 @@ class RunService : Service() {
         }
     }
 
+    private fun stopUnownedIntent(startId: Int, runId: String?) {
+        if (activeRuns.isEmpty()) {
+            startForeground(NOTIFICATION_ID, notification(getString(R.string.notification_run_status_unavailable), runId))
+            stopAttempt(startId)
+        }
+    }
+
     private fun stopAttempt(startId: Int) {
         if (stopSelfResult(startId)) stopForeground(STOP_FOREGROUND_REMOVE)
     }
@@ -243,6 +356,10 @@ class RunService : Service() {
         if ((fgsType and ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) == 0) return
         val work = foregroundTimeout.expire(activeRuns.snapshot(), frozenOwners)
         destroyed = true
+        val owners = observers.values.map { it.owner }
+        owners.forEach(UnconfirmedForeground::mark)
+        observers.values.forEach(Observer::stop)
+        observers.clear()
         work.unconfirmed.forEach(FrozenReplayLaunch::markUnconfirmed)
         frozenStarting = null
         scope.cancel()
@@ -252,16 +369,44 @@ class RunService : Service() {
         // The platform allows only a few seconds to stop. Cooperative
         // pause/cancel respects the native mutation and recovery boundary.
         RuntimeHolder.current()?.let { runtime ->
+            requestRecovery(
+                owners + work.cancelFrozen.filter { id -> owners.none { it.id == id } }
+                    .map { ForegroundOwner(it, true, null) },
+                runtime,
+            )
+        }
+    }
+
+    private fun requestRecovery(owners: List<ForegroundOwner>, runtime: TrollmRuntime) {
+        owners.forEach { owner ->
             CoroutineScope(Dispatchers.IO).launch {
-                work.pause.forEach { runCatching { runtime.pause(it) } }
-                work.cancelFrozen.forEach { runCatching { runtime.cancelFrozenReplay(it) } }
+                val deadline = SystemClock.elapsedRealtime() + 10_000L
+                do {
+                    val state = runCatching {
+                        runtime.foregroundWorkerStatus(owner.id, owner.frozen, owner.generation, true).state
+                    }.getOrDefault(ForegroundWorkerState.UNKNOWN)
+                    if (state == ForegroundWorkerState.INACTIVE || state == ForegroundWorkerState.PAUSED ||
+                        state == ForegroundWorkerState.STALE) {
+                        UnconfirmedForeground.resolved(owner)
+                        return@launch
+                    }
+                    delay(1_000L)
+                } while (SystemClock.elapsedRealtime() < deadline)
             }
         }
     }
 
     override fun onDestroy() {
         destroyed = true
-        frozenStarting?.let(FrozenReplayLaunch::markUnconfirmed)
+        frozenStarting?.let { id ->
+            foregroundTimeout.expireFrozen(id)
+            FrozenReplayLaunch.markUnconfirmed(id)
+        }
+        val owners = observers.values.map { it.owner }
+        owners.forEach(UnconfirmedForeground::mark)
+        observers.values.forEach(Observer::stop)
+        observers.clear()
+        RuntimeHolder.current()?.let { requestRecovery(owners, it) }
         scope.cancel()
         releaseWakeLock()
         super.onDestroy()
@@ -317,6 +462,9 @@ class RunService : Service() {
         const val EXTRA_FROZEN_REPLAY = "frozen_replay"
         private const val ACTION_START_FROZEN = "com.trollm.app.action.START_FROZEN"
         private const val EXTRA_FROZEN_REQUEST = "frozen_request"
+        private const val EXTRA_GENERATION = "worker_generation"
+        private const val EXTRA_PROCESS = "observer_process"
+        private val PROCESS_ID = java.util.UUID.randomUUID().toString()
 
         internal fun startFrozenReplay(context: Context, requestId: String) {
             context.startForegroundService(Intent(context, RunService::class.java)
@@ -324,9 +472,19 @@ class RunService : Service() {
                 .putExtra(EXTRA_FROZEN_REQUEST, requestId))
         }
 
-        fun start(context: Context, runId: String) {
+        /** The fresh worker's immutable receipt cannot name a later Resume. */
+        fun startNew(context: Context, runtime: TrollmRuntime, runId: String) {
+            runtime.initialForegroundGeneration(runId)?.let { generation ->
+                start(context, runId, generation)
+            }
+        }
+
+        /** Resume returns its generation from the same native admission. */
+        fun start(context: Context, runId: String, generation: ULong) {
             val intent = Intent(context, RunService::class.java)
                 .putExtra(EXTRA_RUN_ID, runId)
+                .putExtra(EXTRA_GENERATION, generation.toString())
+                .putExtra(EXTRA_PROCESS, PROCESS_ID)
             context.startForegroundService(intent)
         }
     }

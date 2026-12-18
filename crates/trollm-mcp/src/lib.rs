@@ -113,7 +113,24 @@ pub struct ReplayRun<'a> {
     pub output: &'a Path,
 }
 
+/// A run-owned policy refusal, independent of transport or authored grants.
+#[derive(Debug)]
+pub struct RemoteToolDenied(pub String);
+
+impl std::fmt::Display for RemoteToolDenied {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "remote tools are disabled for {}", self.0)
+    }
+}
+
+impl std::error::Error for RemoteToolDenied {}
+
 pub trait ToolGateway: Send {
+    /// Pure run authorization, checked also before model guidance or preparation.
+    fn allows_tool(&self, _server: &str, _tool: &str) -> bool {
+        true
+    }
+
     /// Report an installed mandatory preparation without contacting its server.
     fn requires_preparation(&self, _server: &str, _tool: &str) -> bool {
         false

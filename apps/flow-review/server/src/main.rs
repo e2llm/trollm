@@ -1,7 +1,10 @@
 mod healthcheck;
 
 use std::path::PathBuf;
-use trollm_flow_review::http::{router, Config};
+use trollm_flow_review::{
+    http::{router_with_services, Config, PerfettoPairing},
+    personal::PersonalService,
+};
 fn setting(name: &str, default: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| default.into())
 }
@@ -25,11 +28,13 @@ async fn serve() -> anyhow::Result<()> {
         temp: PathBuf::from(setting("FLOW_REVIEW_TEMP", "/tmp/trollm-flow-review")),
         static_dir: PathBuf::from(setting("FLOW_REVIEW_STATIC", "/app/web")),
     };
+    let personal = PersonalService::from_env(&config)?;
+    let perfetto = PerfettoPairing::from_environment()?;
     #[cfg(unix)]
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let address = healthcheck::bind_address(&setting("FLOW_REVIEW_BIND", "0.0.0.0:8080"))?;
     let listener = tokio::net::TcpListener::bind(address).await?;
-    axum::serve(listener, router(config))
+    axum::serve(listener, router_with_services(config, personal, perfetto))
         .with_graceful_shutdown(async move {
             #[cfg(unix)]
             tokio::select! {

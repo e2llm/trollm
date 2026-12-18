@@ -52,7 +52,9 @@ use preparation::Preparations;
 use crate::authentication::RunAuthentication;
 use crate::bundle::{BundleManifest, MANIFEST_NAME};
 use crate::configuration::RunConfiguration;
-use crate::{RunActivityApi, SharedTokenProvider, TrollmError};
+use crate::{
+    ForegroundWorkerState, ForegroundWorkerStatus, RunActivityApi, SharedTokenProvider, TrollmError,
+};
 
 /// Marker error text returned by controlled slots/gateways when the user
 /// cancels a running run. Auditable in the event log; never model prose.
@@ -83,6 +85,8 @@ pub struct RunControl {
     activity: Mutex<Option<RunActivityApi>>,
     preparation_activity: Mutex<HashMap<String, RunActivityApi>>,
     pause_requested: AtomicBool,
+    foreground_generation: AtomicU64,
+    foreground_pause_generation: AtomicU64,
     gate: Mutex<PauseGate>,
     gate_cond: Condvar,
     status: Arc<Mutex<RunPhase>>,
@@ -146,10 +150,17 @@ impl RunControl {
         *self.activity.lock().unwrap() = activity;
     }
 
+    fn pause_pending(&self) -> bool {
+        self.pause_requested.load(Ordering::SeqCst)
+            || self.foreground_pause_generation.load(Ordering::SeqCst)
+                == self.foreground_generation.load(Ordering::SeqCst)
+    }
+
     /// Called by Controlled{Model,Gateway} at every model/tool boundary.
     pub fn before_boundary(&self) -> Result<()> {
-        // The notifier takes this same mutex before changing the predicate.
-        // This closes the check-to-wait window for both resume and cancel.
+        // Resume and cancellation take this same mutex before changing
+        // predicates. The independent foreground pause signal is atomic and
+        // checked here before the next safe boundary.
         let mut guard = self
             .gate
             .lock()
@@ -157,7 +168,7 @@ impl RunControl {
         if self.is_cancelled() {
             bail!(CANCEL_MARKER);
         }
-        if self.pause_requested.load(Ordering::SeqCst) {
+        if self.pause_pending() {
             let _hold = self.trace_phase("control", "User hold");
             let hold_started = Instant::now();
             {
@@ -167,7 +178,7 @@ impl RunControl {
                         .to_string(),
                 };
             }
-            while self.pause_requested.load(Ordering::SeqCst) && !self.is_cancelled() {
+            while self.pause_pending() && !self.is_cancelled() {
                 guard = if self.selected_preparer.is_some() {
                     self.gate_cond
                         .wait_timeout(guard, SELECTED_CONTROL_RECHECK)
@@ -207,6 +218,8 @@ impl RunControl {
     pub fn request_resume(&self) {
         self.trace_control("Resume requested");
         let _guard = self.gate.lock().unwrap();
+        self.foreground_generation
+            .store(next_foreground_generation(), Ordering::SeqCst);
         self.pause_requested.store(false, Ordering::SeqCst);
         self.gate_cond.notify_all();
     }
@@ -253,14 +266,14 @@ impl RunControl {
             if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                 return false;
             }
-            if self.pause_requested.load(Ordering::SeqCst) {
+            if self.pause_pending() {
                 let _hold = self.trace_phase("control", "User hold");
                 let hold_started = Instant::now();
                 *self.status.lock().unwrap() = RunPhase::Paused {
                     reason: "user-requested (cooperative hold; not a persisted §4.4 pause)"
                         .to_string(),
                 };
-                while self.pause_requested.load(Ordering::SeqCst) && !self.is_cancelled() {
+                while self.pause_pending() && !self.is_cancelled() {
                     guard = if self.selected_preparer.is_some() {
                         self.gate_cond
                             .wait_timeout(guard, SELECTED_CONTROL_RECHECK)
@@ -277,9 +290,9 @@ impl RunControl {
             if remaining.is_zero() {
                 return false;
             }
-            // Bounded chunks avoid `Instant + Duration` overflow for an
-            // authored u64::MAX seconds and allow periodic predicate checks.
-            let mut chunk = remaining.min(Duration::from_secs(60));
+            // A generation-scoped foreground signal cannot wait on the gate.
+            // Recheck promptly even if its notification raced this timed wait.
+            let mut chunk = remaining.min(Duration::from_secs(1));
             if self.selected_preparer.is_some() {
                 chunk = chunk.min(SELECTED_CONTROL_RECHECK);
             }
@@ -466,6 +479,10 @@ pub struct ControlledGateway {
 }
 
 impl trollm_mcp::ToolGateway for ControlledGateway {
+    fn allows_tool(&self, server: &str, tool: &str) -> bool {
+        self.inner.allows_tool(server, tool)
+    }
+
     fn validate_direct_call(&self, call: &trollm_mcp::ToolCall) -> Result<()> {
         self.inner.validate_direct_call(call)
     }
@@ -563,16 +580,86 @@ enum RunCommand {
     Cancel,
 }
 
+fn next_foreground_generation() -> u64 {
+    // A pending Android service intent may survive a process restart. Start
+    // each process at a random nonzero generation and increase locally.
+    static GENERATION: std::sync::OnceLock<AtomicU64> = std::sync::OnceLock::new();
+    GENERATION
+        .get_or_init(|| {
+            let seed = (uuid::Uuid::new_v4().as_u128() as u64) & (u64::MAX >> 1);
+            AtomicU64::new(seed | 1)
+        })
+        .fetch_add(1, Ordering::Relaxed)
+}
+
 pub struct RunHandle {
+    pub(crate) initial_foreground_generation: Option<u64>,
     pub status: Arc<Mutex<RunPhase>>,
     pub control: Arc<RunControl>,
     cmd: Mutex<Option<Sender<RunCommand>>>,
     pub run_dir: PathBuf,
     pub(crate) diagnostic: Option<Arc<crate::diagnostic::WorkerDiagnostic>>,
     model_check: bool,
+    operator_receipt: Option<crate::sharing::OperatorReceipt>,
 }
 
 impl RunHandle {
+    pub(crate) fn recheck_operator_receipt(&self) -> Result<bool> {
+        match &self.operator_receipt {
+            Some(receipt) => {
+                receipt.recheck(&self.run_dir)?;
+                Ok(receipt.remote_allowed)
+            }
+            None => Ok(true),
+        }
+    }
+
+    pub(crate) fn foreground_generation(&self) -> u64 {
+        self.control.foreground_generation.load(Ordering::SeqCst)
+    }
+
+    /// Signal pause independently of projection, phase, admission and gate
+    /// locks. A request for an older generation can never replace a newer
+    /// request or survive an explicit Resume, which advances the generation.
+    pub(crate) fn foreground_status(
+        &self,
+        expected: Option<u64>,
+        recover: bool,
+    ) -> ForegroundWorkerStatus {
+        let generation = self.foreground_generation();
+        let result = |state| ForegroundWorkerStatus {
+            state,
+            generation: Some(generation),
+        };
+        if expected.is_some_and(|expected| expected != generation) {
+            return result(ForegroundWorkerState::Stale);
+        }
+        if !self.control.worker_active() {
+            return result(ForegroundWorkerState::Inactive);
+        }
+        if recover {
+            if expected != Some(generation) {
+                return result(ForegroundWorkerState::Unknown);
+            }
+            self.control
+                .foreground_pause_generation
+                .fetch_max(generation, Ordering::SeqCst);
+            self.control.gate_cond.notify_all();
+        }
+        if self.foreground_generation() != generation {
+            return result(ForegroundWorkerState::Stale);
+        }
+        let Ok(status) = self.status.try_lock() else {
+            // The pause request above remains latched even while this read is
+            // unavailable. The worker checks it at its next safe boundary.
+            return result(ForegroundWorkerState::Unknown);
+        };
+        if matches!(*status, RunPhase::Paused { .. }) {
+            return result(ForegroundWorkerState::Paused);
+        }
+        result(ForegroundWorkerState::Active)
+    }
+
     fn send(&self, command: RunCommand) {
         if let Some(tx) = self.cmd.lock().unwrap().as_ref() {
             let _ = tx.send(command);
@@ -586,11 +673,19 @@ impl RunHandle {
     }
 
     pub fn resume(&self) {
+        let _ = self.resume_foreground();
+    }
+
+    pub(crate) fn resume_foreground(&self) -> Option<u64> {
         self.control.trace_control("Resume requested");
         let mut gate = self.control.gate.lock().unwrap();
-        if self.control.is_cancelled() {
-            return;
+        if self.control.is_cancelled() || !self.control.worker_active() {
+            return None;
         }
+        let generation = next_foreground_generation();
+        self.control
+            .foreground_generation
+            .store(generation, Ordering::SeqCst);
         self.control.pause_requested.store(false, Ordering::SeqCst);
         self.control.gate_cond.notify_all();
         // A cooperative hold (or a click while running) must not enqueue
@@ -606,6 +701,28 @@ impl RunHandle {
                 *status = RunPhase::Running;
             }
         }
+        Some(generation)
+    }
+
+    /// Explicit cancellation from independent ownership information. The
+    /// generation and cancellation latch are checked under the Resume gate.
+    pub(crate) fn cancel_foreground(&self, expected: u64) -> ForegroundWorkerState {
+        let Ok(mut gate) = self.control.gate.try_lock() else {
+            return ForegroundWorkerState::Unknown;
+        };
+        if expected != self.foreground_generation() {
+            return ForegroundWorkerState::Stale;
+        }
+        if !self.control.worker_active() {
+            return ForegroundWorkerState::Inactive;
+        }
+        self.control.trace_control("Cancel requested");
+        gate.plan_paused = false;
+        self.control.latch_cancel("OPERATOR_CANCELLED");
+        self.control.pause_requested.store(false, Ordering::SeqCst);
+        self.control.gate_cond.notify_all();
+        self.send(RunCommand::Cancel);
+        ForegroundWorkerState::Active
     }
 
     pub fn cancel(&self) {
@@ -616,6 +733,7 @@ impl RunHandle {
 
 /// Everything needed to (re)build an executor for a run.
 struct RunPlan {
+    remote_allowed: bool,
     record_tool_calls: bool,
     installation_sha256: String,
     plan: ExecutionPlan,
@@ -733,6 +851,7 @@ fn load_run_plan(
         .collect();
     Ok((
         RunPlan {
+            remote_allowed: true,
             record_tool_calls: false,
             installation_sha256,
             plan,
@@ -758,16 +877,78 @@ pub(crate) fn verified_installation(
     Ok((plan.installation_sha256, setup))
 }
 
+fn declared_remote(plan: &ExecutionPlan) -> bool {
+    !plan.mcp.servers.is_empty() || plan.subflows.values().any(declared_remote)
+}
+
 pub(crate) fn verified_flow_uses_remote_tools(base: &Path, flow: &str) -> Result<bool> {
-    fn declared_remote(plan: &ExecutionPlan) -> bool {
-        !plan.mcp.servers.is_empty() || plan.subflows.values().any(declared_remote)
-    }
     anyhow::ensure!(
         trollm_mcp::local::shared_files::valid_digest(flow),
         "invalid flow identity"
     );
     let (run, _) = load_run_plan(base, flow, None)?;
     Ok(declared_remote(&run.plan))
+}
+
+pub(crate) fn retained_operator_permission(
+    base: &Path,
+    run_id: &str,
+    flow: &str,
+) -> Result<Option<bool>> {
+    let directory = base.join("runs").join(run_id);
+    if directory.join("state.snapshot.json").exists() {
+        anyhow::ensure!(
+            plan_sha_of_run(base, run_id)? == flow,
+            "operator run belongs to another flow"
+        );
+    }
+    let (run, _) = load_run_plan(base, flow, None)?;
+    let receipt = crate::sharing::OperatorReceipt::load(
+        &directory,
+        run_id,
+        flow,
+        &run.installation_sha256,
+        !declared_remote(&run.plan),
+    )?;
+    Ok(receipt.map(|value| value.remote_allowed))
+}
+
+/// A UI-visible denial requires the typed terminal policy plus the preserved
+/// operator permission. A flow's authored reason text alone has no authority.
+pub(crate) fn verified_remote_tool_denial(
+    base: &Path,
+    run_id: &str,
+    phase: &RunPhase,
+) -> Option<crate::RemoteToolDenialInfo> {
+    let RunPhase::Failed { reason } = phase else {
+        return None;
+    };
+    let directory = base.join("runs").join(run_id);
+    let state: trollm_core::RunState =
+        serde_json::from_slice(&fs::read(directory.join("state.snapshot.json")).ok()?).ok()?;
+    if state.status != trollm_core::state::StateStatus::Failed
+        || state.terminal_policy != Some(trollm_core::error::TerminalPolicy::RemoteToolsDisabled)
+        || state.terminal_reason.as_ref() != Some(reason)
+    {
+        return None;
+    }
+    let flow = plan_sha_of_run(base, run_id).ok()?;
+    if retained_operator_permission(base, run_id, &flow).ok()? != Some(false) {
+        return None;
+    }
+    let message = reason.strip_prefix("remote-tools-disabled: ")
+        .filter(|message| message.len() <= 1024 && !message.chars().any(char::is_control))
+        .unwrap_or("This step needs a remote tool. The owner has turned off remote tools. No request was sent for this tool.")
+        .to_owned();
+    let mutation_uncertain = state.stack.iter().any(|frame| {
+        frame.last_error.as_ref().is_some_and(|error| {
+            error.mutation_outcome == trollm_core::state::MutationOutcome::Unknown
+        })
+    });
+    Some(crate::RemoteToolDenialInfo {
+        message,
+        mutation_uncertain,
+    })
 }
 
 fn has_recordable_tools(plan: &ExecutionPlan, registry: &TaskRegistry) -> bool {
@@ -1046,57 +1227,78 @@ fn build_gateway(
     resume_existing: bool,
     proxy_observer: Option<trollm_core::events::CommittedEventSink>,
 ) -> Result<McpGateway> {
-    let roots = if run_plan.plan.mcp.servers.is_empty() {
-        RootCertificates::default()
+    let servers = if !run_plan.remote_allowed {
+        anyhow::ensure!(
+            run_plan.selected_preparer.is_none(),
+            "operator permission cannot be used for a managed source"
+        );
+        Vec::new()
     } else {
-        load_mcp_roots(base)?
+        let roots = if run_plan.plan.mcp.servers.is_empty() {
+            RootCertificates::default()
+        } else {
+            load_mcp_roots(base)?
+        };
+        let servers: Vec<_> = run_plan
+            .plan
+            .mcp
+            .servers
+            .iter()
+            .map(|s| {
+                ServerConfig::new(s.name.clone(), s.url.clone())
+                    .with_root_certificates(roots.clone())
+            })
+            .collect();
+        let authentication = RunAuthentication::resolve_with_anonymous(
+            run_dir.path(),
+            &servers,
+            &run_plan.anonymous_connections,
+            token_provider.as_ref(),
+            resume_existing,
+        )?;
+        servers
+            .into_iter()
+            .map(|server| {
+                if let Some(preparer) = &run_plan.selected_preparer {
+                    authentication.bind_selected_static(
+                        server,
+                        token_provider.as_ref(),
+                        preparer.installed_key_sha256()?,
+                    )
+                } else {
+                    authentication.bind(server, token_provider.as_ref())
+                }
+            })
+            .collect::<Result<Vec<_>>>()?
     };
-    let servers: Vec<_> = run_plan
-        .plan
-        .mcp
-        .servers
-        .iter()
-        .map(|s| {
-            ServerConfig::new(s.name.clone(), s.url.clone()).with_root_certificates(roots.clone())
-        })
-        .collect();
-    let authentication = RunAuthentication::resolve_with_anonymous(
-        run_dir.path(),
-        &servers,
-        &run_plan.anonymous_connections,
-        token_provider.as_ref(),
-        resume_existing,
-    )?;
-    let servers = servers
-        .into_iter()
-        .map(|server| {
-            if let Some(preparer) = &run_plan.selected_preparer {
-                authentication.bind_selected_static(
-                    server,
-                    token_provider.as_ref(),
-                    preparer.installed_key_sha256()?,
-                )
-            } else {
-                authentication.bind(server, token_provider.as_ref())
-            }
-        })
-        .collect::<Result<Vec<_>>>()?;
     let policies = PolicySet::from_yaml_value(&serde_yaml::to_value(&run_plan.plan.mcp.policies)?)?;
     let sink = proxy_sink(
         run_dir.path().join("proxy.events.jsonl"),
         run_dir.run_id().to_string(),
         proxy_observer,
     )?;
-    let gateway = McpGateway::new(
+    let gateway = McpGateway::new_with_remote_access(
         servers,
         policies,
         base.join("cache").join("mcp"),
         run_dir.artifacts_dir(),
         Some(sink),
+        run_plan.remote_allowed,
     )?
-    .with_argument_constraints(run_plan.argument_constraints.clone())?;
+    .with_argument_constraints(
+        run_plan
+            .argument_constraints
+            .iter()
+            .filter(|(grant, _)| run_plan.remote_allowed || grant.starts_with("local."))
+            .map(|(grant, schema)| (grant.clone(), schema.clone()))
+            .collect(),
+    )?;
     #[cfg(feature = "hosted")]
-    let gateway = if let Some(config) = &run_plan.configuration {
+    let gateway = if let Some(config) = run_plan
+        .configuration
+        .as_ref()
+        .filter(|_| run_plan.remote_allowed)
+    {
         gateway.with_hosted_read_grants(crate::configuration::validate_hosted_slots(
             &run_plan.plan,
             &run_plan.registry,
@@ -1877,7 +2079,6 @@ fn spawn_with_diagnostic(
     android_admission: Option<crate::sharing::AndroidFlowAdmission>,
 ) -> Result<SpawnedRun> {
     let requested_at = trace::boottime_ns();
-    collect_disposable_cache(&base);
     let start_model_check = mode == StartMode::ModelCheck;
     let saved_check = resume_run_id
         .as_ref()
@@ -1952,6 +2153,10 @@ fn spawn_with_diagnostic(
     let (mut run_plan, setup) = load_run_plan(&bundle_base, &flow_sha, installation.as_deref())?;
     let plan_loaded = trace::boottime_ns();
     if let Some(admission) = &android_admission {
+        anyhow::ensure!(
+            admission.attempt.is_some() == admission.operator_remote_allowed.is_some(),
+            "operator attempt requires an explicit owner permission"
+        );
         if admission.record_tool_calls {
             anyhow::ensure!(
                 has_recordable_tools(&run_plan.plan, &run_plan.registry),
@@ -1964,13 +2169,11 @@ fn spawn_with_diagnostic(
         );
     }
     if let Some(id) = &resume_run_id {
-        match fs::read_to_string(base.join("runs").join(id).join("android-flow-identity")) {
-            Ok(saved) => anyhow::ensure!(
-                saved == run_plan.installation_sha256,
+        if let Some(identity) = crate::sharing::android_run_identity(&base.join("runs").join(id))? {
+            anyhow::ensure!(
+                identity.installation == run_plan.installation_sha256,
                 "the installed flow differs from the original Android bundle"
-            ),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
-            Err(error) => return Err(error.into()),
+            );
         }
     }
     if let Some((_, manifest)) = expected_check {
@@ -2150,6 +2353,41 @@ fn spawn_with_diagnostic(
         None => RunDir::under(&base),
     };
     let run_id = run_dir.run_id().to_string();
+    let operator_receipt = if resume_run_id.is_some() {
+        crate::sharing::OperatorReceipt::load(
+            run_dir.path(),
+            &run_id,
+            &flow_sha,
+            &run_plan.installation_sha256,
+            !declared_remote(&run_plan.plan),
+        )?
+    } else {
+        android_admission.as_ref().and_then(|admission| {
+            admission
+                .attempt
+                .as_ref()
+                .zip(admission.operator_remote_allowed)
+                .map(|(attempt, allowed)| {
+                    crate::sharing::OperatorReceipt::new(
+                        &run_id,
+                        &flow_sha,
+                        &admission.installation,
+                        attempt,
+                        allowed,
+                    )
+                })
+        })
+    };
+    run_plan.remote_allowed = operator_receipt
+        .as_ref()
+        .is_none_or(|receipt| receipt.remote_allowed);
+    if run_plan.remote_allowed {
+        collect_disposable_cache(&base);
+    }
+    anyhow::ensure!(
+        operator_receipt.is_none() || (source_association.is_none() && !model_check),
+        "operator permission requires an ordinary Android run"
+    );
     if let Some(source) = &mut source_association {
         if resume_run_id.is_some() {
             if source["nativeRunId"].as_str() != Some(run_id.as_str()) {
@@ -2239,10 +2477,10 @@ fn spawn_with_diagnostic(
     let retain_initial_inputs = || -> Result<()> {
         run_dir.create_dirs()?;
         if let Some(admission) = &android_admission {
-            trollm_core::artifacts::write_private_atomic(
+            crate::sharing::save_android_run_identity(
                 run_dir.path(),
-                "android-flow-identity",
-                admission.installation.as_bytes(),
+                &admission.installation,
+                admission.operator_remote_allowed,
             )?;
             if let Some(attempt) = &admission.attempt {
                 trollm_core::artifacts::write_private_atomic(
@@ -2251,6 +2489,9 @@ fn spawn_with_diagnostic(
                     attempt.as_bytes(),
                 )?;
             }
+        }
+        if let Some(receipt) = &operator_receipt {
+            receipt.save(run_dir.path())?;
         }
         if let Some(shared_files) = &shared_files {
             shared_files.adopt(run_dir.path())?;
@@ -2363,6 +2604,8 @@ fn spawn_with_diagnostic(
         activity: Mutex::new(Some(RunActivityApi::Starting)),
         preparation_activity: Mutex::new(HashMap::new()),
         pause_requested: AtomicBool::new(false),
+        foreground_generation: AtomicU64::new(next_foreground_generation()),
+        foreground_pause_generation: AtomicU64::new(0),
         gate: Mutex::new(PauseGate::default()),
         gate_cond: Condvar::new(),
         status: status.clone(),
@@ -2382,12 +2625,16 @@ fn spawn_with_diagnostic(
         ))
     });
     let handle = Arc::new(RunHandle {
+        initial_foreground_generation: resume_run_id
+            .is_none()
+            .then(|| control.foreground_generation.load(Ordering::SeqCst)),
         status,
         control: control.clone(),
         cmd: Mutex::new(Some(tx)),
         run_dir: run_dir.path().to_path_buf(),
         diagnostic: diagnostic.clone(),
         model_check,
+        operator_receipt: operator_receipt.clone(),
     });
 
     if resume_run_id.is_none() {
@@ -2402,6 +2649,19 @@ fn spawn_with_diagnostic(
             .create_new(true)
             .open(run_dir.events_path())
             .context("creating run event log")?;
+    } else if let Some(receipt) = &operator_receipt {
+        // Upgrade the local-only disposition of old local operator runs before
+        // any reconstructed worker can start. Existing receipts stay immutable.
+        if crate::sharing::android_run_identity(run_dir.path())?
+            .is_some_and(|identity| identity.operator_remote_allowed.is_none())
+        {
+            receipt.save(run_dir.path())?;
+            crate::sharing::save_android_run_identity(
+                run_dir.path(),
+                &run_plan.installation_sha256,
+                Some(receipt.remote_allowed),
+            )?;
+        }
     }
 
     let thread_control = control.clone();
@@ -3052,6 +3312,13 @@ impl RunRegistry {
         state.prune();
     }
 
+    pub(crate) fn try_get(&self, run_id: &str) -> Result<Option<Arc<RunHandle>>> {
+        self.state
+            .try_lock()
+            .map(|state| state.runs.get(run_id).cloned())
+            .map_err(|_| anyhow!("worker registry unavailable"))
+    }
+
     pub fn get(&self, run_id: &str) -> Option<Arc<RunHandle>> {
         let mut state = self.state.lock().unwrap();
         state.prune();
@@ -3070,13 +3337,10 @@ impl RunRegistry {
     pub fn has_active(&self) -> bool {
         let mut state = self.state.lock().unwrap();
         state.prune();
-        state.runs.values().any(|handle| {
-            handle.control.worker_active()
-                && matches!(
-                    *handle.status.lock().unwrap(),
-                    RunPhase::Running | RunPhase::Paused { .. }
-                )
-        })
+        state
+            .runs
+            .values()
+            .any(|handle| handle.control.worker_active())
     }
 }
 
@@ -3668,6 +3932,7 @@ mod regression_tests {
         let run_dir = RunDir::under(&base.0);
         fs::create_dir_all(run_dir.path()).unwrap();
         let run_plan = |plan_source: &str| RunPlan {
+            remote_allowed: true,
             record_tool_calls: false,
             installation_sha256: String::new(),
             anonymous_connections: Default::default(),
@@ -3709,6 +3974,7 @@ mod regression_tests {
                 "    onVerified: done\n    onError: { retry: 1, backoffS: 300, then: done }",
             );
         let run_plan = RunPlan {
+            remote_allowed: true,
             record_tool_calls: false,
             installation_sha256: String::new(),
             anonymous_connections: Default::default(),
@@ -3829,6 +4095,7 @@ mod regression_tests {
         let run_id = run_dir.run_id().to_string();
         let run_path = run_dir.path().to_path_buf();
         let run_plan = RunPlan {
+            remote_allowed: true,
             record_tool_calls: false,
             installation_sha256: String::new(),
             anonymous_connections: Default::default(),
@@ -3915,6 +4182,8 @@ mod regression_tests {
             activity: Mutex::new(Some(RunActivityApi::Starting)),
             preparation_activity: Mutex::new(HashMap::new()),
             pause_requested: AtomicBool::new(false),
+            foreground_generation: AtomicU64::new(next_foreground_generation()),
+            foreground_pause_generation: AtomicU64::new(0),
             gate: Mutex::new(PauseGate::default()),
             gate_cond: Condvar::new(),
             status: status.clone(),
@@ -3922,15 +4191,232 @@ mod regression_tests {
         let (tx, rx) = channel();
         (
             Arc::new(RunHandle {
+                initial_foreground_generation: Some(
+                    control.foreground_generation.load(Ordering::SeqCst),
+                ),
                 status,
                 control,
                 cmd: Mutex::new(Some(tx)),
                 run_dir: PathBuf::new(),
                 diagnostic: None,
                 model_check: false,
+                operator_receipt: None,
             }),
             rx,
         )
+    }
+
+    #[test]
+    fn foreground_recovery_is_nonblocking_and_cannot_pause_a_newer_resume() {
+        let (handle, _) = handle();
+        let initial = handle.foreground_status(None, false);
+        assert_eq!(initial.state, ForegroundWorkerState::Active);
+        assert!(initial.generation.is_some());
+        let guard = handle.status.lock().unwrap();
+        assert_eq!(
+            handle.foreground_status(initial.generation, true).state,
+            ForegroundWorkerState::Unknown
+        );
+        drop(guard);
+        assert!(
+            handle.control.pause_pending(),
+            "pause signal survives a locked phase"
+        );
+        assert_eq!(
+            handle.foreground_status(initial.generation, true).state,
+            ForegroundWorkerState::Active
+        );
+        assert!(handle.control.pause_pending());
+        handle.resume();
+        assert!(!handle.control.pause_pending());
+        assert_eq!(
+            handle.foreground_status(initial.generation, true).state,
+            ForegroundWorkerState::Stale
+        );
+        assert!(!handle.control.pause_pending());
+        *handle.status.lock().unwrap() = RunPhase::Succeeded;
+        let registry = RunRegistry::default();
+        registry.insert("worker".into(), handle.clone());
+        assert!(
+            registry.has_active(),
+            "terminal publication must not lose worker ownership"
+        );
+        drop(WorkerGuard(handle.control.clone()));
+        assert_eq!(
+            handle.foreground_status(None, false).state,
+            ForegroundWorkerState::Inactive
+        );
+        assert!(!registry.has_active());
+        let guard = registry.state.lock().unwrap();
+        assert!(registry.try_get("worker").is_err());
+        drop(guard);
+    }
+
+    #[test]
+    fn hung_live_projection_does_not_block_generation_scoped_pause_or_resume() {
+        const ID: &str = "00000000-0000-0000-0000-000000000079";
+        let base = TrustTestDir::new("stalled-live-foreground-projection");
+        let rt = crate::TrollmRuntime::new(base.0.to_string_lossy().into_owned(), None).unwrap();
+        let (handle, _) = handle();
+        rt.runs.insert(ID.into(), handle.clone());
+        let initial = rt
+            .initial_foreground_generation(ID.into())
+            .unwrap()
+            .unwrap();
+        let projection = handle.control.observation.lock().unwrap();
+        let (entered, started) = channel();
+        let (done, finished) = channel();
+        let reader = rt.clone();
+        let thread = std::thread::spawn(move || {
+            entered.send(()).unwrap();
+            done.send(reader.observe_run(ID.into(), 0)).unwrap();
+        });
+        started.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(matches!(
+            finished.recv_timeout(Duration::from_millis(50)),
+            Err(RecvTimeoutError::Timeout)
+        ));
+        // The actual evidence reader remains blocked. Also hold admission and
+        // phase locks to prove neither can delay the atomic pause signal.
+        let admission = rt.resume_lock.lock().unwrap();
+        let phase = handle.status.lock().unwrap();
+        assert_eq!(
+            rt.foreground_worker_status(ID.into(), false, Some(initial), true)
+                .unwrap()
+                .state,
+            ForegroundWorkerState::Unknown
+        );
+        assert!(handle.control.pause_pending());
+        assert_eq!(
+            rt.initial_foreground_generation(ID.into()).unwrap(),
+            Some(initial)
+        );
+        drop(phase);
+        drop(admission);
+        // Explicit Resume succeeds even while the old projection read is held.
+        let renewed = rt.resume_foreground(ID.into()).unwrap().unwrap();
+        assert!(renewed > initial);
+        assert_eq!(
+            rt.initial_foreground_generation(ID.into()).unwrap(),
+            Some(initial)
+        );
+        for stale in [Some(initial), None] {
+            let state = rt
+                .foreground_worker_status(ID.into(), false, stale, true)
+                .unwrap()
+                .state;
+            assert!(matches!(
+                state,
+                ForegroundWorkerState::Stale | ForegroundWorkerState::Unknown
+            ));
+            assert!(!handle.control.pause_pending());
+        }
+        assert_eq!(
+            rt.foreground_worker_status(ID.into(), false, Some(renewed), true)
+                .unwrap()
+                .state,
+            ForegroundWorkerState::Active
+        );
+        assert!(handle.control.pause_pending());
+        drop(projection);
+        finished
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap()
+            .unwrap();
+        thread.join().unwrap();
+    }
+
+    #[test]
+    fn persistent_projection_failure_can_pause_and_explicitly_cancel_the_original_worker() {
+        const ID: &str = "00000000-0000-0000-0000-000000000080";
+        let base = TrustTestDir::new("unreadable-project-cancel");
+        let rt = crate::TrollmRuntime::new(base.0.to_string_lossy().into_owned(), None).unwrap();
+        let (handle, _commands) = handle();
+        rt.runs.insert(ID.into(), handle.clone());
+        let generation = rt
+            .initial_foreground_generation(ID.into())
+            .unwrap()
+            .unwrap();
+        handle.control.observation.lock().unwrap().report_error =
+            Some("synthetic projection failure".into());
+        assert!(rt.observe_run(ID.into(), 0).is_err());
+        assert_eq!(
+            rt.foreground_worker_status(ID.into(), false, Some(generation), true)
+                .unwrap()
+                .state,
+            ForegroundWorkerState::Active
+        );
+        let control = handle.control.clone();
+        let worker = std::thread::spawn(move || {
+            let _guard = WorkerGuard(control.clone());
+            assert!(
+                control.before_boundary().is_err(),
+                "explicit cancellation must end the hold"
+            );
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while rt
+            .foreground_worker_status(ID.into(), false, Some(generation), false)
+            .unwrap()
+            .state
+            != ForegroundWorkerState::Paused
+        {
+            assert!(
+                Instant::now() < deadline,
+                "worker did not acknowledge cooperative pause"
+            );
+            std::thread::yield_now();
+        }
+        assert!(rt.observe_run(ID.into(), 0).is_err());
+        assert_eq!(
+            rt.cancel_foreground_worker(ID.into(), generation).unwrap(),
+            ForegroundWorkerState::Active
+        );
+        worker.join().unwrap();
+        assert_eq!(
+            rt.foreground_worker_status(ID.into(), false, Some(generation), false)
+                .unwrap()
+                .state,
+            ForegroundWorkerState::Inactive
+        );
+        assert!(!rt.has_active_run());
+        let replacement = self::handle();
+        rt.runs.insert(ID.into(), replacement.0.clone());
+        assert_eq!(
+            rt.cancel_foreground_worker(ID.into(), generation).unwrap(),
+            ForegroundWorkerState::Stale
+        );
+        assert!(!replacement.0.control.is_cancelled());
+    }
+
+    #[test]
+    fn independent_cancel_records_the_same_control_marker_only_after_generation_validation() {
+        let (handle, _commands) = handle();
+        let labels = Arc::new(Mutex::new(Vec::new()));
+        let observed = labels.clone();
+        let sink: trace::Sink = Arc::new(move |boundary| {
+            if let Some(label) = boundary.identity.label {
+                observed.lock().unwrap().push(label);
+            }
+        });
+        assert!(handle.control.timeline.set(sink).is_ok());
+        let initial = handle.foreground_generation();
+        let current = handle.resume_foreground().unwrap();
+        labels.lock().unwrap().clear();
+        assert_eq!(
+            handle.cancel_foreground(initial),
+            ForegroundWorkerState::Stale
+        );
+        assert!(labels.lock().unwrap().is_empty());
+        assert!(!handle.control.is_cancelled());
+        assert_eq!(
+            handle.cancel_foreground(current),
+            ForegroundWorkerState::Active
+        );
+        assert!(handle.control.is_cancelled());
+        if trace::boottime_ns().is_some() {
+            assert_eq!(*labels.lock().unwrap(), vec!["Cancel requested"]);
+        }
     }
 
     #[test]
@@ -4373,11 +4859,12 @@ mod regression_tests {
                 }
                 let constructions = AtomicU64::new(0);
                 for _ in 0..2 {
-                    rt.resume_or_reconstruct(id.clone(), || {
-                        constructions.fetch_add(1, Ordering::SeqCst);
-                        Ok(handle().0)
-                    })
-                    .unwrap();
+                    let _ = rt
+                        .resume_or_reconstruct(id.clone(), || {
+                            constructions.fetch_add(1, Ordering::SeqCst);
+                            Ok(handle().0)
+                        })
+                        .unwrap();
                 }
                 assert_eq!(constructions.load(Ordering::SeqCst), 1);
                 assert!(rt.runs.get(&id).unwrap().control.worker_active());
@@ -5689,8 +6176,9 @@ nodes:
             Err(RecvTimeoutError::Timeout)
         );
         release.send(()).unwrap();
-        first.join().unwrap().unwrap();
-        second.join().unwrap().unwrap();
+        let first_generation = first.join().unwrap().unwrap().unwrap();
+        let second_generation = second.join().unwrap().unwrap().unwrap();
+        assert!(second_generation > first_generation);
         assert!(
             blocked,
             "concurrent resume bypassed reconstruction serialization"

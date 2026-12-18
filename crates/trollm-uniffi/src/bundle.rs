@@ -94,32 +94,11 @@ fn install_bundle_revision(base: &Path, bytes: &[u8], source: bool) -> Result<In
     if staging.exists() {
         fs::remove_dir_all(&staging)?;
     }
-    for entry in &entries {
-        let dest = staging.join(&entry.path);
-        if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(&dest, &entry.data)?;
-    }
-
-    // Fail closed on core validation: plan (incl. flowRef subflows, resolved
-    // from the staged siblings) + registry (prompts resolve in the staged dir).
-    let validation = (|| -> Result<(ExecutionPlan, TaskRegistry)> {
-        let (plan, registry) = validate_materialized_bundle(&staging, &manifest)?;
-        // New imports follow the authored provenance shape. Existing installed
-        // bundles (including identical reinstalls above) keep the v1 read path.
-        trollm_core::validate::validate_authoring_provenance(&plan, &registry)
-            .map_err(|e| anyhow!(e.to_string()))?;
-        trollm_core::validate::validate_plan(&plan).map_err(|e| anyhow!(e.to_string()))?;
-        trollm_core::validate::validate_with_registry(&plan, &registry)
-            .map_err(|e| anyhow!(e.to_string()))?;
-        Ok((plan, registry))
-    })();
-    let (plan, _registry) = match validation {
-        Ok(ok) => ok,
-        Err(e) => {
+    let plan = match stage_and_validate(&staging, &entries, &manifest) {
+        Ok(plan) => plan,
+        Err(error) => {
             fs::remove_dir_all(&staging).ok();
-            return Err(e.context("bundle plan failed core validation"));
+            return Err(error.context("bundle plan failed core validation"));
         }
     };
 
@@ -134,6 +113,8 @@ fn install_bundle_revision(base: &Path, bytes: &[u8], source: bool) -> Result<In
 
     fs::create_dir_all(&bundles_dir)?;
     fs::rename(&staging, &final_dir)?;
+    sync_directory(&bundles_dir)?;
+    sync_directory(base)?;
 
     if !source {
         publish_pins(base, &by_path)?;
@@ -151,6 +132,74 @@ fn install_bundle_revision(base: &Path, bytes: &[u8], source: bool) -> Result<In
     out.flow_version = plan.version;
     out.signature_status = signature_status;
     Ok(out)
+}
+
+/// Validate an archive without publishing its directory or discovery pins.
+/// Staging is private and used only while holding the ordinary install lock.
+pub(crate) fn preflight_personal_bundle(base: &Path, bytes: &[u8]) -> Result<()> {
+    let entries = tar::extract(bytes)?;
+    let (manifest, files) = trollm_flow::archive::verify(&entries)?;
+    let root = hex_sha256(files[&manifest.entry_flow]);
+    let installation = hex_sha256(files[MANIFEST_NAME]);
+    let final_dir = base.join("bundles").join(&root);
+    if final_dir.exists() {
+        if hex_sha256(&fs::read(final_dir.join(MANIFEST_NAME))?) != installation {
+            bail!("a different bundle is already installed for flow sha256 {root}");
+        }
+        validate_materialized_bundle(&final_dir, &manifest)?;
+    }
+    let staging = base.join("personal-review").join("validation");
+    if staging.exists() {
+        fs::remove_dir_all(&staging)?;
+    }
+    let result = stage_and_validate(&staging, &entries, &manifest);
+    if staging.exists() {
+        fs::remove_dir_all(&staging)?;
+    }
+    result?;
+    Ok(())
+}
+
+fn stage_and_validate(
+    staging: &Path,
+    entries: &[tar::TarEntry],
+    manifest: &BundleManifest,
+) -> Result<ExecutionPlan> {
+    use std::io::Write;
+    for entry in entries {
+        let dest = staging.join(&entry.path);
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut file = fs::File::create(&dest)?;
+        file.write_all(&entry.data)?;
+        file.sync_all()?;
+    }
+    // Make every directory entry durable before publishing the staged tree.
+    sync_tree(staging)?;
+    let (plan, registry) = validate_materialized_bundle(staging, manifest)?;
+    trollm_core::validate::validate_authoring_provenance(&plan, &registry)
+        .map_err(|e| anyhow!(e.to_string()))?;
+    trollm_core::validate::validate_plan(&plan).map_err(|e| anyhow!(e.to_string()))?;
+    trollm_core::validate::validate_with_registry(&plan, &registry)
+        .map_err(|e| anyhow!(e.to_string()))?;
+    Ok(plan)
+}
+
+fn sync_tree(dir: &Path) -> Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            sync_tree(&entry.path())?;
+        }
+    }
+    sync_directory(dir)
+}
+
+pub(crate) fn sync_directory(dir: &Path) -> Result<()> {
+    #[cfg(unix)]
+    fs::File::open(dir)?.sync_all()?;
+    Ok(())
 }
 
 fn publish_pins(base: &Path, by_path: &BTreeMap<String, &[u8]>) -> Result<()> {

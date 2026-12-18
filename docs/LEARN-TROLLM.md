@@ -48,12 +48,41 @@ value from it to the next step is a **binding**. You can see this in
 `right` comes from the budget field, and the operation is fixed to
 `compare`. [Task registry](../flows/starters/check-total/check-total.tasks.yaml) · [Direct tool execution](DIRECT-TOOL-EXECUTION.md)
 
+## Make, run and revise a personal text flow
+
+In 2.4, open **Manage flows → Create from example** on the phone. Choose
+**Make a copy** under **Summarize text** and name it Meeting action items.
+Try these instructions with a short sample note.
+
+> List each action, its owner and due date. If a detail is missing, write
+> “unspecified”.
+
+For example, Maya will send the slides by Friday. Ben will book a room.
+Preview the template with that note, choose **Try on this phone** and review
+the exact revision, model and permissions. Choose **Install and open setup**,
+enter the note and tap **Start run** when the model is ready.
+
+Check that the answer includes Friday for Maya and an unspecified due date
+for Ben. In **Run history**, open that result and select **Edit this revision**.
+Change one instruction, install the reviewed revision and run the same note.
+Compare both saved answers. Each history entry retains its original revision,
+and **Make active** changes which personal copy the library and shared text
+use by default.
+
+The embedded editor works offline, and the text flow can run offline after
+its model download is verified. The editor covers one model task with
+text input and a prose result. Use source authoring for a graph with tools,
+advanced bindings or alternative routes. [Try the meeting example](FLOW-EDITOR.md)
+
 ## Try a change
 
-Give the flow two new prices and predict the answer before you run it. To
+Return to **Check a total**. Give it two new prices and predict the answer
+before you run it. To
 compare a changed prompt on the *same* observations, enable **Save tool
-calls and results** on a fresh 2.1 run. On a workstation, exact replay
-can give the revised flow its original calculator responses. If it asks for
+calls and results** on a fresh run with 2.1 or later. In 2.4, review the
+retained arguments and results from the stopped run before saving its ZIP.
+On a workstation, exact replay can give the revised flow its original
+calculator responses. If it asks for
 different numbers, replay stops at that call and shows the difference.
 [Record and replay a flow](RECORDED-TOOL-REPLAY.md)
 
@@ -73,8 +102,8 @@ choice. [Example with alternative routes](ADAPTIVE-FLOWS.md)
 | What the model is asked to do | [The prompt files](../flows/starters/check-total/prompts/) named in the registry |
 | The input fields, default models and connection settings shown on Android | [The setup file](../flows/starters/check-total/setup.json) |
 
-For a first edit, change a registry-linked prompt and rebuild the bundle.
-The `.tar` contains the plan, registry, prompts and a manifest of their
+For a first source edit, change a registry-linked prompt and rebuild the
+bundle. The `.tar` contains the plan, registry, prompts and a manifest of their
 checksums. Import the rebuilt bundle from **Manage flows**. The plan’s
 `input.promptTemplate` field is reserved, so put changes to the wording in
 the prompt file. [Edit and package a starter prompt](FLOW-AUTHORING.md#make-one-small-change-to-an-existing-starter)
@@ -91,6 +120,28 @@ page in a browser on another computer. A connected flow sends its tool requests
 to the service you configured. If an interrupted tool call may already have
 changed something there, check the destination before retrying the write.
 [Browser setup](INSTALL-ANDROID.md#browser-workflows) · [Your data on Android](ANDROID-DATA.md)
+
+In 2.4, an owner can enable single-flow mode with remote tools off. If the
+flow reaches a local route it can complete. A required or attempted remote
+tool stops the run with a permission explanation before contacting a service.
+Only an owner-approved new run can use a changed permission.
+[Prepare a flow for an operator](ANDROID-FLOW-SHARING.md#prepare-one-flow-for-an-operator)
+
+The optional **Send to phone** connection retrieves personal revisions
+from your own HTTPS workspace. Review each publication before installing.
+The same phone can edit and run its installed copies locally when the
+workspace is disconnected. [Pair and retrieve personal revisions](PERSONAL-PAIRING.md)
+
+## Look at timing as well as answers
+
+Choose **Save extra run details → Measurements only** before running the
+calculator or your summary. Open the stopped run from **Run history**.
+In 2.4, **View in Perfetto** loads the full viewer inside the app, including
+offline. Look at model loading, prefill, decoding, the first sampled token
+and available hardware readings. **View timeline** stays available as a
+compact summary. The trace identifies measured intervals, available samples
+and gaps. Use the same input and generation settings when comparing runs.
+[Record and inspect a trace](PERFETTO.md)
 
 ## Where to go next
 

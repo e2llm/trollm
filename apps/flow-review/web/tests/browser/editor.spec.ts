@@ -1,3 +1,4 @@
+import { checkEditorIntroduction } from "./editor-layout";
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -37,6 +38,7 @@ test("phone editing, local drafts, preview, model switch and immutable bundle re
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBe(360);
   await fits();
+  await checkEditorIntroduction(page);
   await page.getByRole("button", { name: "Make a copy" }).click();
   await page.getByLabel("Flow name").fill("Meeting action items");
   await page.getByLabel("Input label").fill("Meeting note");

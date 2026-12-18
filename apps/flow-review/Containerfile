@@ -1,8 +1,7 @@
 # Build from repository root. No Android SDK, inference backend or model files.
 ARG NODE_IMAGE=docker.io/library/node:22.22.2-bookworm-slim@sha256:9f6d5975c7dca860947d3915877f85607946403fc55349f39b4bc3688448bb6e
 ARG RUST_IMAGE=docker.io/library/rust:1.90.0-bookworm@sha256:3914072ca0c3b8aad871db9169a651ccfce30cf58303e5d6f2db16d1d8a7e58f
-ARG CC_RUNTIME_IMAGE=gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
-ARG RUNTIME_IMAGE=gcr.io/distroless/base-nossl-debian13:nonroot@sha256:a6d287ece9070d33e24682f426e24c95f3ee30ca5a5ffc0826d6be87aba0441b
+ARG RUNTIME_IMAGE=docker.io/chainguard/glibc-dynamic:latest@sha256:1b4cf2ab0f4b5757fa656026cc2aec75a823fd535f22aca7dc55249ffc3ed4d2
 FROM ${RUST_IMAGE} AS server
 WORKDIR /src
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
@@ -56,20 +55,16 @@ RUN npm run audit:prebuild && npm run build && npm run audit:final && test -n TR
     && test -s dist/assets/trollm_fuzz-*.webp \
     && test "$(sha256sum src/trollm_fuzz.webp | cut -d' ' -f1)" = "$(sha256sum dist/assets/trollm_fuzz-*.webp | cut -d' ' -f1)"
 
-# The Rust TLS stack does not link OpenSSL/zlib. Retain only its required
-# compiler runtime from the maintained cc image, including package/license data.
-FROM ${CC_RUNTIME_IMAGE} AS compiler-runtime
+# The GNU-linked server uses the coherent glibc/loader/libgcc runtime and
+# public CA bundle supplied by this pinned image. Keep its package database
+# and per-package SPDX records intact.
 FROM ${RUNTIME_IMAGE}
 ARG SOURCE_REVISION=unknown
 LABEL org.opencontainers.image.source="https://github.com/e2llm/trollm" \
     org.opencontainers.image.revision="${SOURCE_REVISION}" \
     org.opencontainers.image.description="trollm Flow Editor, package review and local Perfetto viewer" \
     org.opencontainers.image.licenses="Apache-2.0"
-COPY --from=compiler-runtime /usr/lib/x86_64-linux-gnu/libgcc_s.so.1 /usr/lib/x86_64-linux-gnu/libgcc_s.so.1
-COPY --from=compiler-runtime /var/lib/dpkg/status.d/libgcc-s1* /var/lib/dpkg/status.d/
-COPY --from=compiler-runtime /var/lib/dpkg/status.d/gcc-14-base* /var/lib/dpkg/status.d/
-COPY --from=compiler-runtime /usr/share/doc/gcc-14-base/ /usr/share/doc/gcc-14-base/
-COPY --from=compiler-runtime /usr/share/doc/libgcc-s1 /usr/share/doc/libgcc-s1
+COPY licenses/runtime/ /usr/share/licenses/trollm-runtime/
 WORKDIR /app
 COPY --from=server /out/packages/ /packages/
 COPY --from=server /src/target/x86_64-unknown-linux-gnu/release/trollm-flow-review /app/trollm-flow-review
@@ -77,7 +72,8 @@ COPY LICENSE THIRD_PARTY_NOTICES.md /app/
 COPY --from=server /out/notices/ /app/notices/
 COPY --from=web /src/apps/flow-review/web/dist/ /app/web/
 USER 10001:10001
-ENV FLOW_REVIEW_BIND=0.0.0.0:8080 \
+ENV LANG=C.UTF-8 \
+    FLOW_REVIEW_BIND=0.0.0.0:8080 \
     FLOW_REVIEW_PACKAGES=/packages \
     FLOW_REVIEW_STATIC=/app/web \
     FLOW_REVIEW_TEMP=/tmp/trollm-flow-review

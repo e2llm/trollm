@@ -138,6 +138,9 @@ class WorkerHardwareTest(unittest.TestCase):
         del ordinary["modelCalls"][0]["diagnostics"]["traceCallId"]
         ordinary.pop("hardwareProfile")
         validator.validate(ordinary)
+        # Historical build metadata is a private worker checkpoint sibling,
+        # not a newly exported v1 evidence field.
+        self.assertFalse(validator.is_valid(ordinary | {"buildIdentity": {"format": "trollm.android-build-identity.v1"}}))
         native = json.loads((Path(__file__).parent / "fixtures/android-model-check-stub-v1.json").read_bytes())
         validator.validate(native)
         for extra in ({"casePackSha256": "a" * 64, "evaluationCaseIds": ["a"]},
@@ -150,8 +153,8 @@ class WorkerHardwareTest(unittest.TestCase):
         schema = json.loads(schema_path.read_bytes())
         validator = Draft202012Validator(schema["properties"]["device"])
         doc = checkpoint()
-        for package in ("com.trollm.app", "com.trollm.app.diagnostic", "com.trollm.app.diagnostic.trial",
-                        "com.trollm.app.diagnostic.rc"):
+        for package in ("com.trollm.app", "com.trollm.app.preview", "com.trollm.app.diagnostic",
+                        "com.trollm.app.diagnostic.trial", "com.trollm.app.diagnostic.rc"):
             with self.subTest(package=package):
                 doc["device"]["applicationId"] = package
                 validator.validate(doc["device"])

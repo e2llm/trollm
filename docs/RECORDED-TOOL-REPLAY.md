@@ -20,19 +20,55 @@ revised graph.
    **Start run**, select **Save tool calls and results**. This is a separate
    choice from saving model prompts and replies.
 2. When the run ends, reopen it from **Run history** and tap **Review tool
-   recording**. Keep the displayed journal SHA-256 separately so you can
-   check the copy on your workstation.
-3. Choose **Save ZIP** and a private destination. The ZIP contains the
-   original journal and the tool arguments, results and artifacts it
-   references. Those can include the text of a private page or record.
-4. Transfer the ZIP to your workstation. Set `SOURCE` to a new private
-   directory and `JOURNAL_SHA256` to the hash shown on the phone.
+   recording**. The dialog shows the file count, size and journal SHA-256.
+   Keep that digest separately in a trusted location so you can verify your
+   recording on the workstation. In single-flow mode, use **Owner exit**
+   and confirm the screen lock to return to ordinary history.
+3. In 2.4, choose **Reveal arguments and result** for an individual call, and
+   **Reveal saved result artifact** to inspect one of its saved files.
+   Use **Hide call details** to return to the list. The 2.3.0 dialog showed
+   the file count, size and digest only. Review the contents for private data.
+4. Choose **Save ZIP** and a private local destination. The ZIP includes the
+   original journal and its verified tool evidence, including complete retained
+   values beyond the preview limits and binary files.
+5. Transfer the ZIP to your workstation. Set `SOURCE` to a new private
+   directory and `JOURNAL_SHA256` to the digest you kept from the phone.
 
 ```sh
 SOURCE="$PWD/recorded-run"
 mkdir -m 700 "$SOURCE"
 unzip -q /private/trollm-tool-recording-RUN_ID.zip -d "$SOURCE"
 ```
+
+The 2.4 recording review shows 12 calls per page with **Previous** and
+**Next**, up to 4,096 call rows. Additional rows are identified as omitted
+from the preview. Each text reveal shows up to 8 KiB of valid UTF-8 and
+indicates truncation, empty data, binary material or an unavailable capture.
+The source recording admits files up to 16 MiB each, up to 128 MiB of
+referenced tool evidence across at most 4,096 files, plus a journal up to
+32 MiB. A failed or incomplete original call may have missing evidence.
+The ZIP staging limit is 164 MiB. Allow space for the temporary ZIP and
+your destination copy.
+
+Review and local saving work offline with a completed recording already
+on your phone. The app keeps previews in the current review screen and
+excludes the revealed content from saved UI state, diagnostic events
+and telemetry. The ZIP is staged privately, with every reviewed entry
+and the journal checked by length and SHA-256 again before publication.
+If verification fails, the app closes the review. Inspect the source run
+before opening the review again. If the app has lost your review while the document
+picker was open, review again before saving. A failed destination write
+may leave an incomplete file if the document provider cannot remove or
+empty it. Check the chosen location before retrying.
+
+The journal pin is a consistency check for the bytes you reviewed, so
+keep it independent of the transferred ZIP. The preview is limited in
+size and the ZIP can contain private content in tool calls, evidence
+and the journal, including credentials embedded in arguments or returned
+text. Choose a trusted local document location, check the complete
+archive before forwarding it, and keep access restricted on the
+workstation. [Data on Android](ANDROID-DATA.md) ·
+[Saving tool evidence](ANDROID-FLOW-SHARING.md#saving-tool-evidence-on-android)
 
 ### Start from the Linux desktop
 

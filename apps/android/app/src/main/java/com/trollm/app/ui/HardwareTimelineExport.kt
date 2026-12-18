@@ -131,6 +131,7 @@ internal fun HardwareTimelineExport(runtime: TrollmRuntime, runId: String, activ
         if (workers.isNotEmpty()) {
             Text("Includes run and step IDs, tool names, model digests, timings and device readings from all recorded workers.")
             TimelineButton(runId, enabled) { runtime.runTimelineSummary(runId) }
+            PerfettoViewerButton(runId, enabled, coverage) { runtime.openRunPerfetto(runId) }
             SecondaryAction("Save Perfetto trace…", enabled = enabled, onClick = {
                 pendingRun = runId
                 saveTrace.launch("trollm-$runId.pftrace")

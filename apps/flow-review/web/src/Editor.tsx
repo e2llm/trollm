@@ -1,3 +1,4 @@
+import { canPublish, PhoneDialog } from "./SendToPhone";
 import { useEffect, useRef, useState } from "react";
 import {
   call,
@@ -11,6 +12,7 @@ import {
   type Settings,
 } from "./editor";
 import fuzz from "./trollm_fuzz.webp";
+import { embedded, nativeReady, nativeRequest } from "./android-editor";
 
 type Project = Draft & Opened;
 type SaveState = "clean" | "pending" | "saved" | "failed";
@@ -58,6 +60,9 @@ export function Editor() {
   const [save, setSave] = useState<SaveState>("clean");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [phone, setPhone] = useState<
+    (Saved & { authoredBase: string | null }) | "manage"
+  >();
   const [sample, setSample] = useState("");
   const [preview, setPreview] = useState("");
   const [previewError, setPreviewError] = useState("");
@@ -67,6 +72,7 @@ export function Editor() {
   const latest = useRef(0);
   const [remove, setRemove] = useState<string>();
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const openingNative = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -86,24 +92,36 @@ export function Editor() {
   useEffect(() => {
     if (!project || save !== "pending") return;
     const epoch = ++latest.current;
-    const { key, id, base, settings, savedAt } = project;
-    const draft = { key, id, base, settings, savedAt };
-    const timer = window.setTimeout(() => {
-      drafts
-        .put(draft)
-        .then(() => {
-          if (latest.current !== epoch) return;
-          setList((rows) => [draft, ...rows.filter((r) => r.key !== key)]);
-          setSave("saved");
-          setStorageIssue(false);
-        })
-        .catch(() => {
-          if (latest.current === epoch) {
-            setSave("failed");
-            setStorageIssue(true);
-          }
-        });
-    }, 200);
+    const { key, id, base, baseInstallation, authoredBase, settings, savedAt } =
+      project;
+    const draft = {
+      key,
+      id,
+      base,
+      baseInstallation,
+      authoredBase,
+      settings,
+      savedAt,
+    };
+    const timer = window.setTimeout(
+      () => {
+        drafts
+          .put(draft)
+          .then(() => {
+            if (latest.current !== epoch) return;
+            setList((rows) => [draft, ...rows.filter((r) => r.key !== key)]);
+            setSave("saved");
+            setStorageIssue(false);
+          })
+          .catch(() => {
+            if (latest.current === epoch) {
+              setSave("failed");
+              setStorageIssue(true);
+            }
+          });
+      },
+      embedded ? 0 : 200,
+    );
     return () => clearTimeout(timer);
   }, [project, save]);
 
@@ -145,6 +163,50 @@ export function Editor() {
     };
   }, [project, sample]);
 
+  useEffect(() => {
+    if (embedded)
+      void nativeRequest("draftState", { state: save }).catch(() => {});
+  }, [save]);
+
+  useEffect(() => {
+    if (!embedded || openingNative.current) return;
+    openingNative.current = true;
+    void nativeReady.then(async ({ base }) => {
+      if (!base) return;
+      setBusy(true);
+      try {
+        const opened = await call<Opened>({
+          action: "open",
+          archive: base.archive,
+        });
+        if (opened.document.revision !== base.installation)
+          throw new Error("The installed revision could not be verified.");
+        // Reuse a local draft only when its saved parent is this exact revision.
+        const rows = await drafts.all().catch(() => []);
+        const existing = rows.find(
+          (d) =>
+            d.id === opened.document.id &&
+            d.baseInstallation === base.installation,
+        );
+        const draft = existing ?? {
+          base: base.archive,
+          baseInstallation: base.installation,
+          key: newId(),
+          id: opened.document.id,
+          settings: opened.document.settings,
+          savedAt: Date.now(),
+        };
+        setProject({ ...opened, ...draft, base: base.archive });
+        setSave(existing ? "saved" : "pending");
+        setStep(1);
+      } catch (reason) {
+        setError(explain(reason));
+      } finally {
+        setBusy(false);
+      }
+    });
+  }, []);
+
   async function open(input?: File | Draft) {
     setBusy(true);
     setError("");
@@ -172,6 +234,8 @@ export function Editor() {
       setProject({
         ...opened,
         base,
+        baseInstallation: draft?.baseInstallation,
+        authoredBase: draft?.authoredBase,
         id,
         key: draft?.key ?? newId(),
         settings,
@@ -202,7 +266,7 @@ export function Editor() {
     setError("");
     setConfirmLeave(false);
   }
-  async function saveBundle() {
+  async function saveBundle(tryOnPhone = false, publish = false) {
     if (!project || busy) return;
     setBusy(true);
     setError("");
@@ -213,18 +277,75 @@ export function Editor() {
         archive: project.base,
         settings: project.settings,
       });
+      const prior = project.document;
+      const authoredBase =
+        prior.personal && prior.id === result.document.id
+          ? result.document.revision === prior.revision
+            ? (project.authoredBase ?? null)
+            : prior.revision
+          : null;
+      if (publish && canPublish) {
+        setPhone({ ...result, authoredBase });
+        return;
+      }
       const { document, archive } = result;
-      download(
-        archive,
+      const filename =
         document.id +
-          "-v" +
-          document.version +
-          "-" +
-          document.revision.slice(0, 8) +
-          ".tar",
-      );
-      setProject({ ...project, document, base: archive, savedAt: Date.now() });
-      setSave("pending");
+        "-v" +
+        document.version +
+        "-" +
+        document.revision.slice(0, 8) +
+        ".tar";
+      if (embedded && tryOnPhone) {
+        // Persist the working draft before presenting the native review. A storage
+        // error is recoverable by exporting, and the installed copy is independent.
+        const installed = await nativeRequest<{ installation: string }>(
+          "review",
+          {
+            archive,
+            baseInstallation:
+              project.id === project.document.id
+                ? project.baseInstallation
+                : undefined,
+          },
+        );
+        if (installed.installation !== document.revision)
+          throw new Error("The reviewed installation has changed.");
+        const revised = {
+          ...project,
+          document,
+          base: archive,
+          authoredBase,
+          baseInstallation: installed.installation,
+          savedAt: Date.now(),
+        };
+        const { key, id, base, baseInstallation, settings, savedAt } = revised;
+        await drafts
+          .put({
+            key,
+            id,
+            base,
+            baseInstallation,
+            authoredBase,
+            settings,
+            savedAt,
+          })
+          .catch(() => setStorageIssue(true));
+        setProject(revised);
+        await nativeRequest("openInstalled");
+      } else if (embedded) {
+        await nativeRequest("export", { archive });
+      } else {
+        download(archive, filename);
+        setProject({
+          ...project,
+          document,
+          base: archive,
+          authoredBase,
+          savedAt: Date.now(),
+        });
+        setSave("pending");
+      }
       setExported(true);
     } catch (reason) {
       setError(explain(reason));
@@ -235,8 +356,8 @@ export function Editor() {
 
   const warning = storageIssue && (
     <p className="storage-warning" role="alert">
-      Draft storage is unavailable or full. Download your bundle before leaving
-      this page.
+      Draft storage is unavailable or full. Save your bundle before leaving this
+      page.
     </p>
   );
   if (!project)
@@ -248,7 +369,10 @@ export function Editor() {
             <h1>Make a flow your own</h1>
             <p>
               Start with a working flow, change the instructions and choose a
-              model. Run your copy in trollm on Android or Linux.
+              model.{" "}
+              {embedded
+                ? "Try your copy on this phone."
+                : "Run your copy in trollm on Android or Linux."}
             </p>
           </div>
           <img width="154" height="154" src={fuzz} alt="" />
@@ -270,37 +394,49 @@ export function Editor() {
             Make a copy
           </button>
         </section>
-        <section className="editor-box load">
-          <div>
-            <h2>Open a flow file</h2>
-            <p>
-              Continue a personal .tar or copy a compatible single-step flow.
-              Use <a href="#review">Review</a> for complex packages.
-            </p>
-          </div>
-          <input
-            ref={picker}
-            type="file"
-            aria-label="Choose flow bundle"
-            hidden
-            accept=".tar,application/x-tar"
-            onChange={(e) => {
-              const selected = e.target.files?.[0];
-              e.target.value = "";
-              if (selected) void open(selected);
-            }}
-          />
-          <button disabled={busy} onClick={() => picker.current?.click()}>
-            Open bundle…
+        {!embedded && (
+          <section className="editor-box load">
+            <div>
+              <h2>Open a flow file</h2>
+              <p>
+                Continue a personal .tar or copy a compatible single-step flow.
+                Use <a href="#review">Review</a> for complex packages.
+              </p>
+            </div>
+            <input
+              ref={picker}
+              type="file"
+              aria-label="Choose flow bundle"
+              hidden
+              accept=".tar,application/x-tar"
+              onChange={(e) => {
+                const selected = e.target.files?.[0];
+                e.target.value = "";
+                if (selected) void open(selected);
+              }}
+            />
+            <button disabled={busy} onClick={() => picker.current?.click()}>
+              Open bundle…
+            </button>
+          </section>
+        )}
+        {canPublish && (
+          <button className="plain" onClick={() => setPhone("manage")}>
+            Paired phones
           </button>
-        </section>
+        )}
+        {phone === "manage" && (
+          <PhoneDialog close={() => setPhone(undefined)} />
+        )}
         {busy && <p role="status">Reading flow locally…</p>}
         {error && (
           <p className="editor-error" role="alert">
             {error}{" "}
-            <a href={starter} download>
-              Download the starter
-            </a>
+            {!embedded && (
+              <a href={starter} download>
+                Download the starter
+              </a>
+            )}
           </p>
         )}
         {warning}
@@ -308,7 +444,7 @@ export function Editor() {
           <h2>Drafts on this device</h2>
           {list.length === 0 ? (
             <p>
-              No drafts yet. Your changes stay in this browser. Save a bundle to
+              No drafts yet. Your changes stay on this device. Save a bundle to
               keep a permanent copy.
             </p>
           ) : (
@@ -367,7 +503,16 @@ export function Editor() {
       disabled={!valid || busy}
       onClick={() => void saveBundle()}
     >
-      Download bundle
+      {embedded ? "Save bundle…" : "Download bundle"}
+    </button>
+  );
+  const tryButton = embedded && (
+    <button
+      className="primary-action"
+      disabled={!valid || busy || save === "pending"}
+      onClick={() => void saveBundle(true)}
+    >
+      Try on this phone
     </button>
   );
   return (
@@ -561,24 +706,35 @@ export function Editor() {
           {step === 3 && (
             <>
               <h2>Try your copy in trollm</h2>
-              <ol>
-                <li>Download the bundle to this device.</li>
-                <li>
-                  On Android choose{" "}
-                  <strong>Manage flows → Import flow file</strong>. On Linux
-                  choose <strong>Import flow</strong>.
-                </li>
-                <li>
-                  Open your copy and review the model. Select{" "}
-                  <strong>Measurements only</strong> on Android or{" "}
-                  <strong>Record a Perfetto trace</strong> on Linux, then start
-                  the run.
-                </li>
-              </ol>
+              {embedded ? (
+                <p>
+                  Review this revision, its model and permissions. Install it,
+                  then decide when to Start from the native setup screen.
+                </p>
+              ) : (
+                <ol>
+                  <li>Download the bundle to this device.</li>
+                  <li>
+                    On Android choose{" "}
+                    <strong>Manage flows → Import flow file</strong>. On Linux
+                    choose <strong>Import flow</strong>.
+                  </li>
+                  <li>
+                    Open your copy and review the model. Select{" "}
+                    <strong>Measurements only</strong> on Android or{" "}
+                    <strong>Record a Perfetto trace</strong> on Linux, then
+                    start the run.
+                  </li>
+                </ol>
+              )}
               <p>
                 Try the same note with and without a deadline. Check the answer,
-                then open the recorded run in History. Use{" "}
-                <a href="#traces">Traces</a> for an exported file.
+                then open the recorded run in History.{" "}
+                {!embedded && (
+                  <>
+                    Use <a href="#traces">Traces</a> for an exported file.
+                  </>
+                )}
               </p>
               <p>
                 Changing an exported copy creates a new revision. Existing
@@ -604,7 +760,18 @@ export function Editor() {
                 Next · {steps[step + 1]}
               </button>
             ) : (
-              downloadButton
+              <>
+                {tryButton}
+                {canPublish && (
+                  <button
+                    disabled={!valid || busy || save === "pending"}
+                    onClick={() => void saveBundle(false, true)}
+                  >
+                    Send to phone
+                  </button>
+                )}
+                {downloadButton}
+              </>
             )}
           </div>
         </fieldset>
@@ -632,7 +799,12 @@ export function Editor() {
               · {s.timeoutS}s run limit
             </span>
           </div>
-          {step !== 3 && downloadButton}
+          {step !== 3 && (
+            <>
+              {tryButton}
+              {downloadButton}
+            </>
+          )}
           <button
             disabled={busy || save === "pending" || save === "failed"}
             onClick={() => {
@@ -640,6 +812,8 @@ export function Editor() {
                 ...project,
                 key: newId(),
                 id: newId(),
+                baseInstallation: undefined,
+                authoredBase: null,
                 settings: { ...s, title: s.title + " copy" },
                 savedAt: Date.now(),
               });
@@ -658,12 +832,34 @@ export function Editor() {
           {error}
         </p>
       )}
+      {phone && phone !== "manage" && (
+        <PhoneDialog
+          pending={{ saved: phone, base: phone.authoredBase }}
+          close={() => setPhone(undefined)}
+          accept={(result) => {
+            setProject({
+              ...project,
+              document: result.document,
+              base: result.archive,
+              authoredBase: phone.authoredBase,
+              savedAt: Date.now(),
+            });
+            setSave("pending");
+          }}
+        />
+      )}
       {exported && (
         <p className="downloaded sticky-status" role="status">
-          Version {doc.version} · {doc.revision.slice(0, 12)} ready.{" "}
-          <button className="plain" onClick={() => go(3)}>
-            How to install
-          </button>
+          {embedded ? (
+            "Bundle saved."
+          ) : (
+            <>
+              Version {doc.version} · {doc.revision.slice(0, 12)} ready.{" "}
+              <button className="plain" onClick={() => go(3)}>
+                How to install
+              </button>
+            </>
+          )}
         </p>
       )}
     </div>

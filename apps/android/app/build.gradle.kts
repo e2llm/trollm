@@ -223,6 +223,7 @@ android {
         }
         getByName("main") {
             assets.srcDir(layout.buildDirectory.dir("generated/third-party-notices/assets"))
+            assets.srcDir(layout.buildDirectory.dir("generated/browser/assets"))
             // cargo-ndk writes libtrollm_uniffi.so per ABI here.
             jniLibs.setSrcDirs(listOf(jniLibsDir))
             // uniffi-bindgen Kotlin output.
@@ -334,8 +335,25 @@ val generateUniFFIBindings = tasks.register<Exec>("generateUniFFIBindings") {
     )
 }
 
+// The exact audited web distribution comes from the website-independent
+// Flow Editor job. A local build can produce it with the documented npm steps.
+val stageEmbeddedWeb = tasks.register<Exec>("stageEmbeddedWeb") {
+    val dist = repoDir.resolve("apps/flow-review/web/dist")
+    val stage = layout.buildDirectory.dir("generated/browser/assets/embedded")
+    inputs.dir(dist)
+    inputs.files(repoDir.resolve("scripts/android/embedded_web.py"),
+        repoDir.resolve("apps/flow-review/web/package-lock.json"),
+        repoDir.resolve("apps/flow-review/web/scripts/audit-policy.json"),
+        repoDir.resolve("apps/android/app/src/main/assets/flows/text-summary.tar"),
+        repoDir.resolve("Cargo.toml"))
+    outputs.dir(stage)
+    workingDir = repoDir
+    commandLine("python3", "-IB", "scripts/android/embedded_web.py",
+        "--dist", dist.absolutePath, "--stage", stage.get().asFile.absolutePath)
+}
+
 tasks.named("preBuild") {
-    dependsOn(buildRustAndroid, generateUniFFIBindings)
+    dependsOn(buildRustAndroid, generateUniFFIBindings, stageEmbeddedWeb)
 }
 
 dependencies {

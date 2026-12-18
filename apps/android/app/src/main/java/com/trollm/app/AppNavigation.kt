@@ -2,7 +2,7 @@ package com.trollm.app
 
 import uniffi.trollm_uniffi.FlowInfo
 
-enum class AppPage { LIBRARY, FLOW, CONNECTIONS, IMPORT, MORAY, GENIE_PROFILE, FROZEN_REPLAY }
+enum class AppPage { LIBRARY, FLOW, CONNECTIONS, IMPORT, MORAY, GENIE_PROFILE, FROZEN_REPLAY, EDITOR, PERSONAL_WORKSPACE }
 
 /** Navigation is passive. A flow keeps its UI state while visiting Connections. */
 data class AppNavigation(
@@ -16,6 +16,10 @@ data class AppNavigation(
     val connectionEndpoint: String? = null,
     val returnToFlow: Boolean = false,
     val sharedDraft: String? = null,
+    val editorFlowSha: String? = null,
+    val editorInstallation: String? = null,
+    val personalInstallation: String? = null,
+    val selectionBound: Boolean = false,
 ) {
     fun connections(server: String? = null, endpoint: String? = null): AppNavigation =
         if (page == AppPage.FLOW) copy(
@@ -31,7 +35,8 @@ data class AppNavigation(
         else AppNavigation(page = AppPage.FROZEN_REPLAY)
 
     fun back(): AppNavigation = if (returnToFlow) {
-        copy(page = AppPage.FLOW, connectionServer = null, connectionEndpoint = null, returnToFlow = false)
+        copy(page = AppPage.FLOW, connectionServer = null, connectionEndpoint = null, returnToFlow = false,
+            editorFlowSha = null, editorInstallation = null)
     } else AppNavigation()
 
     fun started(id: String): AppNavigation {
@@ -41,8 +46,9 @@ data class AppNavigation(
     }
 
     /** A genuine selection recorded after an older draft snapshot takes precedence. */
-    fun reconcileSelectedRun(id: String?): AppNavigation =
+    fun reconcileSelectedRun(id: String?, selectedScreenKey: String? = null): AppNavigation =
         if (id != null && RunIdentity.valid(id) && runId == null &&
+            (!selectionBound || selectedScreenKey == runScreenKey) &&
             (page == AppPage.FLOW || (page == AppPage.CONNECTIONS && returnToFlow))) {
             savedRun(id)
         } else this
@@ -51,9 +57,27 @@ data class AppNavigation(
     fun savedValues(): List<Any?> = listOf(
         page.name, flow?.sha256, flow?.id, flow?.version?.toLong(), runId, runScreenKey,
         sourceInstallation, sourceAssociation, connectionServer, connectionEndpoint, returnToFlow, sharedDraft,
+        editorFlowSha, editorInstallation, personalInstallation, selectionBound,
     )
 
+    fun editRevision(flowSha: String, installation: String): AppNavigation {
+        require(page == AppPage.FLOW && runId != null)
+        require(validEditorPins(flowSha, installation))
+        return copy(page = AppPage.EDITOR, returnToFlow = true, editorFlowSha = flowSha, editorInstallation = installation)
+    }
+
     companion object {
+        private fun validEditorPins(flowSha: String?, installation: String?): Boolean {
+            val pin = Regex("[a-f0-9]{64}")
+            return (flowSha == null && installation == null) ||
+                (flowSha != null && installation != null && pin.matches(flowSha) && pin.matches(installation))
+        }
+
+        fun editor(flowSha: String? = null, installation: String? = null): AppNavigation {
+            require(validEditorPins(flowSha, installation))
+            return AppNavigation(page = AppPage.EDITOR, editorFlowSha = flowSha, editorInstallation = installation)
+        }
+
         fun savedRun(id: String): AppNavigation {
             require(RunIdentity.valid(id))
             return AppNavigation(page = AppPage.FLOW, runId = id, runScreenKey = "run:$id")
@@ -61,13 +85,17 @@ data class AppNavigation(
 
         fun flow(
             info: FlowInfo, key: String, installation: String? = null, association: String? = null,
-        ): AppNavigation = AppNavigation(
-            page = AppPage.FLOW, flow = info, runScreenKey = key,
-            sourceInstallation = installation, sourceAssociation = association,
-        )
+            personalInstallation: String? = null,
+        ): AppNavigation {
+            require(personalInstallation == null || installation == null && personalFlowId(info.id) &&
+                validEditorPins(info.sha256, personalInstallation))
+            return AppNavigation(page = AppPage.FLOW, flow = info, runScreenKey = key,
+                sourceInstallation = installation, sourceAssociation = association,
+                personalInstallation = personalInstallation, selectionBound = true)
+        }
 
         fun restore(values: List<Any?>): AppNavigation = runCatching {
-            require(values.size in 11..12)
+            require(values.size in 11..16)
             val page = AppPage.valueOf(values[0] as String)
             val sha = values[1] as String?
             val flow = sha?.let {
@@ -82,9 +110,17 @@ data class AppNavigation(
             if (page == AppPage.FLOW || returning) {
                 require(!key.isNullOrBlank() && (flow != null || runId != null))
             }
-            require(!returning || page == AppPage.CONNECTIONS || page == AppPage.FROZEN_REPLAY)
-            AppNavigation(page, flow, runId, key, values[6] as String?, values[7] as String?,
-                values[8] as String?, values[9] as String?, returning, values.getOrNull(11) as String?)
+            require(!returning || page == AppPage.CONNECTIONS || page == AppPage.FROZEN_REPLAY || page == AppPage.EDITOR)
+            val editorFlow = values.getOrNull(12) as String?
+            val editorPin = values.getOrNull(13) as String?
+            require(validEditorPins(editorFlow, editorPin))
+            require(page == AppPage.EDITOR || editorFlow == null)
+            val personalPin = values.getOrNull(14) as String?
+            val sourcePin = values[6] as String?
+            require(personalPin == null || sourcePin == null && flow != null && personalFlowId(flow.id) && validEditorPins(flow.sha256, personalPin))
+            AppNavigation(page, flow, runId, key, sourcePin, values[7] as String?,
+                values[8] as String?, values[9] as String?, returning, values.getOrNull(11) as String?, editorFlow, editorPin,
+                personalPin, values.getOrNull(15) as Boolean? ?: false)
         }.getOrDefault(AppNavigation())
     }
 }

@@ -54,7 +54,7 @@ pub struct Host {
     pub(crate) connections: Arc<Connections>,
     pub(crate) models: Arc<ModelManager>,
     hosted_profiles: HostedProfiles,
-    perfetto_viewer: Option<String>,
+    pub(crate) perfetto_viewer: Option<ViewerConfig>,
     pub(crate) sessions: Sessions,
     pub(crate) login_slot: Arc<tokio::sync::Semaphore>,
     pub(crate) import_slot: Arc<tokio::sync::Semaphore>,
@@ -283,6 +283,39 @@ fn lock_desktop_data(data_dir: &Path, create: bool) -> anyhow::Result<File> {
     Ok(owner)
 }
 
+#[derive(Clone)]
+pub(crate) struct ViewerConfig {
+    pub url: url::Url,
+    pub embed: bool,
+}
+
+impl ViewerConfig {
+    fn from_environment() -> anyhow::Result<Option<Self>> {
+        let address = std::env::var("TROLLM_DESKTOP_PERFETTO_URL")
+            .ok()
+            .filter(|url| !url.is_empty());
+        let embed = std::env::var("TROLLM_DESKTOP_PERFETTO_EMBED").unwrap_or_default();
+        ensure!(
+            matches!(embed.as_str(), "" | "0" | "1"),
+            "TROLLM_DESKTOP_PERFETTO_EMBED must be 0 or 1"
+        );
+        let embed = embed == "1";
+        let Some(address) = address else {
+            ensure!(
+                !embed,
+                "TROLLM_DESKTOP_PERFETTO_EMBED requires a viewer URL"
+            );
+            return Ok(None);
+        };
+        let url = url::Url::parse(&viewer_address(&address)?)?;
+        ensure!(
+            !embed || url.path() == "/perfetto/",
+            "Embedded Perfetto requires the cooperating viewer's /perfetto/ directory"
+        );
+        Ok(Some(Self { url, embed }))
+    }
+}
+
 fn viewer_address(value: &str) -> anyhow::Result<String> {
     let url = url::Url::parse(value).context("invalid Perfetto viewer URL")?;
     let local = match url.host() {
@@ -342,11 +375,7 @@ impl Host {
         let connections = Connections::open(&data_dir, callback_url)?;
         let models = ModelManager::new(&data_dir)?;
         let hosted_profiles = HostedProfiles::from_environment()?;
-        let perfetto_viewer = std::env::var("TROLLM_DESKTOP_PERFETTO_URL")
-            .ok()
-            .filter(|url| !url.is_empty())
-            .map(|url| viewer_address(&url))
-            .transpose()?;
+        let perfetto_viewer = ViewerConfig::from_environment()?;
         let runtime = TrollmRuntime::new(
             data_dir
                 .to_str()
@@ -801,12 +830,7 @@ impl Host {
             .runtime
             .run_perfetto_info(id.to_owned())
             .map_err(|_| ApiError::storage())?;
-        let mut result: serde_json::Value =
-            serde_json::from_str(&info).map_err(|_| ApiError::storage())?;
-        if let Some(viewer) = &self.perfetto_viewer {
-            result["viewerUrl"] = serde_json::Value::String(viewer.clone());
-        }
-        Ok(result)
+        serde_json::from_str(&info).map_err(|_| ApiError::storage())
     }
 
     pub(crate) fn open_perfetto(&self, id: &str) -> Result<Arc<PerfettoExport>> {
@@ -883,6 +907,7 @@ impl Host {
                             activity: None,
                             last_seq: 0,
                             final_report: None,
+                            remote_tool_denial: None,
                         },
                         summary
                             .flow_sha256
@@ -908,6 +933,7 @@ impl Host {
                             activity: None,
                             last_seq: 0,
                             final_report: None,
+                            remote_tool_denial: None,
                         },
                         self.run_identity(id),
                     ),

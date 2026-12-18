@@ -1,10 +1,77 @@
 package com.trollm.app
 
+import java.net.URI
 import org.json.JSONObject
 
 fun FlowSetup.modelDisplayLabel(slot: String, defaults: FlowSetup): String =
     if (models.getValue(slot).sha256 != defaults.models.getValue(slot).sha256) "$slot (custom model)"
     else defaults.models.getValue(slot).label
+
+/** Safe, human-readable comparison of the reviewed bundle and saved model setup. */
+internal data class ModelSettingChange(val label: String, val reviewed: String, val effective: String)
+
+internal data class ReviewedModelChange(
+    val slot: String,
+    val reviewedLabel: String,
+    val effectiveLabel: String,
+    val reviewedSha256: String,
+    val effectiveSha256: String,
+    val source: String,
+    val changes: List<ModelSettingChange>,
+)
+
+private fun modelSourceLabel(model: ModelRequirement): String {
+    if (model.requiresLocalFile) return "Local GGUF file"
+    // URLs may carry credentials in paths or query parameters. Show only
+    // the validated scheme, hostname and port, never the complete URL.
+    val uri = URI(model.url)
+    val host = uri.host ?: return "HTTPS model source"
+    val port = if (uri.port != -1 && uri.port != 443) ":${uri.port}" else ""
+    return "https://$host$port"
+}
+
+internal fun reviewedModelChanges(pinned: FlowSetup, effective: FlowSetup): List<ReviewedModelChange> =
+    pinned.models.mapNotNull { (slot, reviewed) ->
+        val model = effective.models.getValue(slot)
+        if (reviewed == model) return@mapNotNull null
+        val changes = buildList {
+            if (reviewed.url != model.url) {
+                val before = modelSourceLabel(reviewed)
+                val after = modelSourceLabel(model)
+                add(ModelSettingChange("Model source", before,
+                    if (before == after) "$after (URL changed)" else after))
+            }
+            if (reviewed.sizeBytes != model.sizeBytes) add(ModelSettingChange(
+                "File size", "${reviewed.sizeBytes} bytes", "${model.sizeBytes} bytes",
+            ))
+            if (reviewed.engine != model.engine) add(ModelSettingChange(
+                "Engine", reviewed.engine.displayName, model.engine.displayName,
+            ))
+            if (reviewed.ctx != model.ctx) add(ModelSettingChange(
+                "Context", "${reviewed.ctx} tokens", "${model.ctx} tokens",
+            ))
+            if (reviewed.temperature != model.temperature) add(ModelSettingChange(
+                "Temperature", reviewed.temperature.toString(), model.temperature.toString(),
+            ))
+            if (reviewed.topP != model.topP) add(ModelSettingChange(
+                "Top P", reviewed.topP.toString(), model.topP.toString(),
+            ))
+        }
+        ReviewedModelChange(
+            slot, reviewed.label, effective.modelDisplayLabel(slot, pinned),
+            reviewed.sha256, model.sha256, modelSourceLabel(model), changes,
+        )
+    }
+
+/** A review authorizes only the exact displayed effective model settings for
+ * this setup. Owners can instead restore their manifest defaults. */
+internal fun reviewedModelsAccepted(
+    personalReviewRequired: Boolean,
+    pinned: FlowSetup,
+    effective: FlowSetup?,
+    acknowledged: Map<String, ModelRequirement>?,
+): Boolean = effective != null &&
+    (!personalReviewRequired || effective.models == pinned.models || effective.models == acknowledged)
 
 /** Only explicit differences from the pinned descriptor are persisted. */
 data class ModelOverride(

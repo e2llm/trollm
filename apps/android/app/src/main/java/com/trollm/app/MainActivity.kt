@@ -35,6 +35,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.trollm.app.ui.EmbeddedEditorScreen
+import com.trollm.app.ui.PersonalWorkspaceScreen
 import com.trollm.app.ui.ConnectionsScreen
 import com.trollm.app.ui.FlowListScreen
 import com.trollm.app.ui.FrozenReplayScreen
@@ -80,7 +82,7 @@ class MainActivity : ComponentActivity() {
         incomingShares = viewModels[IncomingShareViewModel::class.java]
         readEntryIntent(intent, acceptShare = savedInstanceState == null)
         val modeStore = SingleFlowStore(this)
-        val selectedAtCreation = notificationRun ?: history.selected()
+        val selectedAtCreation = notificationRun?.let { RunSelectionReceipt(it, null) } ?: history.selectedReceipt()
         val appearance = getSharedPreferences("appearance", MODE_PRIVATE)
         setContent {
             var themeMode by remember { mutableStateOf(ThemeMode.fromKey(appearance.getString("theme", null))) }
@@ -110,7 +112,7 @@ class MainActivity : ComponentActivity() {
                     it == RunStartPhase.Pending || (it is RunStartPhase.Started && !it.acknowledged)
                 }
                 var navigation by rememberSaveable(stateSaver = NavigationSaver) {
-                    mutableStateOf(selectedAtCreation?.let { AppNavigation.savedRun(it) }
+                    mutableStateOf(selectedAtCreation?.let { AppNavigation.savedRun(it.runId) }
                         ?: AppNavigation())
                 }
                 fun navigate(next: AppNavigation) {
@@ -160,13 +162,14 @@ class MainActivity : ComponentActivity() {
                         val selected = checkNotNull(modeSelection)
                         val recovered = withContext(Dispatchers.IO) {
                             check(runtime.flowInstallationSha256(selected.flow.sha256) == selected.installation)
-                            check(selected.allowRemote || !runtime.flowUsesRemoteTools(selected.flow.sha256))
+                            check(deviceCredentialReady(this@MainActivity))
                             val candidate = if (selected.attempt == null) null else {
                                 val candidates = selected.runId?.let(::listOf) ?: history.ids()
                                 val matches = candidates.filter { id ->
                                     catchingOperation {
                                         runtime.androidRunAttempt(id) == selected.attempt &&
-                                            runtime.androidRunInstallation(id) == selected.installation
+                                            runtime.androidRunInstallation(id) == selected.installation &&
+                                            runtime.androidRunRemoteAllowed(id, selected.flow.sha256) == selected.allowRemote
                                     }.getOrDefault(false)
                                 }
                                 check(matches.size == 1) { "The last start is still unconfirmed." }
@@ -203,11 +206,14 @@ class MainActivity : ComponentActivity() {
                 }
                 fun openFlow(
                     flow: FlowInfo, installation: String? = null, association: String? = null,
-                    sharedDraft: ShareDraft? = null,
+                    sharedDraft: ShareDraft? = null, personalInstallation: String? = null,
                 ) {
                     if (modeActive && (modeSelection?.flow != flow || installation != null ||
                             navigation.runId != null || startInFlight)) return
-                    navigate(AppNavigation.flow(flow, "flow:${UUID.randomUUID()}", installation, association)
+                    // Opening a fresh setup is intentional navigation away from an earlier
+                    // result. Keep a genuinely in-flight Start's durable receipt intact.
+                    if (!modeActive && !startInFlight) history.select(null)
+                    navigate(AppNavigation.flow(flow, "flow:${UUID.randomUUID()}", installation, association, personalInstallation)
                         .copy(sharedDraft = sharedDraft?.save()))
                 }
                 val notice = incoming
@@ -256,7 +262,8 @@ class MainActivity : ComponentActivity() {
                                 catchingOperation {
                                     runtime.flowSetup(flow.sha256)?.let { FlowSetup.parse(it).matchShare(flow, share) }
                                         ?.copy(installation = runtime.flowInstallationSha256(flow.sha256),
-                                            usesRemote = runtime.flowUsesRemoteTools(flow.sha256))
+                                            usesRemote = (!modeActive || modeSelection?.allowRemote == true) &&
+                                                runtime.flowUsesRemoteTools(flow.sha256))
                                 }.getOrNull()
                             }
                         }
@@ -272,7 +279,7 @@ class MainActivity : ComponentActivity() {
                 }
                 LaunchedEffect(Unit) {
                     if (modeActive) return@LaunchedEffect
-                    val restored = navigation.reconcileSelectedRun(selectedAtCreation)
+                    val restored = navigation.reconcileSelectedRun(selectedAtCreation?.runId, selectedAtCreation?.screenKey)
                     if (restored != navigation) navigate(restored)
                 }
                 LaunchedEffect(notificationRun) {
@@ -320,6 +327,9 @@ class MainActivity : ComponentActivity() {
                             installed.getString("installationSha256"), saved.toString(),
                         )
                     }, onBack = back)
+                    AppPage.PERSONAL_WORKSPACE -> PersonalWorkspaceScreen(runtime, onOpen = { flow, pin -> openFlow(flow, personalInstallation = pin) }, onBack = back)
+                    AppPage.EDITOR -> EmbeddedEditorScreen(runtime, navigation.editorFlowSha, navigation.editorInstallation,
+                        darkTheme, onOpen = { flow, pin -> openFlow(flow, personalInstallation = pin) }, onBack = back)
                     AppPage.GENIE_PROFILE -> GenieProfileScreen(onBack = back)
                     AppPage.FROZEN_REPLAY -> FrozenReplayScreen(frozenReplay, onBack = back)
                     AppPage.CONNECTIONS -> ConnectionsScreen(
@@ -341,9 +351,11 @@ class MainActivity : ComponentActivity() {
                                 runStartViewModel = runStarts,
                                 sourceInstallation = screen.sourceInstallation,
                                 sourceAssociation = screen.sourceAssociation,
+                                personalInstallation = screen.personalInstallation,
                                 sharedDraft = visibleShare,
                                 operatorInstallation = modeSelection?.installation.takeIf { modeActive },
                                 operatorShare = modeActive && modeSelection?.allowOutgoing == true,
+                                operatorRemoteAllowed = modeSelection?.allowRemote.takeIf { modeActive },
                                 onStartAnother = if (modeActive) {
                                     {
                                         if (!checkingMode) {
@@ -357,7 +369,10 @@ class MainActivity : ComponentActivity() {
                                                         check(!status.workerActive && (status.phase is RunPhaseApi.Succeeded ||
                                                             status.phase is RunPhaseApi.Failed))
                                                         check(runtime.androidRunAttempt(id) == current.attempt)
+                                                        check(runtime.androidRunInstallation(id) == current.installation)
+                                                        check(runtime.androidRunRemoteAllowed(id, current.flow.sha256) == current.allowRemote)
                                                         check(runtime.flowInstallationSha256(current.flow.sha256) == current.installation)
+                                                        check(deviceCredentialReady(this@MainActivity))
                                                         current.copy(attempt = null, runId = null).also(modeStore::save)
                                                     }
                                                     modeSelection = selected
@@ -380,8 +395,13 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 onBack = back,
-                                onFrozenReplay = ::openFrozen,
+                                onFrozenReplay = if (modeActive) null else ::openFrozen,
                                 onCapturedReplay = ::openCapturedReplay,
+                                onEditRevision = if (modeActive) null else { root, pin ->
+                                    if (!modeActive && !startInFlight && navigation.runId == screen.runId) {
+                                        navigate(screen.editRevision(root, pin))
+                                    }
+                                },
                                 onOpenConnection = { server, endpoint ->
                                     if (!modeActive) navigate(navigation.connections(server, endpoint))
                                 },
@@ -403,6 +423,9 @@ class MainActivity : ComponentActivity() {
                             showModeSetup = true
                         },
                         onInstall = { navigate(AppNavigation(page = AppPage.IMPORT)) },
+                        onCreateFlow = { navigate(AppNavigation.editor()) },
+                        onPersonalWorkspace = { navigate(AppNavigation(page = AppPage.PERSONAL_WORKSPACE)) },
+                        onEditRevision = { root, pin -> navigate(AppNavigation.editor(root, pin)) },
                         onMoray = { navigate(AppNavigation(page = AppPage.MORAY)) },
                         onConnections = { navigate(navigation.connections()) },
                         onFrozenReplay = { openFrozen(null) },
@@ -425,8 +448,9 @@ class MainActivity : ComponentActivity() {
                                         check(!FrozenReplayLaunch.startInFlight)
                                         withContext(Dispatchers.IO) {
                                             check(runtime.flowInstallationSha256(selected.flow.sha256) == selected.installation)
-                                            check(selected.allowRemote || !runtime.flowUsesRemoteTools(selected.flow.sha256))
+                                            check(deviceCredentialReady(this@MainActivity))
                                             SelectedNativeLauncher.withIdleLauncher {
+                                                check(UnconfirmedForeground.reconcileBeforeStart(runtime))
                                                 check(!runtime.hasActiveRun())
                                                 modeStore.save(selected)
                                             }

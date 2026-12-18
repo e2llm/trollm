@@ -106,6 +106,7 @@
         "applicationId": {
           "enum": [
             "com.trollm.app",
+            "com.trollm.app.preview",
             "com.trollm.app.diagnostic",
             "com.trollm.app.diagnostic.trial",
             "com.trollm.app.diagnostic.rc"

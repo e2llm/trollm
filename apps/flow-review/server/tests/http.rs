@@ -112,3 +112,91 @@ async fn health_catalog_source_upload_and_safe_json_limits() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
 }
+
+#[tokio::test]
+async fn only_the_explicit_viewer_path_accepts_the_paired_desktop_ancestor() {
+    use trollm_flow_review::http::{router_with_services, PerfettoPairing};
+
+    let dir = tempfile::tempdir().unwrap();
+    let config = Config {
+        packages: dir.path().join("packages"),
+        temp: dir.path().join("staging"),
+        static_dir: dir.path().join("web"),
+    };
+    std::fs::create_dir_all(config.static_dir.join("perfetto")).unwrap();
+    std::fs::write(config.static_dir.join("index.html"), "<html>Review</html>").unwrap();
+    std::fs::write(
+        config.static_dir.join("perfetto/index.html"),
+        "<html>Perfetto</html>",
+    )
+    .unwrap();
+    std::fs::write(
+        config.static_dir.join("perfetto/other.html"),
+        "<html>Other</html>",
+    )
+    .unwrap();
+    let parent = "http://127.0.0.1:8080";
+    let viewer = "http://localhost:8081";
+    assert!(PerfettoPairing::new("http://localhost:8080", viewer).is_err());
+    assert!(PerfettoPairing::new("http://example.org", parent).is_err());
+    assert!(PerfettoPairing::new("https://example.org/path", parent).is_err());
+    assert!(PerfettoPairing::new("https://name@example.org", parent).is_err());
+    assert!(PerfettoPairing::new("https://example.org:99999", parent).is_err());
+
+    let paired = router_with_services(
+        config.clone(),
+        None,
+        Some(PerfettoPairing::new(viewer, parent).unwrap()),
+    );
+    let default = router(config);
+    for (app, path, host, ancestor) in [
+        (
+            &default,
+            "/perfetto/",
+            "localhost:8081",
+            "frame-ancestors 'self';",
+        ),
+        (
+            &paired,
+            "/perfetto/",
+            "localhost:8081",
+            "frame-ancestors 'self' http://127.0.0.1:8080;",
+        ),
+        (
+            &paired,
+            "/perfetto/index.html",
+            "localhost:8081",
+            "frame-ancestors 'self' http://127.0.0.1:8080;",
+        ),
+        (
+            &paired,
+            "/perfetto/other.html",
+            "localhost:8081",
+            "frame-ancestors 'self';",
+        ),
+        (
+            &paired,
+            "/perfetto/",
+            "other.example.org",
+            "frame-ancestors 'self';",
+        ),
+        (&paired, "/", "localhost:8081", "frame-ancestors 'none';"),
+    ] {
+        let reply = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(path)
+                    .header("host", host)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(reply.status(), StatusCode::OK);
+        let policy = reply.headers()["content-security-policy"].to_str().unwrap();
+        assert!(policy.contains(ancestor), "{path}: {policy}");
+        assert!(policy.contains("object-src 'none'"));
+        assert!(policy.contains("form-action 'none'"));
+    }
+}

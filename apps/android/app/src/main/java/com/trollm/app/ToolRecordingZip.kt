@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import java.io.File
 import java.io.OutputStream
+import java.security.MessageDigest
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.util.zip.ZipEntry
@@ -26,25 +27,50 @@ internal fun writeToolRecordingZip(
             check(!Thread.currentThread().isInterrupted)
             zip.putNextEntry(ZipEntry(entry.name))
             var remaining = entry.byteCount
+            val digest = MessageDigest.getInstance("SHA-256")
             stream(index, object : ToolRecordingExportSink {
                 override fun writeChunk(chunk: ByteArray): Boolean {
                     if (Thread.currentThread().isInterrupted || chunk.isEmpty() ||
                         chunk.size > 64 * 1024 || chunk.size.toULong() > remaining) return false
                     return runCatching {
                         zip.write(chunk)
+                        digest.update(chunk)
                         remaining -= chunk.size.toULong()
                     }.isSuccess
                 }
             })
-            check(remaining == 0uL)
+            check(remaining == 0uL && digest.digest().joinToString("") {
+                "%02x".format(it.toInt() and 255)
+            } == entry.sha256)
             zip.closeEntry()
         }
     }
 }
 
+/** The destination callback receives only a completely checked private ZIP.
+ * The staging file is deleted even if a native stream fails after its last
+ * chunk, a final pin recheck fails, publication fails or the operation is cancelled. */
+internal fun stageToolRecordingZip(
+    staged: File,
+    entries: List<ToolRecordingExportEntry>,
+    stream: (Int, ToolRecordingExportSink) -> Unit,
+    recheck: () -> Unit,
+    publish: (File) -> Unit,
+) {
+    try {
+        staged.outputStream().use { output -> writeToolRecordingZip(output, entries, stream) }
+        check(staged.length() in 1..164L * 1024 * 1024)
+        check(!Thread.currentThread().isInterrupted)
+        recheck()
+        check(!Thread.currentThread().isInterrupted)
+        publish(staged)
+    } finally {
+        staged.delete()
+    }
+}
+
 /** The completed ZIP stays app-private until all native pins pass again. */
 internal object ToolRecordingZip {
-    private const val MAX_ARCHIVE_BYTES = 164L * 1024 * 1024
     private val active = mutableSetOf<File>()
 
     private fun directory(context: Context) = File(context.cacheDir, "tool-recording-exports")
@@ -91,32 +117,42 @@ internal object ToolRecordingZip {
         }
     }
 
-    fun save(context: Context, runtime: TrollmRuntime, runId: String, journalSha256: String, uri: Uri) {
+    fun save(
+        context: Context, runtime: TrollmRuntime, runId: String,
+        reviewedEntries: List<ToolRecordingExportEntry>, uri: Uri,
+    ) {
         require(validDestination(context, uri))
         var temporary: File? = null
         var complete = false
         try {
+            check(!SingleFlowStore(context).configured())
+            val journalSha256 = checkNotNull(reviewedEntries.firstOrNull()).sha256
             val export = runtime.prepareToolRecordingExport(runId, journalSha256)
             val entries = export.entries()
-            check(entries.firstOrNull()?.sha256 == journalSha256)
+            check(entries == reviewedEntries)
             val staged = prepare(context).also { temporary = it }
-            staged.outputStream().use { output ->
-                writeToolRecordingZip(output, entries) { index, sink -> export.streamEntry(index.toUInt(), sink) }
-            }
-            check(staged.length() in 1..MAX_ARCHIVE_BYTES)
-            check(!Thread.currentThread().isInterrupted)
-            checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { output ->
-                staged.inputStream().use { input ->
-                    val buffer = ByteArray(64 * 1024)
-                    var remaining = staged.length()
-                    while (remaining > 0) {
-                        check(!Thread.currentThread().isInterrupted)
-                        val read = input.read(buffer, 0, minOf(remaining, buffer.size.toLong()).toInt())
-                        check(read > 0)
-                        output.write(buffer, 0, read)
-                        remaining -= read
+            stageToolRecordingZip(
+                staged, entries,
+                stream = { index, sink -> export.streamEntry(index.toUInt(), sink) },
+                recheck = {
+                    check(!SingleFlowStore(context).configured())
+                    export.verifyEntries()
+                },
+            ) { verified ->
+                check(!SingleFlowStore(context).configured())
+                checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { output ->
+                    verified.inputStream().use { input ->
+                        val buffer = ByteArray(64 * 1024)
+                        var remaining = verified.length()
+                        while (remaining > 0) {
+                            check(!Thread.currentThread().isInterrupted)
+                            val read = input.read(buffer, 0, minOf(remaining, buffer.size.toLong()).toInt())
+                            check(read > 0)
+                            output.write(buffer, 0, read)
+                            remaining -= read
+                        }
+                        check(input.read() == -1)
                     }
-                    check(input.read() == -1)
                 }
             }
             complete = true

@@ -182,7 +182,12 @@ def main():
     parser.add_argument('--report', required=True, type=Path)
     parser.add_argument('--expected-source-revision')
     parser.add_argument('--compare-native-apk', type=Path)
+    parser.add_argument('--check-embedded', action='store_true',
+                        help='Require the reviewed browser inventory and exact assets')
     args = parser.parse_args()
+    if args.check_embedded:
+        from android.embedded_web import WEB, verify_package
+        verify_package(args.bundle, WEB / "dist", bundle=True)
     try:
         report = verify(args.bundle, args.bundletool, args.aapt, args.zipalign, args.notices,
                         args.expected_source_revision, args.compare_native_apk)

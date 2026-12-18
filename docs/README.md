@@ -13,9 +13,10 @@ in your browser.
 | Pick a model for a phone with less memory or storage | [Choose a model](SUPPORTED-MODELS.md) |
 | Understand why a particular answer came back | [Follow the calculator example](LEARN-TROLLM.md) or [inspect a saved prompt](INSTALL-ANDROID.md#try-a-saved-prompt-again) |
 | See what a downloaded flow can do before running it | [Open it in Flow Review](../apps/flow-review/deploy/README.md#start-the-viewer-with-docker) |
-| Customize a text flow on a phone or computer | [Copy a starter in Flow Editor](FLOW-EDITOR.md) |
+| Customize and try a text flow on a phone or computer | [Copy a starter in Flow Editor](FLOW-EDITOR.md) |
+| Send a personal published revision to a phone | [Pair and review a workspace publication](PERSONAL-PAIRING.md) |
 | Change one instruction and try it again | [Edit a starter prompt and build a bundle](FLOW-AUTHORING.md#make-one-small-change-to-an-existing-starter) |
-| Find out which model phase, tool or wait took time | [Export a Perfetto trace on Android or Linux](PERFETTO.md) |
+| Find out which model phase, tool or wait took time | [View and export a Perfetto trace](PERFETTO.md) |
 | Compare two versions of a flow on the same tool results | [Record a run and replay its tools](RECORDED-TOOL-REPLAY.md) |
 | Hand someone a phone prepared for a single task | [Set up single-flow mode](ANDROID-FLOW-SHARING.md#prepare-one-flow-for-an-operator) |
 | Decide what to keep or share from a run | [Your data on Android](ANDROID-DATA.md) |

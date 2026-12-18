@@ -12,6 +12,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use trollm_core::coder_replay::{authored_grammar, Mode};
@@ -313,13 +314,13 @@ pub(crate) struct ReplaySession {
     id: String,
     started: Instant,
     timeline: Option<Arc<Timeline>>,
+    cancel_requested: AtomicBool,
     state: Mutex<SessionState>,
 }
 
 struct SessionState {
     receipt: Value,
     hardware: Option<crate::hardware_profile::HardwareProfile>,
-    cancel_requested: bool,
     #[cfg(any(feature = "llama", test))]
     leases: Option<[fs::File; 2]>,
 }
@@ -393,9 +394,8 @@ impl ReplaySession {
         self.state.lock().unwrap().receipt["state"] == "running"
     }
 
-    #[cfg(feature = "llama")]
     fn cancelled(&self) -> bool {
-        self.state.lock().unwrap().cancel_requested
+        self.cancel_requested.load(Ordering::SeqCst)
     }
 
     #[cfg(feature = "llama")]
@@ -411,6 +411,7 @@ impl ReplaySession {
         let mut state = self.state.lock().unwrap();
         let mut receipt = state.receipt.clone();
         update(&mut receipt);
+        receipt["cancelRequested"] = json!(self.cancelled());
         persist(&self.directory, &receipt)?;
         state.receipt = receipt;
         Ok(())
@@ -423,11 +424,12 @@ impl ReplaySession {
             Err(failure @ ("receipt_write_failed" | "model_file_changed")) => {
                 ("failed", Some(failure))
             }
-            _ if state.cancel_requested => ("cancelled", None),
+            _ if self.cancelled() => ("cancelled", None),
             Ok(()) => ("succeeded", None),
             Err(failure) => ("failed", Some(failure)),
         };
         state.receipt["state"] = json!(terminal);
+        state.receipt["cancelRequested"] = json!(self.cancelled());
         state.receipt["failure"] = json!(failure);
         state.receipt["elapsedMs"] = json!(elapsed_ms(self.started));
         if persist(&self.directory, &state.receipt).is_err() {
@@ -530,6 +532,39 @@ impl TrollmRuntime {
             .as_ref()
             .filter(|session| session.id == id)
             .cloned()
+    }
+
+    /// A frozen replay has one immutable session ID. Use only live ownership
+    /// and try-locks here; the worker retains cancellation with its next checkpoint.
+    pub(crate) fn frozen_foreground_status(
+        &self,
+        id: &str,
+        recover: bool,
+    ) -> crate::ForegroundWorkerStatus {
+        use crate::{ForegroundWorkerState as State, ForegroundWorkerStatus};
+        let result = |state| ForegroundWorkerStatus {
+            state,
+            generation: None,
+        };
+        let Ok(replay) = self.frozen_replay.try_lock() else {
+            return result(State::Unknown);
+        };
+        let Some(session) = replay.as_ref().filter(|session| session.id == id).cloned() else {
+            return result(State::Inactive);
+        };
+        drop(replay);
+        // The immutable session ID fences cancellation. Latch the request
+        // independently of a checkpoint or observation holding the state.
+        if recover && !session.cancelled() {
+            session.cancel_requested.store(true, Ordering::SeqCst);
+        }
+        let Ok(state) = session.state.try_lock() else {
+            return result(State::Unknown);
+        };
+        if state.receipt["state"] != "running" {
+            return result(State::Inactive);
+        }
+        result(State::Active)
     }
 
     pub(crate) fn has_active_frozen_replay(&self) -> std::io::Result<bool> {
@@ -1106,7 +1141,7 @@ impl TrollmRuntime {
             return Ok(());
         };
         let mut state = session.state.lock().unwrap();
-        if state.receipt["state"] == "running" && !state.cancel_requested {
+        if state.receipt["state"] == "running" && state.receipt["cancelRequested"] != true {
             if let Some(timeline) = &session.timeline {
                 trace::instant(
                     &timeline.sink(),
@@ -1116,7 +1151,7 @@ impl TrollmRuntime {
                     trace::Details::default(),
                 );
             }
-            state.cancel_requested = true;
+            session.cancel_requested.store(true, Ordering::SeqCst);
             state.receipt["cancelRequested"] = json!(true);
             persist(&session.directory, &state.receipt).map_err(TrollmError::run)?;
         }
@@ -1415,10 +1450,10 @@ impl TrollmRuntime {
             directory,
             id: id.clone(),
             started: Instant::now(),
+            cancel_requested: AtomicBool::new(false),
             state: Mutex::new(SessionState {
                 receipt,
                 hardware: None,
-                cancel_requested: false,
                 leases: Some([store_lease, session_lease]),
             }),
         });
@@ -2079,6 +2114,53 @@ mod tests {
     }
 
     #[test]
+    fn foreground_recovery_signals_frozen_session_while_checkpoint_is_locked() {
+        let root = std::env::temp_dir().join(format!("frozen-recovery-{}", uuid::Uuid::new_v4()));
+        let runtime = TrollmRuntime::new(root.to_str().unwrap().into(), None).unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        let directory = root.join("fixture");
+        fs::create_dir_all(&directory).unwrap();
+        let session = Arc::new(ReplaySession {
+            directory,
+            id: id.clone(),
+            started: Instant::now(),
+            timeline: None,
+            cancel_requested: AtomicBool::new(false),
+            state: Mutex::new(SessionState {
+                receipt: json!({"state":"running","cancelRequested":false}),
+                hardware: None,
+                leases: None,
+            }),
+        });
+        *runtime.frozen_replay.lock().unwrap() = Some(session.clone());
+        let admission = runtime.resume_lock.lock().unwrap();
+        let checkpoint = session.state.lock().unwrap();
+        assert_eq!(
+            runtime
+                .foreground_worker_status(id.clone(), true, None, true)
+                .unwrap()
+                .state,
+            crate::ForegroundWorkerState::Unknown
+        );
+        assert!(session.cancelled());
+        assert_eq!(
+            runtime
+                .foreground_worker_status(uuid::Uuid::new_v4().to_string(), true, None, true)
+                .unwrap()
+                .state,
+            crate::ForegroundWorkerState::Inactive
+        );
+        drop(checkpoint);
+        drop(admission);
+        session.finish(Ok(()));
+        let receipt = session.state.lock().unwrap();
+        assert_eq!(receipt.receipt["state"], "cancelled");
+        assert_eq!(receipt.receipt["cancelRequested"], true);
+        drop(receipt);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn concurrent_active_session_guards_release_after_terminal_publication() {
         let root =
             std::env::temp_dir().join(format!("trollm-frozen-replay-{}", uuid::Uuid::new_v4()));
@@ -2101,10 +2183,10 @@ mod tests {
             directory,
             id: id.clone(),
             started: Instant::now(),
+            cancel_requested: AtomicBool::new(false),
             state: Mutex::new(SessionState {
                 receipt,
                 hardware: None,
-                cancel_requested: false,
                 leases: Some([store_lease, session_lease]),
             }),
         });
@@ -2183,7 +2265,7 @@ mod tests {
             serde_json::from_str(&other.frozen_replay_status(id.clone()).unwrap()).unwrap();
         assert_eq!(status["workerActive"], true);
         assert!(other.cancel_frozen_replay(id.clone()).is_err());
-        assert!(!session.state.lock().unwrap().cancel_requested);
+        assert!(!session.cancelled());
         assert!(try_lease(&store.join(WORKER_LEASE)).unwrap().is_none());
         assert!(runtime.has_active_run());
         assert!(session.directory.join(RECEIPT).is_file());

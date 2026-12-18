@@ -135,6 +135,8 @@ nav a[aria-current]:focus-visible { background: var(--lime); }
 }
 .panel > h2 + p, .panel > h2 + ul { margin-top: 0.6rem; }
 .panel-stack { display: grid; align-content: start; gap: 1rem; min-width: 0; }
+.perfetto-frame { min-width: 0; display: grid; gap: 0.65rem; }
+.perfetto-frame iframe { width: 100%; min-height: 32rem; height: 75vh; border: 1px solid var(--outline); display: block; }
 .notice { display: grid; gap: 0.55rem; align-items: start; justify-items: start; padding: 0.8rem 1rem; clip-path: var(--cut-control); color: var(--amber); background: var(--cream); }
 p.notice { display: block; }
 .notice.problem { color: var(--red); background: var(--error-bg); }

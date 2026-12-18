@@ -49,6 +49,9 @@ internal class SelectedNativeRun private constructor(
             require(invocationKey.isNotEmpty() && invocationKey.length <= 256)
             val app = context.applicationContext
             val runtime = RuntimeHolder.get(app)
+            check(!FrozenReplayLaunch.startInFlight && UnconfirmedForeground.reconcileBeforeStart(runtime)) {
+                "A previous foreground worker is still unconfirmed."
+            }
             check(!runtime.hasActiveRun()) { "Finish or cancel the active run before starting another." }
             onStage("source-authority")
             MoraySource.authorizeFreshStart(app, JSONObject(association))

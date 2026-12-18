@@ -1,6 +1,7 @@
 package com.trollm.app.ui
 
 import android.Manifest
+import android.os.SystemClock
 import android.content.ClipData
 import android.content.Intent
 import android.content.Context
@@ -61,6 +62,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.trollm.app.ModelCheckSelection
 import com.trollm.app.BuildConfig
 import com.trollm.app.R
@@ -85,8 +87,13 @@ import com.trollm.app.UiError
 import com.trollm.app.UiOperation
 import com.trollm.app.catchingOperation
 import com.trollm.app.operationError
+import com.trollm.app.showRemoteMutationWarning
+import com.trollm.app.UnconfirmedForeground
+import com.trollm.app.personalFlowId
+import com.trollm.app.ForegroundReadGate
 import com.trollm.app.presentRun
 import com.trollm.app.runFailureRecovery
+import com.trollm.app.runCommandControls
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -94,6 +101,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import uniffi.trollm_uniffi.ForegroundWorkerState
+import uniffi.trollm_uniffi.ForegroundWorkerStatus
 import uniffi.trollm_uniffi.DiagnosticArchiveBudget
 import uniffi.trollm_uniffi.DiagnosticLevel
 import uniffi.trollm_uniffi.FlowInfo
@@ -101,6 +110,9 @@ import uniffi.trollm_uniffi.RunPhaseApi
 import uniffi.trollm_uniffi.RunStatusInfo
 import uniffi.trollm_uniffi.RunSummaryInfo
 import uniffi.trollm_uniffi.TrollmRuntime
+
+internal fun verifiedAndroidStartInstallation(installation: String?, personalFlow: Boolean, exactRequired: Boolean): String? =
+    if (personalFlow) checkNotNull(installation) else installation.takeIf { exactRequired }
 
 @Composable
 internal fun RunScreen(
@@ -113,13 +125,16 @@ internal fun RunScreen(
     runStartViewModel: RunStartViewModel,
     sourceInstallation: String? = null,
     sourceAssociation: String? = null,
+    personalInstallation: String? = null,
     sharedDraft: ShareDraft? = null,
     operatorInstallation: String? = null,
     operatorShare: Boolean = false,
+    operatorRemoteAllowed: Boolean? = null,
     onStartAnother: (() -> Unit)? = null,
     onOpenConnection: (String, String) -> Unit = { _, _ -> },
     onFrozenReplay: ((ModelCheckSelection) -> Unit)? = null,
     onCapturedReplay: (String, ULong) -> Unit,
+    onEditRevision: ((String, String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val operatorMode = operatorInstallation != null
@@ -144,11 +159,14 @@ internal fun RunScreen(
             onCapturedReplay = { onCapturedReplay(existingRunId, it) },
             operatorMode = operatorMode,
             operatorShare = operatorShare,
+            operatorRemoteAllowed = operatorRemoteAllowed,
             onStartAnother = onStartAnother,
+            onEditRevision = onEditRevision.takeUnless { operatorMode },
         )
         return
     }
     if (flow == null) return
+    val personalFlow = sourceInstallation == null && personalFlowId(flow.id)
 
     var userInput by rememberSaveable(flow.sha256, sourceInstallation) {
         mutableStateOf(sharedDraft?.takeIf { it.input == "\$text" }?.value.orEmpty())
@@ -168,7 +186,7 @@ internal fun RunScreen(
     var setup by remember(flow.sha256, sourceInstallation) { mutableStateOf<FlowSetup?>(null) }
     var shareItems by remember(sharedDraft) { mutableStateOf<List<ShareDraftStore.Item>?>(null) }
     var shareFilesFailed by remember(sharedDraft) { mutableStateOf(false) }
-    var flowInstallation by remember(sharedDraft, flow.sha256) { mutableStateOf(operatorInstallation ?: sharedDraft?.installation) }
+    var flowInstallation by remember(sharedDraft, flow.sha256, personalInstallation) { mutableStateOf(operatorInstallation ?: sharedDraft?.installation) }
     LaunchedEffect(sharedDraft?.filesId) {
         if (sharedDraft?.filesId != null) {
             catchingOperation { withContext(Dispatchers.IO) { ShareDraftStore.inspect(context, sharedDraft) } }
@@ -202,7 +220,7 @@ internal fun RunScreen(
         }
     }
 
-    LaunchedEffect(runtime, flow.sha256, sourceInstallation) {
+    LaunchedEffect(runtime, flow.sha256, sourceInstallation, personalInstallation) {
         catchingOperation {
             withContext(Dispatchers.IO) {
                 val json = if (sourceInstallation == null) runtime.flowSetup(flow.sha256)
@@ -210,10 +228,10 @@ internal fun RunScreen(
                 val parsed = json?.let(FlowSetup::parse)
                 val tools = !operatorMode && sourceInstallation == null && runtime.flowHasRecordableTools(flow.sha256)
                 val identity = if (sourceInstallation == null &&
-                    (parsed?.sharing != null || tools || operatorInstallation != null)) {
+                    (personalFlow || personalInstallation != null || parsed?.sharing != null || tools || operatorInstallation != null)) {
                     runtime.flowInstallationSha256(flow.sha256).also { exact ->
-                        val expected = operatorInstallation ?: sharedDraft?.installation
-                        check(expected == null || expected == exact) {
+                        val expected = listOfNotNull(operatorInstallation, sharedDraft?.installation, personalInstallation)
+                        check(expected.all { it == exact }) {
                             "The prepared input belongs to a different flow version."
                         }
                     }
@@ -244,6 +262,10 @@ internal fun RunScreen(
     val fieldErrors = if (inputAttempted) StructuredInput.errors(fields, structuredValues) else emptyMap()
     val startRun: (String?) -> Unit = startRun@{ submittedConfiguration ->
         if (starting || ownerBusy || unconfirmed != null) return@startRun
+        if (personalFlow && (!setupChecked || flowInstallation == null)) {
+            error = UiError("The personal revision could not be verified. Reopen its installed revision before starting.", null)
+            return@startRun
+        }
         if (sharedDraft?.filesId != null && shareItems == null) {
             error = UiError("The shared files are unavailable. Share them again to start.", null)
             return@startRun
@@ -284,11 +306,11 @@ internal fun RunScreen(
             declaredSource = declaredSource,
             diagnosticLevel = if (operatorMode) DiagnosticLevel.OFF else minOf(diagnosticLevel, captureCeiling ?: DiagnosticLevel.OFF),
             diagnosticBudget = diagnosticBudget,
-            verifiedInstallation = flowInstallation.takeIf {
-                operatorMode || sharedDraft != null || descriptor?.sharing != null || recordToolCalls
-            },
+            verifiedInstallation = verifiedAndroidStartInstallation(flowInstallation, personalFlow,
+                operatorMode || sharedDraft != null || descriptor?.sharing != null || recordToolCalls),
             shareDraftId = sharedDraft?.filesId,
             operatorAttempt = if (operatorMode) runScreenKey.removePrefix("flow:") else null,
+            operatorRemoteAllowed = operatorRemoteAllowed,
             recordToolCalls = toolRecordingAvailable && recordToolCalls,
         )
         if (runStartViewModel.start(runScreenKey, context.applicationContext, runtime, request)) {
@@ -296,7 +318,7 @@ internal fun RunScreen(
         }
     }
     val startModelCheck: (ModelCheckSelection) -> Unit = { model ->
-        if (BuildConfig.DIAGNOSTIC && !starting && !ownerBusy && unconfirmed == null) {
+        if (!operatorMode && BuildConfig.DIAGNOSTIC && !starting && !ownerBusy && unconfirmed == null) {
             error = null
             val request = RunStartRequest(
                 flowSha = flow.sha256,
@@ -376,6 +398,11 @@ internal fun RunScreen(
                     inputEdited = true
                 })
             }
+            if (operatorMode && operatorRemoteAllowed == false) StatusPanel(
+                "Remote tools off",
+                "Local steps can run. If a step needs a remote tool, the run will stop.",
+                StatusTone.INFO,
+            )
             if (!operatorMode) DiagnosticConsent(
                 diagnosticLevel, diagnosticBudget, !starting,
                 captureCeiling,
@@ -436,11 +463,12 @@ internal fun RunScreen(
             starting = starting,
             onStart = startRun,
             onModelCheck = startModelCheck,
-            onFrozenReplay = onFrozenReplay,
+            onFrozenReplay = onFrozenReplay.takeUnless { operatorMode },
             onBack = onBack.takeUnless { starting || operatorMode },
             onOpenConnection = { name, endpoint -> if (!starting) onOpenConnection(name, endpoint) },
             inputs = form,
             operatorMode = operatorMode,
+            remoteAllowed = !operatorMode || operatorRemoteAllowed == true,
         )
     } else {
         Column(
@@ -473,6 +501,7 @@ private data class RunIdentity(
     val diagnosticCeiling: DiagnosticLevel?,
     val modelCheck: Boolean,
     val sharing: FlowSharing?,
+    val personalInstallation: String?,
 )
 
 private data class PendingRunCommand(val command: RunCommand, val before: ULong)
@@ -499,7 +528,9 @@ private fun SavedRunScreen(
     onCapturedReplay: (ULong) -> Unit,
     operatorMode: Boolean,
     operatorShare: Boolean,
+    operatorRemoteAllowed: Boolean?,
     onStartAnother: (() -> Unit)?,
+    onEditRevision: ((String, String) -> Unit)?,
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
@@ -519,6 +550,12 @@ private fun SavedRunScreen(
     var artifactPreview by remember(runId) { mutableStateOf<String?>(null) }
     var checkingArtifact by remember(runId) { mutableStateOf(false) }
     var confirmCancel by remember(runId) { mutableStateOf(false) }
+    var cancelGeneration by remember(runId) { mutableStateOf<ULong?>(null) }
+    var independentWorker by remember(runId) { mutableStateOf<ForegroundWorkerStatus?>(null) }
+    var independentCancel by remember(runId) { mutableStateOf<ULong?>(null) }
+    var independentCancelSubmitting by remember(runId) { mutableStateOf(false) }
+    var lastProgressMs by remember(runId) { mutableStateOf(SystemClock.elapsedRealtime()) }
+    var progressStalled by remember(runId) { mutableStateOf(false) }
     var acceptedCommand by rememberSaveable(runId, stateSaver = pendingCommandSaver) {
         mutableStateOf<PendingRunCommand?>(null)
     }
@@ -551,6 +588,9 @@ private fun SavedRunScreen(
                 if (modelCheck) DiagnosticLevel.RECEIPTS else setup.map { diagnosticCaptureCeiling(it?.diagnosticCapture) }.getOrNull(),
                 modelCheck,
                 setup.getOrNull()?.sharing,
+                if (isSource == false && personalFlowId(summary?.flowId)) {
+                    catchingOperation { runtime.androidRunInstallation(runId) }.getOrNull()
+                } else null,
             )
         }
     }
@@ -558,8 +598,14 @@ private fun SavedRunScreen(
     LaunchedEffect(runtime, runId, pollingGeneration, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             observation = null
+            lastProgressMs = SystemClock.elapsedRealtime()
+            progressStalled = false
             while (isActive) {
-                val next = catchingOperation { withContext(Dispatchers.IO) { runtime.observeRun(runId, cursor) } }
+                val next = catchingOperation {
+                    ForegroundReadGate.read(runId) {
+                        withContext(Dispatchers.IO) { runtime.observeRun(runId, cursor) }
+                    }
+                }
                 next.onSuccess { result ->
                     val incoming = result.events.map { event ->
                         if (event.eventType == "node_entered") {
@@ -580,6 +626,8 @@ private fun SavedRunScreen(
                         acceptedCommand = null
                     }
                     observation = status
+                    lastProgressMs = SystemClock.elapsedRealtime()
+                    progressStalled = false
                     pollingError = null
                 }.onFailure {
                     observation = null
@@ -592,14 +640,78 @@ private fun SavedRunScreen(
         }
     }
 
-    val status = observation
-    val presentation = status?.let { presentRun(it.phase, it.workerActive, it.activity) }
+    // An unreadable or blocked evidence projection must not hide the worker
+    // controls. This poll uses native ownership only and never resumes a run.
+    LaunchedEffect(runtime, runId, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                val acceptedAtRead = acceptedCommand
+                val independentAtRead = independentCancel
+                independentWorker = catchingOperation {
+                    withContext(Dispatchers.IO) { runtime.foregroundWorkerStatus(runId, false, null, false) }
+                }.getOrNull()
+                progressStalled = observation?.workerActive != false &&
+                    SystemClock.elapsedRealtime() - lastProgressMs >= 5_000L
+                val worker = independentWorker
+                if (independentAtRead != null && independentAtRead == independentCancel &&
+                    (worker?.state == ForegroundWorkerState.INACTIVE ||
+                        worker?.generation?.let { it != independentAtRead } == true)) independentCancel = null
+                if (acceptedAtRead != null && acceptedAtRead === acceptedCommand &&
+                    submittingCommand == null && worker?.state == ForegroundWorkerState.INACTIVE) {
+                    acceptedCommand = null
+                }
+                delay(1_000L)
+            }
+        }
+    }
+    val unconfirmedWorkers by UnconfirmedForeground.ids.collectAsStateWithLifecycle()
+    val status = observation.takeUnless { progressStalled }
+    val presentation = status?.let {
+        presentRun(it.phase, it.workerActive, it.activity, remoteToolDenial = it.remoteToolDenial)
+    }
     val pending = submittingCommand ?: acceptedCommand
-    val controlsReady = pending == null
+    val availability = runCommandControls(
+        submitting = submittingCommand?.command,
+        accepted = acceptedCommand?.command,
+        independentlyCancelling = independentCancelSubmitting || independentCancel != null,
+        evidenceUnavailable = pollingError != null || progressStalled,
+        worker = independentWorker,
+    )
+    val controlsReady = availability.regularReady
+    val fallbackGeneration = availability.independentCancelGeneration
+    val requestIndependentCancel: (ULong) -> Unit = requestIndependentCancel@{ generation ->
+        if (fallbackGeneration != generation || submittingCommand != null || independentCancelSubmitting ||
+            independentCancel != null) return@requestIndependentCancel
+        independentCancelSubmitting = true
+        error = null
+        scope.launch {
+            try {
+                catchingOperation {
+                    withContext(Dispatchers.IO) { runtime.cancelForegroundWorker(runId, generation) }
+                }.onSuccess { state ->
+                    when (state) {
+                        ForegroundWorkerState.ACTIVE -> {
+                            // Cancel supersedes a previously accepted Pause or
+                            // Resume whose evidence acknowledgement was lost.
+                            acceptedCommand = null
+                            independentCancel = generation
+                        }
+                        ForegroundWorkerState.INACTIVE -> acceptedCommand = null
+                        ForegroundWorkerState.STALE ->
+                            error = UiError("The worker changed. Check progress and choose Cancel again.")
+                        else -> error = UiError("Could not confirm cancellation request. Check the worker and try again.")
+                    }
+                }.onFailure { error = operationError(UiOperation.CANCEL_RUN, it) }
+            } finally {
+                independentCancelSubmitting = false
+            }
+        }
+    }
     val requestCommand: (RunCommand) -> Unit = requestCommand@{ command ->
         val latest = observation ?: return@requestCommand
         if (acceptedCommand != null || submittingCommand != null) return@requestCommand
-        val current = presentRun(latest.phase, latest.workerActive, latest.activity)
+        val current = presentRun(latest.phase, latest.workerActive, latest.activity,
+            remoteToolDenial = latest.remoteToolDenial)
         val installed = identity
         val allowed = when (command) {
             RunCommand.PAUSE -> current.canPause
@@ -623,14 +735,14 @@ private fun SavedRunScreen(
                         RunCommand.CANCEL -> runtime.cancel(runId)
                         RunCommand.RESUME -> {
                             RunTemporaryStorage.sweep(context)
-                            if (!latest.workerActive && installed?.source == false &&
+                            val generation = if (!latest.workerActive && installed?.source == false &&
                                 diagnostic != DiagnosticLevel.OFF) {
-                                runtime.resumeDiagnosticRunWithArchiveBudget(
+                                runtime.resumeDiagnosticForegroundWithArchiveBudget(
                                     runId, diagnostic, DeviceDiagnostics.identity(context), archiveBudget,
                                 )
-                            } else runtime.resume(runId)
+                            } else runtime.resumeForeground(runId)
                             resumed = true
-                            RunService.start(context.applicationContext, runId)
+                            generation?.let { RunService.start(context.applicationContext, runId, it) }
                         }
                     }
                 }
@@ -660,14 +772,25 @@ private fun SavedRunScreen(
         AlertDialog(
             onDismissRequest = { confirmCancel = false },
             title = { Text("Cancel this run?") },
-            text = { Text("The run will stop at its next safe boundary. Remote actions may already have happened. Cancelling does not undo them.") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("The run will stop at its next safe boundary. Remote actions may already have happened. Cancelling does not undo them.")
+                    if (cancelGeneration != null && cancelGeneration != fallbackGeneration) {
+                        Text("Worker ownership changed or progress is available again. Close this confirmation and check its status.")
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(
-                    enabled = controlsReady && presentation?.canCancel == true,
+                    enabled = if (cancelGeneration != null) cancelGeneration == fallbackGeneration
+                        else controlsReady && presentation?.canCancel == true,
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     onClick = {
                         confirmCancel = false
-                        requestCommand(RunCommand.CANCEL)
+                        val generation = cancelGeneration
+                        cancelGeneration = null
+                        if (generation != null) requestIndependentCancel(generation)
+                        else requestCommand(RunCommand.CANCEL)
                     },
                 ) { Text("Cancel run") }
             },
@@ -706,6 +829,15 @@ private fun SavedRunScreen(
             icon = R.drawable.ic_flow_graph,
         )
 
+        if (operatorMode && operatorRemoteAllowed == false) Text(
+            "Remote tools off", style = MaterialTheme.typography.bodyMedium,
+        )
+
+        if (runId in unconfirmedWorkers) StatusPanel(
+            "Worker stop unconfirmed",
+            "The app will check worker ownership before starting another run.",
+            StatusTone.WARNING,
+        )
         val runIdentity = identity
         if (!operatorMode && presentation?.canResume == true &&
             status?.workerActive == false && runIdentity?.source == false) {
@@ -717,7 +849,7 @@ private fun SavedRunScreen(
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when {
-                pollingError != null -> StatusPanel(
+                pollingError != null || progressStalled -> StatusPanel(
                     "Progress unavailable", "The worker may still be active.", StatusTone.WARNING,
                     Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     prominent = true,
@@ -814,10 +946,16 @@ private fun SavedRunScreen(
                     }
                     artifactPreview?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 }
+                if (!operatorMode && onEditRevision != null && status?.workerActive == false && controlsReady) {
+                    val root = summary?.flowSha256
+                    val pin = identity?.personalInstallation
+                    if (root != null && pin != null) SecondaryAction("Edit this revision", onClick = { onEditRevision(root, pin) })
+                }
                 if (onStartAnother != null && status?.workerActive == false && controlsReady) {
                     PrimaryAction("Start another", onClick = onStartAnother, icon = R.drawable.ic_play)
                 }
-                if (presentation.tone == StatusTone.ERROR) {
+                status?.remoteToolDenial?.let { Text(it.message, style = MaterialTheme.typography.bodyMedium) }
+                if (presentation.tone == StatusTone.ERROR && showRemoteMutationWarning(status?.remoteToolDenial)) {
                     runFailureRecovery(verifiedStarter)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 }
             } else if (presentation != null) {
@@ -830,10 +968,22 @@ private fun SavedRunScreen(
                     SecondaryAction("Pause run", onClick = { requestCommand(RunCommand.PAUSE) }, enabled = controlsReady, icon = R.drawable.ic_pause)
                 }
                 if (presentation.canCancel) {
-                    SecondaryAction("Cancel run", onClick = { confirmCancel = true }, enabled = controlsReady, destructive = true, icon = R.drawable.ic_stop)
+                    SecondaryAction("Cancel run", onClick = {
+                        cancelGeneration = null
+                        confirmCancel = true
+                    }, enabled = controlsReady, destructive = true, icon = R.drawable.ic_stop)
                 }
                 if (!operatorMode) Text("You can leave this screen and reopen this run from history.",
                     style = MaterialTheme.typography.bodyMedium)
+            } else if (fallbackGeneration != null && (pollingError != null || progressStalled)) {
+                Text("Progress evidence is unavailable. A remote action may already have taken effect.")
+                SecondaryAction("Cancel run", onClick = {
+                    cancelGeneration = fallbackGeneration
+                    confirmCancel = true
+                }, enabled = true, destructive = true, icon = R.drawable.ic_stop)
+            }
+            if (independentCancel != null || independentCancelSubmitting) {
+                Text("Cancel requested. Waiting for the worker to stop.")
             }
         }
 

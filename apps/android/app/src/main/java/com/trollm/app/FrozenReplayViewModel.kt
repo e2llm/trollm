@@ -337,6 +337,8 @@ internal class FrozenReplayViewModel(private val application: Application) : And
 
     fun timelineSummary(id: String): String = runtime.frozenTimelineSummary(id)
 
+    fun openPerfetto(id: String) = runtime.openFrozenPerfetto(id)
+
     fun savePerfetto(id: String, uri: Uri) = perform("The Perfetto trace could not be saved.") {
         require(uri.scheme == ContentResolver.SCHEME_CONTENT)
         saveTraceFile(application, uri) { runtime.openFrozenPerfetto(id) }

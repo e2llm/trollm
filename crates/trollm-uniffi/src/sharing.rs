@@ -286,7 +286,172 @@ pub(crate) struct AndroidFlowAdmission {
     pub(crate) installation: String,
     pub(crate) draft: Option<String>,
     pub(crate) attempt: Option<String>,
+    pub(crate) operator_remote_allowed: Option<bool>,
     pub(crate) record_tool_calls: bool,
+}
+
+const OPERATOR_RECEIPT: &str = "android-operator-permission.json";
+
+pub(crate) struct AndroidRunIdentity {
+    pub(crate) installation: String,
+    pub(crate) operator_remote_allowed: Option<bool>,
+}
+
+pub(crate) fn android_run_identity(directory: &Path) -> Result<Option<AndroidRunIdentity>> {
+    let Some(raw) = OperatorReceipt::read_optional(directory, "android-flow-identity")? else {
+        return Ok(None);
+    };
+    let (operator_remote_allowed, installation) =
+        if let Some(digest) = raw.strip_prefix("operator-denied:") {
+            (Some(false), digest)
+        } else if let Some(digest) = raw.strip_prefix("operator-allowed:") {
+            (Some(true), digest)
+        } else {
+            (None, raw.as_str())
+        };
+    let installation = installation.to_owned();
+    ensure!(
+        trollm_mcp::local::shared_files::valid_digest(&installation),
+        "invalid retained Android flow identity"
+    );
+    Ok(Some(AndroidRunIdentity {
+        installation,
+        operator_remote_allowed,
+    }))
+}
+
+pub(crate) fn save_android_run_identity(
+    directory: &Path,
+    installation: &str,
+    operator_remote_allowed: Option<bool>,
+) -> Result<()> {
+    let identity = match operator_remote_allowed {
+        Some(false) => format!("operator-denied:{installation}"),
+        Some(true) => format!("operator-allowed:{installation}"),
+        None => installation.to_owned(),
+    };
+    trollm_core::artifacts::write_private_atomic(
+        directory,
+        "android-flow-identity",
+        identity.as_bytes(),
+    )?;
+    Ok(())
+}
+
+/// Immutable run authorization. This receipt contains no credentials.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct OperatorReceipt {
+    version: u32,
+    run_id: String,
+    flow_sha256: String,
+    installation_sha256: String,
+    attempt_id: String,
+    pub(crate) remote_allowed: bool,
+}
+
+impl OperatorReceipt {
+    pub(crate) fn new(
+        run_id: &str,
+        flow: &str,
+        installation: &str,
+        attempt: &str,
+        remote_allowed: bool,
+    ) -> Self {
+        Self {
+            version: 1,
+            run_id: run_id.into(),
+            flow_sha256: flow.into(),
+            installation_sha256: installation.into(),
+            attempt_id: attempt.into(),
+            remote_allowed,
+        }
+    }
+
+    pub(crate) fn save(&self, directory: &Path) -> Result<()> {
+        trollm_core::artifacts::write_private_atomic(
+            directory,
+            OPERATOR_RECEIPT,
+            &serde_json::to_vec(self)?,
+        )?;
+        Ok(())
+    }
+
+    fn read_optional(directory: &Path, filename: &str) -> Result<Option<String>> {
+        match std::fs::read_to_string(directory.join(filename)) {
+            Ok(value) => Ok(Some(value)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Validate both independent existing identity markers and the policy receipt.
+    /// Legacy operator runs without a receipt can only retain local access.
+    pub(crate) fn load(
+        directory: &Path,
+        run_id: &str,
+        flow: &str,
+        installation: &str,
+        legacy_local: bool,
+    ) -> Result<Option<Self>> {
+        let attempt = Self::read_optional(directory, "android-flow-attempt")?;
+        let saved = Self::read_optional(directory, OPERATOR_RECEIPT)?;
+        let identity = android_run_identity(directory)?;
+        let pinned_permission = identity.as_ref().and_then(|id| id.operator_remote_allowed);
+        if attempt.is_none() && saved.is_none() && pinned_permission.is_none() {
+            return Ok(None);
+        }
+        let recovery = "Operator run permission could not be verified. Owner recovery is required.";
+        let attempt = attempt.context(recovery)?;
+        crate::history::validate_run_id(&attempt).context(recovery)?;
+        ensure!(
+            identity
+                .as_ref()
+                .is_some_and(|id| id.installation == installation),
+            "{recovery}"
+        );
+        match saved {
+            Some(raw) => {
+                let receipt: Self = serde_json::from_str(&raw).context(recovery)?;
+                ensure!(
+                    pinned_permission
+                        .map_or(legacy_local && !receipt.remote_allowed, |allowed| allowed
+                            == receipt.remote_allowed)
+                        && receipt
+                            == Self::new(
+                                run_id,
+                                flow,
+                                installation,
+                                &attempt,
+                                receipt.remote_allowed
+                            ),
+                    "{recovery}"
+                );
+                Ok(Some(receipt))
+            }
+            None if legacy_local && pinned_permission.is_none() => {
+                Ok(Some(Self::new(run_id, flow, installation, &attempt, false)))
+            }
+            None => bail!("{recovery}"),
+        }
+    }
+
+    /// Match an in-memory worker's initial grant against the retained receipt.
+    pub(crate) fn recheck(&self, directory: &Path) -> Result<()> {
+        ensure!(
+            Self::load(
+                directory,
+                &self.run_id,
+                &self.flow_sha256,
+                &self.installation_sha256,
+                false
+            )?
+            .as_ref()
+                == Some(self),
+            "Operator run permission changed. Owner recovery is required."
+        );
+        Ok(())
+    }
 }
 
 pub(crate) struct ShareFiles {

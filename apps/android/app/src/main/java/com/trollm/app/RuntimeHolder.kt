@@ -22,7 +22,7 @@ object RuntimeHolder {
         instance ?: synchronized(this) {
             instance ?: run {
                 val appContext = context.applicationContext
-                val secrets = SecretsStore(appContext)
+                val secrets by lazy { SecretsStore(appContext) }
                 val provider = object : TokenProvider {
                     override fun sourceAuthorityCurrent(associationJson: String): Boolean = try {
                         MoraySource.authorizeFreshStart(appContext, org.json.JSONObject(associationJson))

@@ -18,6 +18,14 @@ object BundleInput {
         require(digest == selectedPin) { "The file differs from the reviewed candidate SHA-256." }
     }
 
+    internal fun verifyPublication(bytes: ByteArray, expectedSize: Long, sha256: String, maximum: Int = MAX_BYTES) {
+        require(expectedSize in 1..maximum.toLong() && bytes.size.toLong() == expectedSize) {
+            "Publication length differs from the descriptor."
+        }
+        require(sha256.matches(Regex("[a-f0-9]{64}")))
+        verifySelection(bytes, sha256)
+    }
+
     internal fun read(input: InputStream, maxBytes: Int = MAX_BYTES): ByteArray {
         require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE)
         val output = ByteArrayOutputStream(minOf(maxBytes, 8192))

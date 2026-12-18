@@ -1,18 +1,41 @@
 # Product direction and current work
 
-Start with a short local summary, then try changing an instruction and
-comparing the answers on the same note. The Android and Linux apps share the
-flow runtime. In a 2.1 build you can also send a note into a flow through
-Android’s share sheet, or record tool replies to test a revised flow on a
-workstation. Check the release notes for the features in the APK you
-download. [First run](INSTALL-ANDROID.md#first-run) · [Replay recorded tools](RECORDED-TOOL-REPLAY.md) · [Releases](https://github.com/e2llm/trollm/releases)
+Start with a short local summary, then change an instruction and compare
+answers on the same note. The Android and Linux apps share the flow runtime.
+Check the release notes for the features and device evidence in the APK you
+download. [First run](INSTALL-ANDROID.md#first-run) ·
+[Replay recorded tools](RECORDED-TOOL-REPLAY.md) · [Releases](https://github.com/e2llm/trollm/releases)
 
-## Editing and timing
+## Editing, running and timing in 2.4
 
-The 2.3.0 source supports [personal text flows](FLOW-EDITOR.md) and
-[a compact Android timeline](PERFETTO.md). Browser processing keeps the
-editor useful on a static site and in the self-hosted image. Workflows with
-tool permissions or branching still use the source authoring process.
+The 2.4.0 source brings the [personal text-flow editor](FLOW-EDITOR.md)
+to Android. Copy **Summarize text**, review the new revision and choose
+**Install and open setup** before starting. Edit an exact saved revision
+and compare its answer with earlier results from History. More advanced
+graphs, tool permissions and structured input continue to use source
+authoring.
+
+Choose **Measurements only** to record the run, then open **View in
+Perfetto** from its stopped history entry. The full viewer is packaged
+in the APK and initializes on demand, including offline. Engineers can
+inspect preparation overlap, prefill and decode, waits and available
+hardware samples. The compact timeline and saved trace provide ways to
+inspect the recording on constrained devices. The trace contains timing,
+identifiers, authored names and sampled readings. Model text and tool
+payloads use separate recording choices. [Read the timing and coverage](PERFETTO.md)
+
+The public Camp editor remains account-free and supports browser-local
+editing, review, bundle creation and viewing of selected trace files.
+The optional personal **Send to phone** feature retrieves a reviewed
+revision from your own HTTPS installation. Installed copies and history
+remain usable when it is disconnected. [Pair a personal workspace](PERSONAL-PAIRING.md)
+
+Single-flow owners can leave remote tools disabled in 2.4. Local steps can run. At a step that needs a disallowed remote tool, the
+run stops with a permission explanation before dispatch. Recording review also gains bounded per-call previews and
+private ZIP staging. The app's **About trollm** dialog identifies its
+installed version and update code. The website has its own independently
+versioned footer. [Single-flow mode](ANDROID-FLOW-SHARING.md#prepare-one-flow-for-an-operator) ·
+[Recording review](RECORDED-TOOL-REPLAY.md) · [Version and build identity](VERSIONING.md)
 
 ## Available now
 
@@ -61,6 +84,25 @@ with a local model. The owner opened the result from History, inspected and
 reran its saved prompt, and resumed an interrupted run. The release notes
 also identify the exact APK, desktop and viewer builds tested.
 [v2.0.0 release checks](https://github.com/e2llm/trollm/releases/tag/v2.0.0)
+
+The 2.4 source includes the new editor, viewer and personal revision
+paths. Physical-device and upgrade acceptance of these features still
+needs evidence from the exact signed build. Exercise the complete editing
+journey twice with a real model and verify that both
+prior answers retain their original revision. Open an actual stopped trace
+offline on a supported handset and a memory-constrained device, including
+rotation, cancellation, renderer loss, stream transfer and the compact
+timeline or file fallback. Check measured interval and sample coverage
+against the saved recording.
+
+Check a signed upgrade with existing drafts, bundles, models and History,
+owner-mode remote denial through a local branch and required remote step,
+process-loss and observation recovery, and a personal installation with
+expired or revoked pairing and interrupted publication transfer. Keep
+scripted execution, browser or emulator checks, real local inference and
+live connected-service evidence distinct in reports. Follow the relevant
+[Android guide](../apps/android/README.md), [editor guide](FLOW-EDITOR.md)
+and [pairing guide](PERSONAL-PAIRING.md).
 
 TalkBack navigation, narrow screens with large text, behavior in Doze, and
 OAuth refresh during a browser flow still need targeted checks on the build

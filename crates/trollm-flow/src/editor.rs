@@ -209,6 +209,13 @@ pub fn personal_id(id: &str) -> bool {
     })
 }
 
+/// Identifies a root which claims an editor dependency pin. This classification
+/// is only for isolating unregistered or damaged copies during discovery; use
+/// open() to verify the actual dependency pin and complete editor contract.
+pub fn has_personal_marker(source: &[u8]) -> bool {
+    source.starts_with(MARKER.as_bytes())
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Document {

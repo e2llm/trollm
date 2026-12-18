@@ -127,6 +127,11 @@ def main():
         package = root / 'packages' / 'check-total'
         fixture = Path(__file__).resolve().parents[3] / 'flows/starters/check-total'
         shutil.copytree(fixture, package)
+        # The test container reads this disposable starter as UID 10001.
+        # A restrictive checkout or umask must not turn it into an unreadable mount.
+        package.parent.chmod(0o755)
+        for item in (package, *package.rglob('*')):
+            item.chmod(0o755 if item.is_dir() else 0o644)
         with socket.socket() as port_socket:
             port_socket.bind(('127.0.0.1', 0))
             port = port_socket.getsockname()[1]

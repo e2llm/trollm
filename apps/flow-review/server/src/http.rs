@@ -5,7 +5,7 @@ use crate::{
 use axum::{
     body::Bytes,
     extract::{DefaultBodyLimit, Path as ApiPath, Query, State},
-    http::{header, HeaderMap, HeaderValue, StatusCode},
+    http::{header, HeaderMap, HeaderValue, StatusCode, Uri},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
@@ -86,7 +86,104 @@ fn catalog(config: &Config) -> anyhow::Result<Vec<(CatalogItem, PathBuf)>> {
     Ok(out)
 }
 
+/// Configured only on a separate self-hosted viewer. The default policy
+/// remains unchanged for Camp, local editing and unpaired services.
+#[derive(Clone)]
+pub struct PerfettoPairing {
+    viewer_authority: String,
+    parent_origin: String,
+}
+
+fn secure_origin(value: &str) -> anyhow::Result<(String, String)> {
+    let uri: Uri = value.parse()?;
+    let authority = uri
+        .authority()
+        .ok_or_else(|| anyhow::anyhow!("missing origin authority"))?;
+    anyhow::ensure!(
+        !authority.as_str().contains('@'),
+        "origin must not include credentials"
+    );
+    let host = authority.host();
+    let literal = host.trim_start_matches('[').trim_end_matches(']');
+    let loopback = literal == "localhost"
+        || literal
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback());
+    let scheme = uri.scheme_str().unwrap_or_default();
+    let canonical = authority
+        .port_u16()
+        .map_or_else(|| host.to_owned(), |port| format!("{host}:{port}"));
+    anyhow::ensure!(
+        !host.is_empty()
+            && (scheme == "https" || scheme == "http" && loopback)
+            && canonical == authority.as_str()
+            && canonical == canonical.to_ascii_lowercase()
+            && authority.port_u16().is_none_or(|port| port != 0
+                && !(port == 443 && scheme == "https")
+                && !(port == 80 && scheme == "http"))
+            && value == format!("{scheme}://{canonical}"),
+        "use an exact HTTPS or loopback HTTP origin without a trailing slash"
+    );
+    Ok((canonical, host.to_owned()))
+}
+
+impl PerfettoPairing {
+    pub fn new(viewer_origin: &str, parent_origin: &str) -> anyhow::Result<Self> {
+        let (viewer_authority, viewer_host) = secure_origin(viewer_origin)?;
+        let (_, parent_host) = secure_origin(parent_origin)?;
+        anyhow::ensure!(
+            viewer_host != parent_host,
+            "Perfetto viewer and Desktop must use different hostnames, even across ports"
+        );
+        Ok(Self {
+            viewer_authority,
+            parent_origin: parent_origin.to_owned(),
+        })
+    }
+
+    pub fn from_environment() -> anyhow::Result<Option<Self>> {
+        match (
+            std::env::var("FLOW_REVIEW_PERFETTO_ORIGIN").ok(),
+            std::env::var("FLOW_REVIEW_PERFETTO_PARENT_ORIGIN").ok(),
+        ) {
+            (None, None) => Ok(None),
+            (Some(viewer), Some(parent)) => Self::new(&viewer, &parent).map(Some),
+            _ => anyhow::bail!(
+                "configure both FLOW_REVIEW_PERFETTO_ORIGIN and FLOW_REVIEW_PERFETTO_PARENT_ORIGIN"
+            ),
+        }
+    }
+
+    fn permits(&self, path: &str, headers: &HeaderMap, uri: &Uri) -> bool {
+        if !matches!(path, "/perfetto/" | "/perfetto/index.html") {
+            return false;
+        }
+        let mut hosts = headers.get_all(header::HOST).iter();
+        let host = hosts.next().and_then(|host| host.to_str().ok());
+        host == Some(self.viewer_authority.as_str())
+            && hosts.next().is_none()
+            && uri
+                .authority()
+                .is_none_or(|authority| authority.as_str() == self.viewer_authority)
+    }
+}
+
 pub fn router(config: Config) -> Router {
+    router_with_personal(config, None)
+}
+
+pub fn router_with_personal(
+    config: Config,
+    personal: Option<Arc<crate::personal::PersonalService>>,
+) -> Router {
+    router_with_services(config, personal, None)
+}
+
+pub fn router_with_services(
+    config: Config,
+    personal: Option<Arc<crate::personal::PersonalService>>,
+    perfetto: Option<PerfettoPairing>,
+) -> Router {
     let assets = ServeDir::new(config.static_dir.clone()).append_index_html_on_directories(true);
     let state = AppState {
         config,
@@ -98,6 +195,7 @@ pub fn router(config: Config) -> Router {
         .route("/api/packages/{id}", get(mapped))
         .route("/api/inspect", post(source))
         .route("/api/upload", post(upload))
+        .nest("/api/personal/v1", crate::personal::router(personal))
         .fallback_service(assets)
         .layer(axum::middleware::from_fn_with_state(
             Arc::new(Semaphore::new(2)),
@@ -118,25 +216,43 @@ pub fn router(config: Config) -> Router {
             header::REFERRER_POLICY,
             HeaderValue::from_static("no-referrer"),
         ))
-        .layer(axum::middleware::from_fn(browser_policy))
+        .layer(axum::middleware::from_fn_with_state(
+            perfetto,
+            browser_policy,
+        ))
         .with_state(state)
 }
 
-async fn browser_policy(request: axum::extract::Request, next: axum::middleware::Next) -> Response {
-    // The pinned, local viewer is the only frame destination. Its bootstrap
-    // script is externalized at build time to avoid allowing inline scripts.
-    let policy = if request.uri().path().starts_with("/perfetto/") {
-        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'none'"
+async fn browser_policy(
+    State(pairing): State<Option<PerfettoPairing>>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    // The pinned local viewer is the only frame destination. Its bootstrap
+    // script is externalized at build time to avoid inline scripts.
+    let path = request.uri().path();
+    let policy = if path.starts_with("/perfetto/") {
+        let ancestor = pairing
+            .as_ref()
+            .filter(|pairing| pairing.permits(path, request.headers(), request.uri()))
+            .map_or_else(
+                || "'self'".to_owned(),
+                |pairing| format!("'self' {}", pairing.parent_origin),
+            );
+        format!("default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors {ancestor}; form-action 'none'")
     } else {
-        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'".to_owned()
     };
     let mut response = next.run(request).await;
     response.headers_mut().insert(
         header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static(policy),
+        HeaderValue::from_str(&policy).unwrap_or_else(|_| {
+            HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'")
+        }),
     );
     response
 }
+
 async fn packages(State(state): State<AppState>) -> ApiResult<serde_json::Value> {
     let config = state.config;
     let items = tokio::task::spawn_blocking(move || catalog(&config))
@@ -245,29 +361,47 @@ async fn upload(
 }
 
 async fn json_errors(request: axum::extract::Request, next: axum::middleware::Next) -> Response {
-    let api = request.uri().path().starts_with("/api/");
+    let path = request.uri().path();
+    let api = path.starts_with("/api/");
+    let personal = path.starts_with("/api/personal/v1");
     let response = next.run(request).await;
-    if api
-        && response.status().is_client_error()
-        && response
-            .headers()
-            .get(header::CONTENT_TYPE)
-            .is_none_or(|value| value != "application/json")
-        && response.status() != StatusCode::PAYLOAD_TOO_LARGE
-    {
-        return ApiError(response.status(), "Invalid API request").into_response();
-    }
-    match response.status() {
+    let mut response = match response.status() {
         StatusCode::PAYLOAD_TOO_LARGE => ApiError(
             StatusCode::PAYLOAD_TOO_LARGE,
-            "Request exceeds 64 MiB limit",
+            if personal {
+                "Personal request exceeds its byte limit"
+            } else {
+                "Request exceeds 64 MiB limit"
+            },
         )
         .into_response(),
-        StatusCode::REQUEST_TIMEOUT => {
-            ApiError(StatusCode::REQUEST_TIMEOUT, "Inspection request timed out").into_response()
+        StatusCode::REQUEST_TIMEOUT => ApiError(
+            StatusCode::REQUEST_TIMEOUT,
+            if personal {
+                "Personal request timed out"
+            } else {
+                "Inspection request timed out"
+            },
+        )
+        .into_response(),
+        status
+            if api
+                && status.is_client_error()
+                && response
+                    .headers()
+                    .get(header::CONTENT_TYPE)
+                    .is_none_or(|value| value != "application/json") =>
+        {
+            ApiError(status, "Invalid API request").into_response()
         }
         _ => response,
+    };
+    if personal {
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
+    response
 }
 
 async fn admission(
