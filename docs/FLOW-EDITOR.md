@@ -1,6 +1,6 @@
 # Turn a summary into meeting action items
 
-With a 2.4.0 Android build, you can copy **Summarize text**, change its
+In Android 2.4, you can copy **Summarize text**, change its
 instructions, choose a local model and try the copy on the same phone.
 Open the library and choose **Manage flows → Create from example**. The
 embedded editor works offline from its first opening. An absent model

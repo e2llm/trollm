@@ -32,15 +32,20 @@ for [Perfetto traces](PERFETTO.md). Personal bundles use existing v1 reader
 contracts. Library revision selection and the Android timeline require the
 updated app.
 
-**2.4.0** brings the personal text-flow editor and full Perfetto viewer into
+[2.4.0](https://github.com/e2llm/trollm/releases/tag/v2.4.0) brings the personal text-flow editor and full Perfetto viewer into
 the Android APK. Start with a copy, review and try its revision on the phone,
 and inspect a stopped recording locally. Optional **Send to phone** pairing
 lets an owner retrieve published revisions from a personal installation.
 Single-flow mode allows the owner to leave remote tools disabled while
-running local steps. The source uses Android update code 92 and retains
-the v1 flow formats and ordinary app identity. Use a signed build of the
-release for the new Android capabilities.
+running local steps. The release retains the v1 flow formats and ordinary
+app identity.
 [Make a copy](FLOW-EDITOR.md) · [Open a trace](PERFETTO.md) · [Pair a phone](PERSONAL-PAIRING.md)
+
+**2.4.1** opens the run, workers and **System** groups in the packaged
+[Perfetto viewer](PERFETTO.md) for trollm recordings. Turning the phone
+keeps the live viewer, selection, zoom and any groups you folded. Closing
+and reopening the recording starts a fresh view. Existing recordings work
+without conversion.
 
 ## App, website and manual versions
 
@@ -50,10 +55,10 @@ and Perfetto version. **Copy build details** copies the build identity for
 a report. The APK's displayed version identifies that app build.
 
 The public website has an independent **Website** version in its footer.
-A site version such as Website 1.1.0 can describe a website serving the
-Android 2.4.0 manual. The selected manual identifies the product release
-documented there. Camp's embedded browser editor also has its own release identity. Website
-changes and APK releases can be published on separate schedules. Use the
+For example, Website 1.2.0 shipped with the Android 2.4.0 manual.
+Each manual identifies the product version it documents. Camp's browser
+editor has its own release identity. Website changes and APK releases
+can be published on separate schedules. Use the
 release notes, app version and source revision together when comparing
 phone behavior with a manual or browser tool.
 
@@ -78,7 +83,7 @@ installation guide to check the checksum and certificate before installing.
   Android update code for every newly distributed APK, including a prerelease.
   Check the highest code already distributed for that application ID first.
   The ordinary releases 2.1.1, 2.2.0 and 2.3.0 used codes 89, 90 and 91.
-  The 2.4.0 source uses code 92.
+  Android 2.4.0 used code 92. The 2.4.1 source uses code 93.
 - Keep the ordinary application ID and the original signing identity so
   Android can upgrade an existing installation. Check the signed APK against
   the expected certificate and manifest. Test an upgrade with saved runs.

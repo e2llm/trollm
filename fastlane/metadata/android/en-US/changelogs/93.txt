@@ -1,0 +1,1 @@
+Open a trollm recording in Perfetto to see the run, workers and System tracks expanded. Fold any group, zoom in or select a slice. Turning the phone now keeps your place. Close and reopen the recording to start with the tracks expanded again.

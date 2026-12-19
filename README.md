@@ -9,7 +9,7 @@ downloaded. [Install on Android](docs/INSTALL-ANDROID.md)
 In trollm (pronounced “tro-le-lem”), a **flow** is the recipe behind a task.
 It gives the model short instructions, makes specific tools available and
 carries results from one step to the next. Tools can run on the phone or
-through a remote Model Context Protocol (MCP) service. The 2.4.0 source adds
+through a remote Model Context Protocol (MCP) service. Android 2.4 includes
 a local Android editor and the full Perfetto viewer. You can make a copy of
 a text flow, run it and examine a recording on the same phone. More advanced
 flows use Markdown prompts and YAML steps. The Android app and Linux desktop
@@ -88,7 +88,7 @@ OKD project, use the optional Helm chart.
 
 ## Make a flow on your phone
 
-Turn **Summarize text** into a meeting action list. With a 2.4.0 Android build,
+Turn **Summarize text** into a meeting action list. In Android 2.4,
 the embedded editor is ready offline from its first opening.
 
 1. Open **Manage flows → Create from example** and choose **Make a copy**.
@@ -144,9 +144,13 @@ Choose **Save extra run details → Measurements only** on Android before
 starting a flow, or **Record a Perfetto trace** on Linux. When the worker
 stops, open its history entry. Android 2.4 includes the full Perfetto
 viewer in the APK. Tap **View in Perfetto** to inspect the recording on
-the phone, even on first use offline. **View timeline** opens the compact
-native view introduced in 2.3.0. **Save Perfetto trace…** keeps the full
-recording for another viewer, as in 2.2.0 and later.
+the phone, even on first use offline. In 2.4.1 the run, workers and System
+tracks open expanded. Select **Prefill** and turn the phone sideways to
+see a wider timeline while keeping your selection, zoom and folded groups.
+
+**View timeline** opens the compact native view introduced in 2.3.0.
+**Save Perfetto trace…** keeps the full recording for another viewer,
+as in 2.2.0 and later.
 
 For hardware and software engineers, follow model verification and loading,
 prefill, decoding and the first sampled token. Inspect where preparation
@@ -189,8 +193,7 @@ what a later step should do with a saved result.
 
 The two Amazon logs show what happened on those phones, with those model files
 and that flow. Use them to inspect a decision or choose something to test on
-your own device. The 2.4 features described here are part of the source
-release. For device and upgrade evidence, use the notes attached to the
+your own device. For device and upgrade evidence, use the notes attached to the
 exact APK you install. [Read the two runs](examples/run-342/README.md) · [Release notes](https://github.com/e2llm/trollm/releases)
 
 <a id="repository-and-contribution-boundaries"></a>

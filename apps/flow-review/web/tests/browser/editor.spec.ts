@@ -183,10 +183,14 @@ test("on-demand local Perfetto renders a selected run without contacting a remot
   await page
     .getByLabel("Open trace file")
     .setInputFiles(process.env.TROLLM_TEST_PFTRACE!);
-  await expect(page.frameLocator("iframe").locator("body")).toContainText(
-    "trollm run",
-    { timeout: 24000 },
-  );
+  const viewerFrame = page.frameLocator("iframe");
+  const tracks = viewerFrame.locator(".pf-timeline-page__scrolling-track-tree");
+  await expect(tracks.getByText(/^trollm run /).first()).toBeVisible({
+    timeout: 24000,
+  });
+  const worker = tracks.getByText(/^Worker 1 · boot segment/).first();
+  await expect(worker).toBeInViewport();
+  await expect(tracks.getByText("node", { exact: true })).toBeVisible();
   expect(viewer.some((url) => url.includes("trace_processor"))).toBeTruthy();
   await page.setViewportSize({ width: 844, height: 390 });
   await expect(
@@ -197,16 +201,13 @@ test("on-demand local Perfetto renders a selected run without contacting a remot
   // Match landscape Chrome with the address and system bars visible.
   // Measure the actual tracks, since a tall iframe can still clip them.
   await page.setViewportSize({ width: 914, height: 286 });
-  const viewerFrame = page.frameLocator("iframe");
-  const tracks = viewerFrame.locator(".pf-timeline-page__scrolling-track-tree");
   await expect
     .poll(async () => (await tracks.boundingBox())?.height ?? 0)
     .toBeGreaterThanOrEqual(96);
-  await viewerFrame
-    .getByText(/trollm run/)
-    .first()
-    .click();
-  await expect(viewerFrame.getByText(/Worker 1/).first()).toBeInViewport();
+  // The run and its worker should already be expanded, including on
+  // narrow landscape screens. No toolbar or track click should be needed.
+  await expect(worker).toBeInViewport();
+  await expect(tracks.getByText("executor", { exact: true })).toBeInViewport();
   await page.setViewportSize({ width: 411, height: 788 });
   await expect(
     viewerFrame.locator(".pf-timeline-page__overview"),

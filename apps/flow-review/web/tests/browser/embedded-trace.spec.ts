@@ -178,8 +178,25 @@ test("embedded shell loads the pinned viewer after a delayed real bootstrap with
         .first(),
     ).toBeVisible({ timeout: 45000 });
     await expect(page.locator("#status")).toBeHidden();
+    await expect(worker).toBeVisible();
+    await expect(node).toBeVisible();
   };
+  const tracks = page
+    .frameLocator("iframe")
+    .locator(".pf-timeline-page__scrolling-track-tree");
+  const worker = tracks.getByText(/^Worker 1 · boot segment/).first();
+  const node = tracks.getByText("node", { exact: true });
+  await page.setViewportSize({ width: 411, height: 788 });
   await openTrace();
+  // A resize must not undo a manual collapse or ask for another stream.
+  await worker.click();
+  await expect(node).toBeHidden();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(worker).toBeVisible();
+  await expect(node).toBeHidden();
+  await page.setViewportSize({ width: 411, height: 788 });
+  await expect(node).toBeHidden();
+  expect(calls.input).toBe(1);
   const frame = page
     .frames()
     .find((f) => f.url().startsWith(traceOrigin + "/perfetto/"))!;
@@ -202,4 +219,30 @@ test("embedded shell loads the pinned viewer after a delayed real bootstrap with
     editor.getByRole("button", { name: /Retained editor draft/ }),
   ).toBeVisible();
   expect(calls).toEqual({ input: 2, cancel: 0, external: 0 });
+});
+
+test("other recordings keep Perfetto's own initial groups", async ({
+  context,
+  page,
+}) => {
+  test.skip(!process.env.TROLLM_TEST_PFTRACE, "Requires a bridge trace");
+  const data = await readFile(process.env.TROLLM_TEST_PFTRACE!);
+  // A same-size replacement preserves protobuf field lengths and the worker
+  // hierarchy while removing the trollm marker on the root track.
+  const at = data.indexOf("trollm run ");
+  expect(at).toBeGreaterThanOrEqual(0);
+  data.write("sample run ", at, "ascii");
+  const calls = await host(context, data);
+  await page.goto(traceOrigin + "/shell/index.html");
+  const tracks = page
+    .frameLocator("iframe")
+    .locator(".pf-timeline-page__scrolling-track-tree");
+  const root = tracks.getByText(/^sample run /).first();
+  await expect(root).toBeVisible({ timeout: 24000 });
+  const worker = tracks.getByText(/^Worker 1 · boot segment/).first();
+  await expect(worker).toBeHidden();
+  await root.click();
+  await expect(worker).toBeVisible();
+  await expect(tracks.getByText("node", { exact: true })).toBeHidden();
+  expect(calls).toEqual({ input: 1, cancel: 0, external: 0 });
 });

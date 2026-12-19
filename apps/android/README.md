@@ -1,11 +1,13 @@
 # Use and build trollm on Android
 
-In the 2.4.0 source, **Manage flows → Create from example** opens the local
+In Android 2.4, **Manage flows → Create from example** opens the local
 flow editor. Choose **Try on this phone**, review and install the revision,
 and use the normal native setup before Start. **Revisions** reopens an older
 copy or changes the active default. **View timeline** and **View in Perfetto**
 work for stopped recorded runs and prompt reruns. The editor and viewer come
-with the APK and initialize only when selected.
+with the APK and initialize only when selected. In 2.4.1 the run, workers
+and System tracks start expanded. Turning the phone keeps your selection,
+zoom and any groups you folded.
 [Customize a flow](../../docs/FLOW-EDITOR.md) · [Explore recorded time](../../docs/PERFETTO.md)
 
 **Manage flows → About trollm** displays the version, Android update code,

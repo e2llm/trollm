@@ -49,8 +49,11 @@
             </intent-filter>
         </activity>
 
+        <!-- Keep the live Perfetto session through rotation and resizing.
+             Compose and embedded views handle the new window dimensions. -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:launchMode="singleTask"
             android:exported="true">
             <intent-filter>

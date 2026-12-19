@@ -54,6 +54,28 @@ def without_trace_cache(data):
     """ + data[end + len(b"//#endregion"):]
 
 
+def open_trollm_groups(data):
+    """Expand this exporter's groups once in the pinned viewer's ready hook."""
+    hook = b"const rootLevelChildren = trace.defaultWorkspace.children;"
+    if data.count(hook) != 1:
+        raise ValueError("Unexpected Perfetto global group initialization")
+    # Leave other recordings, custom workspaces and later user toggles alone.
+    # Use the workspace tree so this runs once at trace readiness and
+    # does not depend on icon names, screen size or the virtualized rows.
+    return data.replace(hook, hook + b"""
+                // Modified by trollm. Show the run and each worker on first open.
+                const runs = rootLevelChildren.filter((track) => track.name.startsWith("trollm run "));
+                if (runs.length) {
+                    for (const track of rootLevelChildren) {
+                        if (track.name === "System") track.expand();
+                    }
+                    for (const run of runs) {
+                        run.expand();
+                        for (const worker of run.children) worker.expand();
+                    }
+                }""")
+
+
 def local_loader(data, script):
     # Embedded viewers cannot assume third-party storage is available. Keep
     # SQL history and UI state in their own document, including on Android.
@@ -135,6 +157,7 @@ def viewer(archive):
                     raise ValueError("Unexpected Perfetto token placeholder")
                 data = data.replace(example, b'placeholder: "GitHub access token"')
                 data = without_trace_cache(data)
+                data = open_trollm_groups(data)
                 frontend = "sha256-" + base64.b64encode(hashlib.sha256(data).digest()).decode()
             if name.endswith("/manifest.json"):
                 if not frontend:

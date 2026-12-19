@@ -8,7 +8,7 @@ download. [First run](INSTALL-ANDROID.md#first-run) ·
 
 ## Editing, running and timing in 2.4
 
-The 2.4.0 source brings the [personal text-flow editor](FLOW-EDITOR.md)
+Version 2.4 brings the [personal text-flow editor](FLOW-EDITOR.md)
 to Android. Copy **Summarize text**, review the new revision and choose
 **Install and open setup** before starting. Edit an exact saved revision
 and compare its answer with earlier results from History. More advanced
@@ -19,7 +19,9 @@ Choose **Measurements only** to record the run, then open **View in
 Perfetto** from its stopped history entry. The full viewer is packaged
 in the APK and initializes on demand, including offline. Engineers can
 inspect preparation overlap, prefill and decode, waits and available
-hardware samples. The compact timeline and saved trace provide ways to
+hardware samples. In 2.4.1 the run, workers and **System** start expanded.
+The phone keeps your selection and zoom when you rotate the screen.
+The compact timeline and saved trace provide ways to
 inspect the recording on constrained devices. The trace contains timing,
 identifiers, authored names and sampled readings. Model text and tool
 payloads use separate recording choices. [Read the timing and coverage](PERFETTO.md)

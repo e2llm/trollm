@@ -1,6 +1,6 @@
 # Install trollm on Android
 
-With a 2.4.0 build, choose **Manage flows → Create from example** to edit
+In Android 2.4, choose **Manage flows → Create from example** to edit
 and try a personal flow on the phone. The editor and Perfetto viewer come
 with the APK and open offline on first use. **Manage flows → Import flow file**
 continues to accept bundles from the browser editor or another computer.

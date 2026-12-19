@@ -53,8 +53,19 @@ local stream in chunks up to 64 KiB. The viewer and editor use separate
 app-local origins with external requests blocked. The trace stays out of
 recent files and persistent browser trace caches. Each opening receives its
 own stream. Closing the viewer ends the stream and releases that view's
-resources. Rotation can reopen a fresh session. Coverage warnings from the
-recording stay above the viewer.
+resources. Coverage warnings from the recording stay above the viewer.
+
+In Android 2.4.1, the run, each worker and **System** start expanded
+when you open a trollm recording. Tap a group to fold it.
+Turning the phone or resizing its window keeps the viewer open with the
+same selection, zoom and folded groups. If **Current Selection** fills a
+short landscape screen, tap the down arrow at its right edge to see the
+tracks again. Closing and reopening starts a fresh view. Android may
+also need to start a new session if it terminates the app or web renderer.
+
+In Android 2.4.0, rotation can reopen the recording. Tap the
+leftmost double chevron above **System** to expand all tracks, or tap the
+run and then a worker to open just that branch.
 
 If WebView cannot transfer a stream, the phone permits a buffered trace up
 to 32 MiB. Trace Processor needs additional memory for its tables. If the
@@ -64,8 +75,9 @@ Earlier 2.2 and 2.3 recordings remain useful as saved files.
 
 In the browser [Flow Editor](FLOW-EDITOR.md), choose **Traces → Open trace file…**
 and select a local file. The browser loads Perfetto v59.1 on demand. Turn the
-phone sideways to see more time on each track. Tap the run and then a
-worker to expand its tracks. On short screens the viewer hides the overview
+phone sideways to see more time on each track. The 2.4.1 browser viewer
+also expands the run, workers and **System** for trollm traces. Other traces keep
+Perfetto’s usual starting layout. On short screens the viewer hides the overview
 and, when needed, the status strip to make room for those tracks. Turn the
 phone upright to see both again. **Close trace** returns to the editor
 controls. The viewer reads the selected file in blocks
@@ -89,8 +101,8 @@ viewer link opens a separate tab without automatic transfer.
 
 ## Read a trace
 
-Try **Check a total** with two prices and a separate budget. Expand the run and
-worker tracks. Follow the first `node sum` attempt to its coder call, then
+Try **Check a total** with two prices and a separate budget. In the worker
+tracks, follow the first `node sum` attempt to its coder call, then
 look for `local.calculate`. The next node, `compare`, uses the saved sum
 directly. Its `direct_tool_step` marker and tool slice show when that happened.
 The reasoner can already be loading while the coder works.
