@@ -53,7 +53,8 @@ The conformance test establishes behavior with test doubles; it does not establi
 that this reference is ready for a particular live tracker.
 
 [validate-examples.py](../scripts/validate-examples.py) checks the plan schemas,
-transitions, complete-reference subflow/task references and prompt paths. The
+transitions, complete-reference subflow/task references and prompt paths. Errors
+identify the repository-relative file and the affected field as a JSON Pointer. The
 [conformance test](../crates/trollm-core/tests/conformance.rs) exercises the
 ticket reference with scripted dependencies.
 
