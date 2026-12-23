@@ -16,7 +16,7 @@ RUN set -eu; \
         '80d68aab6e9dbab419e3c0b1db4ad09ba3bd383fcb70661508fc2f1a2625bbcf  ssl_client-1.37.0-r35.apk' \
         '4d83ddbbfb98473a7a203abcef0388a1ded210d9e08d9605cc3efb1f5904c817  libcrypto3-3.5.10-r0.apk' \
         'f854b75592662f5cf4057386deda2af70b88cf24c688ab516c45bb08039534a4  libssl3-3.5.10-r0.apk' \
-        'c5a1ead1ac402f4afe3974f4d10c2de3d29bd48c04bfb62501202c88dccc1b37  krb5-libs-1.22.4-r0.apk' \
+        '3a900c49c9e56dd4350f53cc8bf906b7d92aaa95b7f7467d677329bce8dd01c5  krb5-libs-1.22.5-r0.apk' \
         '62a785ac27234323eff314f85dde8ab5f90b5a85874d7823e796707a77b209e5  sqlite-libs-3.54.1-r1.apk' \
         > SHA256SUMS; \
     printf '%s\n' \
