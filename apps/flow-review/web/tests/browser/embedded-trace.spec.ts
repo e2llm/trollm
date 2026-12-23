@@ -200,6 +200,13 @@ test("embedded shell loads the pinned viewer after a delayed real bootstrap with
   const frame = page
     .frames()
     .find((f) => f.url().startsWith(traceOrigin + "/perfetto/"))!;
+  expect(
+    await frame.evaluate(
+      () =>
+        JSON.parse(localStorage.getItem("perfettoFeatureFlags") ?? "{}")
+          .webglRendering,
+    ),
+  ).toBeUndefined();
   await frame.evaluate(() => {
     localStorage.setItem("test-private-query", "private query sentinel");
     sessionStorage.setItem("test-private-query", "private query sentinel");
@@ -218,6 +225,43 @@ test("embedded shell loads the pinned viewer after a delayed real bootstrap with
   await expect(
     editor.getByRole("button", { name: /Retained editor draft/ }),
   ).toBeVisible();
+  expect(calls).toEqual({ input: 2, cancel: 0, external: 0 });
+});
+
+test("the Android emulator can use Canvas 2D without changing the next viewer", async ({
+  context,
+  page,
+}) => {
+  test.skip(!process.env.TROLLM_TEST_PFTRACE, "Requires a bridge trace");
+  test.setTimeout(90000);
+  const calls = await host(
+    context,
+    await readFile(process.env.TROLLM_TEST_PFTRACE!),
+  );
+  for (const fallback of [true, false]) {
+    await page.goto("about:blank");
+    await page.goto(
+      traceOrigin + "/shell/index.html" + (fallback ? "#canvas2d" : ""),
+    );
+    const tracks = page
+      .frameLocator("iframe")
+      .locator(".pf-timeline-page__scrolling-track-tree");
+    await expect(tracks.getByText("node", { exact: true })).toBeVisible({
+      timeout: 30000,
+    });
+    const frame = page
+      .frames()
+      .find((f) => f.url().startsWith(traceOrigin + "/perfetto/"))!;
+    const renderer = await frame.evaluate(
+      () =>
+        JSON.parse(localStorage.getItem("perfettoFeatureFlags") ?? "{}")
+          .webglRendering,
+    );
+    expect(renderer).toBe(fallback ? "OVERRIDE_FALSE" : undefined);
+    expect(
+      await page.evaluate(() => localStorage.getItem("perfettoFeatureFlags")),
+    ).toBeNull();
+  }
   expect(calls).toEqual({ input: 2, cancel: 0, external: 0 });
 });
 

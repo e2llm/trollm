@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="library_models_count">
+        <item quantity="one">"%1$d model"</item>
+        <item quantity="other">"%1$d ta model"</item>
+    </plurals>
+    <plurals name="saved_prompts_count">
+        <item quantity="one">"%1$d saqlangan ko‘rsatma"</item>
+        <item quantity="other">"%1$d ta saqlangan ko‘rsatma"</item>
+    </plurals>
+    <plurals name="readings_count">
+        <item quantity="one">"%1$d o‘lchov"</item>
+        <item quantity="other">"%1$d ta o‘lchov"</item>
+    </plurals>
+    <plurals name="benchmark_storage_missing">
+        <item quantity="one">"Tasdiqlangan fayllar yetishmayapti: %1$s (%2$d bayt)"</item>
+        <item quantity="other">"Tasdiqlangan fayllar yetishmayapti: %1$s (%2$d bayt)"</item>
+    </plurals>
+    <plurals name="benchmark_deadline_seconds">
+        <item quantity="one">"%1$d soniya"</item>
+        <item quantity="other">"%1$d soniya"</item>
+    </plurals>
+    <plurals name="benchmark_time_budget">
+        <item quantity="one">"180 ta muddat jami %1$d soatgacha, bunga qo‘shimcha ravishda kampaniya tayyorlash, sovutish, qayta zaryadlash va tiklanish vaqti ketadi."</item>
+        <item quantity="other">"180 ta muddat uchun jami %1$d soatgacha vaqt ketadi, bundan tashqari kampaniyani tayyorlash, sovutish, qayta zaryadlash va tiklash uchun ham vaqt talab qilinadi."</item>
+    </plurals>
+    <plurals name="benchmark_cleanup_removed">
+        <item quantity="one">"%1$d ta model fayli olib tashlandi (%2$s)."</item>
+        <item quantity="other">"%1$d ta model fayli olib tashlandi (%2$s)."</item>
+    </plurals>
+</resources>

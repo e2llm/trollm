@@ -15,16 +15,21 @@ internal fun canVerifyModelFile(hash: String, bitnetIncluded: Boolean): Boolean 
 internal inline fun transferBlocksNewDownload(hash: String, bitnetIncluded: Boolean, stillActive: () -> Boolean): Boolean =
     canVerifyModelFile(hash, bitnetIncluded) || stillActive()
 
-enum class ModelEngine(val wireValue: String, val displayName: String) {
-    LLAMA_CPP("llamaCpp", "llama.cpp"),
-    BITNET("bitnet", "BitNet (prose reasoning only)");
+enum class ModelEngine(val wireValue: String) {
+    LLAMA_CPP("llamaCpp"),
+    BITNET("bitnet");
+
+    val displayName: String get() = when (this) {
+        LLAMA_CPP -> "llama.cpp"
+        BITNET -> nativeString(R.string.bitnet_prose_reasoning_only, english = "BitNet (prose reasoning only)")
+    }
 
     fun unavailableReason(bitnetIncluded: Boolean): String? =
         if (this == BITNET && !bitnetIncluded) "This flow requires a build with the BitNet I2_S engine." else null
 
     companion object {
         fun parse(value: String): ModelEngine = entries.firstOrNull { it.wireValue == value }
-            ?: throw IllegalArgumentException("Unsupported model engine.")
+            ?: throw IllegalArgumentException(nativeString(R.string.unsupported_model_engine, english = "Unsupported model engine."))
     }
 }
 
@@ -42,19 +47,22 @@ data class ModelRequirement(
     val requiresLocalFile: Boolean get() = url == "urn:sha256:$sha256"
 
     fun validate() {
-        require(label.isNotBlank()) { "Model label is missing." }
-        require(Regex("[a-f0-9]{64}").matches(sha256)) { "Invalid model SHA256." }
-        require(sizeBytes > 0 && ctx > 0) { "Invalid model size or context." }
-        require(temperature.isFinite() && temperature in 0.0..2.0 && topP.isFinite() && topP > 0 && topP <= 1) { "Invalid sampling settings." }
+        requireNative(label.isNotBlank(), R.string.model_label_is_missing, english = "Model label is missing.")
+        requireNative(Regex("[a-f0-9]{64}").matches(sha256), R.string.invalid_model_sha256, english = "Invalid model SHA256.")
+        requireNative(sizeBytes > 0 && ctx > 0, R.string.invalid_model_size_or_context, english = "Invalid model size or context.")
+        requireNative(temperature.isFinite() && temperature in 0.0..2.0 && topP.isFinite() && topP > 0 && topP <= 1,
+            R.string.invalid_sampling_settings, english = "Invalid sampling settings.")
         if (engine == ModelEngine.BITNET) {
-            require(sha256 == BITNET_SHA256 && sizeBytes == BITNET_BYTES && ctx <= 4096) {
-                "BitNet requires the official 2B4T I2_S model and a context of up to 4096 tokens."
-            }
+            requireNative(sha256 == BITNET_SHA256 && sizeBytes == BITNET_BYTES && ctx <= 4096,
+                R.string.bitnet_requires_the_official_2b4t_i2_s,
+                english = "BitNet requires the official 2B4T I2_S model and a context of up to 4096 tokens.")
         } else {
-            require(sha256 != BITNET_SHA256) { "The official 2B4T I2_S model requires the BitNet engine." }
+            requireNative(sha256 != BITNET_SHA256, R.string.the_official_2b4t_i2_s_model_requires,
+                english = "The official 2B4T I2_S model requires the BitNet engine.")
         }
         if (url.startsWith("urn:")) {
-            require(requiresLocalFile) { "An offline model URN must match its exact SHA-256." }
+            requireNative(requiresLocalFile, R.string.an_offline_model_urn_must_match_its,
+                english = "An offline model URN must match its exact SHA-256.")
         } else {
             validateSetupUrl(url)
         }
@@ -90,7 +98,7 @@ data class FlowSetup(
     }
 
     fun configuration(paths: Map<String, String>): String {
-        require(paths.keys == models.keys && paths.values.all { it.isNotBlank() }) { "Models are not ready." }
+        require(paths.keys == models.keys && paths.values.all { it.isNotBlank() }) { nativeString(R.string.models_are_not_ready, english = "Models are not ready.") }
         val configured = JSONObject()
         models.forEach { (slot, model) ->
             val item = JSONObject().put("path", paths.getValue(slot))
@@ -107,7 +115,7 @@ data class FlowSetup(
     companion object {
         fun parse(json: String): FlowSetup {
             val root = JSONObject(json)
-            require(root.getString("format") in setOf("trollm.flow-setup.v1", "trollm.flow-setup.v2")) { "Unsupported setup format." }
+            require(root.getString("format") in setOf("trollm.flow-setup.v1", "trollm.flow-setup.v2")) { nativeString(R.string.unsupported_setup_format, english = "Unsupported setup format.") }
             val models = linkedMapOf<String, ModelRequirement>()
             val entries = root.getJSONObject("models")
             entries.keys().forEach { slot ->
@@ -125,9 +133,9 @@ data class FlowSetup(
                     val item = servers.getJSONObject(name)
                     val url = item.getString("url").also(::validateSetupUrl)
                     val auth = item.getString("auth")
-                    require(auth in setOf("anonymous", "bearer", "oauth")) { "Unsupported connection authentication." }
+                    require(auth in setOf("anonymous", "bearer", "oauth")) { nativeString(R.string.unsupported_connection_authentication, english = "Unsupported connection authentication.") }
                     val issuer = if (auth == "anonymous") {
-                        require(item.isNull("issuerUrl")) { "An anonymous connection cannot declare an OAuth issuer." }
+                        require(item.isNull("issuerUrl")) { nativeString(R.string.an_anonymous_connection_cannot_declare_an_oauth, english = "An anonymous connection cannot declare an OAuth issuer.") }
                         ConnectionInput.canonicalEndpoint(url)
                         null
                     } else {
@@ -137,7 +145,7 @@ data class FlowSetup(
                 }
             }
             val title = root.getString("title")
-            require(title.isNotBlank()) { "Setup title is missing." }
+            require(title.isNotBlank()) { nativeString(R.string.setup_title_is_missing, english = "Setup title is missing.") }
             val input = root.optJSONObject("input")
             val fields = StructuredInput.fields(input)
             return FlowSetup(title, root.optString("description").takeIf { it.isNotBlank() },
@@ -149,10 +157,12 @@ data class FlowSetup(
 }
 
 internal fun requireSafeSetupKey(value: String) {
-    require(Regex("[A-Za-z0-9][A-Za-z0-9_-]*").matches(value)) { "Invalid setup slot or connection name." }
+    require(Regex("[A-Za-z0-9][A-Za-z0-9_-]*").matches(value)) { nativeString(R.string.invalid_setup_slot_or_connection_name, english = "Invalid setup slot or connection name.") }
 }
 
 internal fun validateSetupUrl(value: String) {
-    val uri = URI(value)
-    require(uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.rawUserInfo == null && uri.rawFragment == null) { "Use an HTTPS URL without embedded credentials or a fragment." }
+    val uri = try { URI(value) } catch (_: java.net.URISyntaxException) { null }
+    requireNative(uri != null && uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.rawUserInfo == null && uri.rawFragment == null,
+        R.string.use_an_https_url_without_embedded_credentials,
+        english = "Use an HTTPS URL without embedded credentials or a fragment.")
 }

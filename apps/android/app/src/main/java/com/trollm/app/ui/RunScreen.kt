@@ -46,6 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.ClipEntry
@@ -94,6 +95,10 @@ import com.trollm.app.ForegroundReadGate
 import com.trollm.app.presentRun
 import com.trollm.app.runFailureRecovery
 import com.trollm.app.runCommandControls
+import com.trollm.app.localizedUiError
+import com.trollm.app.nativeString
+import com.trollm.app.NativeMessage
+import com.trollm.app.nativeMessage
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -212,14 +217,6 @@ internal fun RunScreen(
             stockChecked = true
         }
     }
-    LaunchedEffect(runtime, flow.sha256, sourceInstallation, setupChecked, setup) {
-        if (setupChecked && setup == null) {
-            hasDeclaredModelSlots = catchingOperation {
-                withContext(Dispatchers.IO) { runtime.flowHasDeclaredModelSlots(flow.sha256, sourceInstallation) }
-            }.getOrNull()
-        }
-    }
-
     LaunchedEffect(runtime, flow.sha256, sourceInstallation, personalInstallation) {
         catchingOperation {
             withContext(Dispatchers.IO) {
@@ -232,13 +229,15 @@ internal fun RunScreen(
                     runtime.flowInstallationSha256(flow.sha256).also { exact ->
                         val expected = listOfNotNull(operatorInstallation, sharedDraft?.installation, personalInstallation)
                         check(expected.all { it == exact }) {
-                            "The prepared input belongs to a different flow version."
+                            nativeString(R.string.the_prepared_input_belongs_to_a_different)
                         }
                     }
                 } else null
-                Triple(parsed, tools, identity)
+                Triple(parsed, tools, identity) to runtime.flowHasDeclaredModelSlots(flow.sha256, sourceInstallation)
             }
-        }.onSuccess { (descriptor, tools, identity) ->
+        }.onSuccess { (details, withModels) ->
+            val (descriptor, tools, identity) = details
+            hasDeclaredModelSlots = withModels
             setup = descriptor
             hasRecordableTools = tools
             flowInstallation = identity
@@ -247,6 +246,7 @@ internal fun RunScreen(
     }
 
     val descriptor = setup
+    val withModelWarning = rememberModelWarning()
     val captureCeiling = if (setupChecked) diagnosticCaptureCeiling(descriptor?.diagnosticCapture) else null
     val fields = descriptor?.inputFields.orEmpty()
     var diagnosticLevel by remember(runScreenKey) { mutableStateOf(DiagnosticLevel.OFF) }
@@ -263,11 +263,11 @@ internal fun RunScreen(
     val startRun: (String?) -> Unit = startRun@{ submittedConfiguration ->
         if (starting || ownerBusy || unconfirmed != null) return@startRun
         if (personalFlow && (!setupChecked || flowInstallation == null)) {
-            error = UiError("The personal revision could not be verified. Reopen its installed revision before starting.", null)
+            error = localizedUiError(R.string.the_personal_revision_could_not_be_verified, "The personal revision could not be verified. Reopen its installed revision before starting.")
             return@startRun
         }
         if (sharedDraft?.filesId != null && shareItems == null) {
-            error = UiError("The shared files are unavailable. Share them again to start.", null)
+            error = localizedUiError(R.string.the_shared_files_are_unavailable_share_them, "The shared files are unavailable. Share them again to start.")
             return@startRun
         }
         inputAttempted = true
@@ -313,9 +313,12 @@ internal fun RunScreen(
             operatorRemoteAllowed = operatorRemoteAllowed,
             recordToolCalls = toolRecordingAvailable && recordToolCalls,
         )
-        if (runStartViewModel.start(runScreenKey, context.applicationContext, runtime, request)) {
-            prepareNotifications()
+        val submit: () -> Unit = {
+            if (runStartViewModel.start(runScreenKey, context.applicationContext, runtime, request)) {
+                prepareNotifications()
+            }
         }
+        if (hasDeclaredModelSlots == false) submit() else withModelWarning(submit)
     }
     val startModelCheck: (ModelCheckSelection) -> Unit = { model ->
         if (!operatorMode && BuildConfig.DIAGNOSTIC && !starting && !ownerBusy && unconfirmed == null) {
@@ -330,8 +333,10 @@ internal fun RunScreen(
                 declaredSource = false,
                 modelCheck = model,
             )
-            if (runStartViewModel.start(runScreenKey, context.applicationContext, runtime, request)) {
-                prepareNotifications()
+            withModelWarning {
+                if (runStartViewModel.start(runScreenKey, context.applicationContext, runtime, request)) {
+                    prepareNotifications()
+                }
             }
         }
     }
@@ -340,9 +345,10 @@ internal fun RunScreen(
             if (fields.isEmpty()) {
                 OutlinedTextField(
                     value = userInput,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
                     onValueChange = { userInput = it; inputEdited = true },
                     enabled = !starting,
-                    label = { Text(descriptor?.inputLabel ?: "Input") },
+                    label = { Text(descriptor?.inputLabel ?: nativeString(R.string.input)) },
                     placeholder = { descriptor?.inputPlaceholder?.let { Text(it) } },
                     minLines = 4,
                     modifier = Modifier.fillMaxWidth(),
@@ -355,14 +361,14 @@ internal fun RunScreen(
                         val items = shareItems
                         if (items != null) {
                             items.forEach { item ->
-                                Text("${item.mimeType} · ${item.size} bytes")
-                                SelectionContainer { Text("SHA-256 ${item.sha256}", style = MaterialTheme.typography.bodySmall) }
+                                Text(nativeString(R.string.value_value_bytes, item.mimeType, item.size))
+                                SelectionContainer { Text("SHA-256 ${item.sha256}", style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr)) }
                             }
                         } else {
                             Text(fieldError ?: when {
-                                shareFilesFailed -> "Shared files are unavailable. Share them again to continue."
-                                sharedDraft?.filesId != null -> "Checking shared files…"
-                                else -> "Share files from another app to fill this field."
+                                shareFilesFailed -> nativeString(R.string.shared_files_are_unavailable_share_them_again)
+                                sharedDraft?.filesId != null -> nativeString(R.string.checking_shared_files)
+                                else -> nativeString(R.string.share_files_from_another_app_to_fill)
                             })
                         }
                         return@forEach
@@ -370,6 +376,7 @@ internal fun RunScreen(
                     val isUrl = field.kind == "url"
                     OutlinedTextField(
                         value = structuredValues[field.key].orEmpty(),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = if (isUrl) TextDirection.Ltr else TextDirection.Content),
                         onValueChange = {
                             structuredValues = structuredValues + (field.key to it)
                             inputEdited = true
@@ -379,8 +386,8 @@ internal fun RunScreen(
                         placeholder = { field.placeholder?.let { Text(it) } },
                         isError = fieldError != null,
                         supportingText = {
-                            val need = if (field.required) "Required" else "Optional"
-                            Text(fieldError ?: if (isUrl) "$need · HTTP or HTTPS URL" else need)
+                            val need = if (field.required) nativeString(R.string.required) else nativeString(R.string.optional)
+                            Text(fieldError ?: if (isUrl) nativeString(R.string.value_http_or_https_url, need) else need)
                         },
                         singleLine = isUrl,
                         keyboardOptions = KeyboardOptions(keyboardType = if (isUrl) KeyboardType.Uri else KeyboardType.Text),
@@ -389,7 +396,7 @@ internal fun RunScreen(
                 }
             }
             if (!inputEdited && (starter == BundledStarter.TEXT_SUMMARY || starter == BundledStarter.CHECK_TOTAL)) {
-                SecondaryAction("Use editable example", enabled = !starting, onClick = {
+                SecondaryAction(nativeString(R.string.use_editable_example), enabled = !starting, onClick = {
                     if (starter == BundledStarter.TEXT_SUMMARY) {
                         userInput = "The library will open an hour later on Friday for staff training. Books can still be returned through the outside slot."
                     } else {
@@ -399,8 +406,8 @@ internal fun RunScreen(
                 })
             }
             if (operatorMode && operatorRemoteAllowed == false) StatusPanel(
-                "Remote tools off",
-                "Local steps can run. If a step needs a remote tool, the run will stop.",
+                nativeString(R.string.remote_tools_off),
+                nativeString(R.string.local_steps_can_run_if_a_step),
                 StatusTone.INFO,
             )
             if (!operatorMode) DiagnosticConsent(
@@ -416,15 +423,15 @@ internal fun RunScreen(
                         enabled = !starting,
                     )
                     Column {
-                        Text("Save tool calls and results")
-                        Text("Keep the original tool arguments and results on this device for later replay.",
+                        Text(nativeString(R.string.save_tool_calls_and_results))
+                        Text(nativeString(R.string.keep_the_original_tool_arguments_and_results),
                             style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
             if (!notificationsEnabled && starting) NotificationNotice()
             (error ?: (startPhase as? RunStartPhase.NotDispatched)?.error)?.let {
-                if (operatorMode) Text(it.summary) else OperationError(it)
+                if (operatorMode) Text(it.displaySummary) else OperationError(it)
             }
         }
     }
@@ -436,21 +443,21 @@ internal fun RunScreen(
             ScreenHeader(descriptor?.title ?: flow.id, onBack = onBack.takeUnless { operatorMode }, icon = flowGlyph(starter))
             if (unconfirmed != null) {
                 StatusPanel(
-                    "Start could not be confirmed",
-                    if (operatorMode) "Ask the owner to recover the previous start."
-                    else "A run may already have started. Check run history for a record of the request.",
+                    nativeString(R.string.start_could_not_be_confirmed),
+                    if (operatorMode) nativeString(R.string.ask_the_owner_to_recover_the_previous)
+                    else nativeString(R.string.a_run_may_already_have_started_check),
                     StatusTone.WARNING,
                     Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
             } else {
                 StatusPanel(
-                    "A previous start request is still being recorded",
+                    nativeString(R.string.a_previous_start_request_is_still_being),
                     tone = StatusTone.INFO,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
             if (!operatorMode) {
-                PrimaryAction("Review run history", onClick = onBack)
+                PrimaryAction(nativeString(R.string.review_run_history), onClick = onBack)
                 unconfirmed?.diagnostic?.let { TechnicalDetails(it) }
             }
         }
@@ -479,17 +486,20 @@ internal fun RunScreen(
             // Wait for verified metadata before presenting the matching form and actions.
             if (setupChecked) form()
             when {
-                starting -> StatusPanel("Starting run", tone = StatusTone.INFO)
+                starting -> StatusPanel(nativeString(R.string.starting_run), tone = StatusTone.INFO)
                 setupChecked && stockChecked -> {
                     if (hasDeclaredModelSlots == false) {
-                        StatusPanel("No model files required", tone = StatusTone.SUCCESS)
+                        StatusPanel(nativeString(R.string.no_model_files_required), tone = StatusTone.SUCCESS)
                     }
-                    PrimaryAction("Start run", onClick = { startRun(null) }, icon = R.drawable.ic_play)
+                    PrimaryAction(nativeString(R.string.start_run), onClick = { startRun(null) }, icon = R.drawable.ic_play)
                 }
-                error == null -> StatusPanel("Checking flow setup", tone = StatusTone.INFO)
+                error == null -> StatusPanel(nativeString(R.string.checking_flow_setup), tone = StatusTone.INFO)
                 !setupChecked -> error?.let { OperationError(it) }
             }
-            if (!operatorMode) TechnicalDetails("Flow ID: ${flow.id}\nBundle SHA-256: ${flow.sha256}")
+            if (!operatorMode) TechnicalDetails {
+                TechnicalField(nativeString(R.string.technical_flow_id), flow.id)
+                TechnicalField(nativeString(R.string.technical_flow_sha256), flow.sha256)
+            }
         }
     }
 }
@@ -500,6 +510,7 @@ private data class RunIdentity(
     val source: Boolean?,
     val diagnosticCeiling: DiagnosticLevel?,
     val modelCheck: Boolean,
+    val hasModels: Boolean,
     val sharing: FlowSharing?,
     val personalInstallation: String?,
 )
@@ -538,16 +549,17 @@ private fun SavedRunScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     var identity by remember(runId) { mutableStateOf<RunIdentity?>(null) }
+    val withModelWarning = rememberModelWarning()
     var observation by remember(runId) { mutableStateOf<RunStatusInfo?>(null) }
     var pollingError by remember(runId) { mutableStateOf<UiError?>(null) }
     var error by remember(runId) { mutableStateOf<UiError?>(null) }
-    var lines by remember(runId) { mutableStateOf<List<String>>(emptyList()) }
+    var eventLines by remember(runId) { mutableStateOf<List<EventDisplay>>(emptyList()) }
     var cursor by remember(runId) { mutableStateOf(0uL) }
     var olderEventsOmitted by remember(runId) { mutableStateOf(false) }
     var lastStep by remember(runId) { mutableStateOf<String?>(null) }
     var showTroubleshooting by rememberSaveable(runId) { mutableStateOf(false) }
     var showSourceReport by rememberSaveable(runId) { mutableStateOf(false) }
-    var artifactPreview by remember(runId) { mutableStateOf<String?>(null) }
+    var artifactPreview by remember(runId) { mutableStateOf<Pair<NativeMessage, String?>?>(null) }
     var checkingArtifact by remember(runId) { mutableStateOf(false) }
     var confirmCancel by remember(runId) { mutableStateOf(false) }
     var cancelGeneration by remember(runId) { mutableStateOf<ULong?>(null) }
@@ -583,10 +595,13 @@ private fun SavedRunScreen(
             }
             RunIdentity(
                 summary,
-                if (modelCheck) "On-device model check" else setup.getOrNull()?.title,
+                setup.getOrNull()?.title,
                 isSource,
                 if (modelCheck) DiagnosticLevel.RECEIPTS else setup.map { diagnosticCaptureCeiling(it?.diagnosticCapture) }.getOrNull(),
                 modelCheck,
+                modelCheck || catchingOperation {
+                    runtime.flowHasDeclaredModelSlots(checkNotNull(summary?.flowSha256 ?: flow?.sha256), installation)
+                }.getOrDefault(true),
                 setup.getOrNull()?.sharing,
                 if (isSource == false && personalFlowId(summary?.flowId)) {
                     catchingOperation { runtime.androidRunInstallation(runId) }.getOrNull()
@@ -612,12 +627,14 @@ private fun SavedRunScreen(
                             val node = catchingOperation { JSONObject(event.json).opt("node") as? String }.getOrNull()
                             if (!node.isNullOrBlank()) lastStep = node
                         }
-                        "#${event.seq} ${renderEvent(event)}"
+                        eventDisplay(event)
                     }
-                    val retained = TechnicalEvents.append(lines, incoming)
+                    val retained = TechnicalEvents.append(eventLines, incoming) { event ->
+                        event.numbered(englishOnly = true).toByteArray(Charsets.UTF_8).size
+                    }
                     olderEventsOmitted = olderEventsOmitted || result.olderEventsOmitted ||
-                        retained.size < lines.size + incoming.size
-                    lines = retained
+                        retained.size < eventLines.size + incoming.size
+                    eventLines = retained
                     cursor = result.nextSeq
                     val status = result.status
                     val command = acceptedCommand
@@ -698,8 +715,8 @@ private fun SavedRunScreen(
                         }
                         ForegroundWorkerState.INACTIVE -> acceptedCommand = null
                         ForegroundWorkerState.STALE ->
-                            error = UiError("The worker changed. Check progress and choose Cancel again.")
-                        else -> error = UiError("Could not confirm cancellation request. Check the worker and try again.")
+                            error = localizedUiError(R.string.the_worker_changed_check_progress_and_choose, "The worker changed. Check progress and choose Cancel again.")
+                        else -> error = localizedUiError(R.string.could_not_confirm_cancellation_request_check_the, "Could not confirm cancellation request. Check the worker and try again.")
                     }
                 }.onFailure { error = operationError(UiOperation.CANCEL_RUN, it) }
             } finally {
@@ -771,12 +788,12 @@ private fun SavedRunScreen(
     if (confirmCancel) {
         AlertDialog(
             onDismissRequest = { confirmCancel = false },
-            title = { Text("Cancel this run?") },
+            title = { Text(nativeString(R.string.cancel_this_run)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("The run will stop at its next safe boundary. Remote actions may already have happened. Cancelling does not undo them.")
+                    Text(nativeString(R.string.the_run_will_stop_at_its_next))
                     if (cancelGeneration != null && cancelGeneration != fallbackGeneration) {
-                        Text("Worker ownership changed or progress is available again. Close this confirmation and check its status.")
+                        Text(nativeString(R.string.worker_ownership_changed_or_progress_is_available))
                     }
                 }
             },
@@ -792,16 +809,17 @@ private fun SavedRunScreen(
                         if (generation != null) requestIndependentCancel(generation)
                         else requestCommand(RunCommand.CANCEL)
                     },
-                ) { Text("Cancel run") }
+                ) { Text(nativeString(R.string.cancel_run)) }
             },
-            dismissButton = { TextButton(onClick = { confirmCancel = false }) { Text("Keep run") } },
+            dismissButton = { TextButton(onClick = { confirmCancel = false }) { Text(nativeString(R.string.keep_run)) } },
         )
     }
 
     val summary = identity?.summary
     val flowSha = summary?.flowSha256 ?: flow?.sha256
     val flowId = summary?.flowId ?: flow?.id
-    val title = identity?.title ?: flowId ?: "Saved run"
+    val title = if (identity?.modelCheck == true) nativeString(R.string.on_device_model_check)
+        else identity?.title ?: flowId ?: nativeString(R.string.saved_run)
     val eligibleStockSha = flowSha?.takeIf { sourceInstallation == null && identity?.source == false }
     var verifiedStarter by remember(eligibleStockSha) {
         mutableStateOf(eligibleStockSha?.let(StarterFlows::verifiedKind))
@@ -815,7 +833,7 @@ private fun SavedRunScreen(
     }
     val localStart = summary?.startedAtMs?.takeIf { it > 0uL && it <= Long.MAX_VALUE.toULong() }?.let {
         val date = Date(it.toLong())
-        "Started ${DateFormat.getDateFormat(context).format(date)} at ${DateFormat.getTimeFormat(context).format(date)}"
+        nativeString(R.string.started_value_at_value, DateFormat.getDateFormat(context).format(date), DateFormat.getTimeFormat(context).format(date))
     }
 
     Column(
@@ -830,12 +848,12 @@ private fun SavedRunScreen(
         )
 
         if (operatorMode && operatorRemoteAllowed == false) Text(
-            "Remote tools off", style = MaterialTheme.typography.bodyMedium,
+            nativeString(R.string.remote_tools_off), style = MaterialTheme.typography.bodyMedium,
         )
 
         if (runId in unconfirmedWorkers) StatusPanel(
-            "Worker stop unconfirmed",
-            "The app will check worker ownership before starting another run.",
+            nativeString(R.string.worker_stop_unconfirmed),
+            nativeString(R.string.the_app_will_check_worker_ownership_before),
             StatusTone.WARNING,
         )
         val runIdentity = identity
@@ -850,12 +868,12 @@ private fun SavedRunScreen(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when {
                 pollingError != null || progressStalled -> StatusPanel(
-                    "Progress unavailable", "The worker may still be active.", StatusTone.WARNING,
+                    nativeString(R.string.progress_unavailable), nativeString(R.string.the_worker_may_still_be_active), StatusTone.WARNING,
                     Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     prominent = true,
                 )
                 presentation == null -> StatusPanel(
-                    "Checking saved progress", tone = StatusTone.INFO,
+                    nativeString(R.string.checking_saved_progress), tone = StatusTone.INFO,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
                 presentation.activityLabel != null -> {
@@ -867,10 +885,11 @@ private fun SavedRunScreen(
                 else -> StatusPanel(
                     presentation.label,
                     when (status?.phase) {
-                        is RunPhaseApi.Succeeded -> "The flow's completion checks passed."
-                        else -> when (presentation.label) {
-                            "Interrupted" -> "Restore progress using the saved run."
-                            "Paused" -> (status?.phase as? RunPhaseApi.Paused)?.reason
+                        is RunPhaseApi.Succeeded -> nativeString(R.string.the_flow_s_completion_checks_passed)
+                        else -> when {
+                            status != null && !status.workerActive && (status.phase is RunPhaseApi.Running || status.phase is RunPhaseApi.Paused) ->
+                                nativeString(R.string.restore_progress_using_the_saved_run)
+                            status?.phase is RunPhaseApi.Paused -> (status?.phase as? RunPhaseApi.Paused)?.reason
                             else -> presentation.text.takeIf { it != presentation.label }
                         }
                     },
@@ -881,9 +900,9 @@ private fun SavedRunScreen(
             pending?.let { Text(it.command.pendingText, style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
             if (presentation?.isTerminal != true && (presentation != null || lastStep != null)) {
-                SectionHeading("Last recorded step", icon = R.drawable.ic_flow_graph)
+                SectionHeading(nativeString(R.string.last_recorded_step), icon = R.drawable.ic_flow_graph)
                 Text(
-                    lastStep ?: if (olderEventsOmitted) "No step in the available events." else "No step recorded yet.",
+                    lastStep ?: if (olderEventsOmitted) nativeString(R.string.no_step_in_the_available_events) else nativeString(R.string.no_step_recorded_yet),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -892,98 +911,109 @@ private fun SavedRunScreen(
                 if (identity?.modelCheck == false && report != null) {
                     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
                         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SectionHeading("Answer", icon = R.drawable.ic_flow_text)
-                            if (verifiedStarter != null) Text("Written by a model", style = MaterialTheme.typography.bodySmall)
-                            if (operatorMode) Text(report, style = MaterialTheme.typography.bodyLarge)
-                            else SelectionContainer { Text(report, style = MaterialTheme.typography.bodyLarge) }
+                            SectionHeading(nativeString(R.string.answer), icon = R.drawable.ic_flow_text)
+                            if (verifiedStarter != null) Text(nativeString(R.string.written_by_a_model), style = MaterialTheme.typography.bodySmall)
+                            if (operatorMode) Text(report, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content))
+                            else SelectionContainer { Text(report, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)) }
                         }
                     }
                     if (!operatorMode) PrimaryAction(
-                        "Copy answer",
+                        nativeString(R.string.copy_answer),
                         icon = R.drawable.ic_copy,
-                        onClick = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Answer", report))) } },
+                        onClick = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(nativeString(R.string.answer), report))) } },
                     )
+                    if (!operatorMode && identity?.hasModels == true) ReportAnswerAction(report)
                     if ((!operatorMode || operatorShare) && status?.phase is RunPhaseApi.Succeeded &&
                         identity?.sharing?.send?.any { it.artifact == null } == true) {
-                        SecondaryAction("Share result", icon = R.drawable.ic_share, onClick = {
+                        SecondaryAction(nativeString(R.string.share_result), icon = R.drawable.ic_share, onClick = {
                             val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report)
                             catchingOperation {
                                 require(report.length <= 200_000)
-                                context.startActivity(Intent.createChooser(share, "Share result"))
-                            }.onFailure { error = UiError("Could not open Android sharing.", null) }
+                                context.startActivity(Intent.createChooser(share, nativeString(R.string.share_result)))
+                            }.onFailure { error = localizedUiError(R.string.could_not_open_android_sharing, "Could not open Android sharing.") }
                         })
                     }
                 } else if (identity?.modelCheck != true && identity != null) {
-                    Text("This run has no answer.", style = MaterialTheme.typography.bodyMedium)
+                    Text(nativeString(R.string.this_run_has_no_answer), style = MaterialTheme.typography.bodyMedium)
                 }
                 if (status?.phase is RunPhaseApi.Succeeded && status.workerActive == false) {
                     identity?.sharing?.send.orEmpty().filter { it.artifact != null }.forEach { result ->
-                        SecondaryAction("View ${result.artifact}", enabled = !checkingArtifact, onClick = {
+                        SecondaryAction(nativeString(R.string.view_value, result.artifact), enabled = !checkingArtifact, onClick = {
                             checkingArtifact = true
                             scope.launch {
                                 catchingOperation {
                                     val bytes = withContext(Dispatchers.IO) {
                                         runtime.readShareArtifact(runId, checkNotNull(result.artifact), result.mimeType)
                                     }
-                                    val heading = "${result.artifact} · ${result.mimeType} · ${bytes.size} bytes"
-                                    artifactPreview = if (result.mimeType == "application/json" && bytes.size <= 16 * 1024) {
-                                        heading + "\n" + bytes.toString(Charsets.UTF_8)
-                                    } else heading
-                                }.onFailure { error = UiError("The declared file is unavailable.", null) }
+                                    val heading = nativeMessage(R.string.value_value_value_bytes, result.artifact, result.mimeType, bytes.size)
+                                    artifactPreview = heading to if (result.mimeType == "application/json" && bytes.size <= 16 * 1024) {
+                                        bytes.toString(Charsets.UTF_8)
+                                    } else null
+                                }.onFailure { error = localizedUiError(R.string.the_declared_file_is_unavailable, "The declared file is unavailable.") }
                                 checkingArtifact = false
                             }
                         })
-                        if (!operatorMode || operatorShare) SecondaryAction("Share ${result.artifact}", icon = R.drawable.ic_share, onClick = {
+                        if (!operatorMode || operatorShare) SecondaryAction(nativeString(R.string.share_value, result.artifact), icon = R.drawable.ic_share, onClick = {
                             scope.launch {
                                 catchingOperation {
                                     withContext(Dispatchers.IO) {
                                         runtime.readShareArtifact(runId, checkNotNull(result.artifact), result.mimeType)
                                     }
                                     openFlowResultChooser(context, runId, result)
-                                }.onFailure { error = UiError("The declared file is unavailable for sharing.", null) }
+                                }.onFailure { error = localizedUiError(R.string.the_declared_file_is_unavailable_for_sharing, "The declared file is unavailable for sharing.") }
                             }
                         })
                     }
-                    artifactPreview?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    artifactPreview?.let { (heading, content) ->
+                        Text(heading.text(), style = MaterialTheme.typography.bodyMedium)
+                        content?.let { Text(it, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr)) }
+                    }
                 }
                 if (!operatorMode && onEditRevision != null && status?.workerActive == false && controlsReady) {
                     val root = summary?.flowSha256
                     val pin = identity?.personalInstallation
-                    if (root != null && pin != null) SecondaryAction("Edit this revision", onClick = { onEditRevision(root, pin) })
+                    if (root != null && pin != null) SecondaryAction(nativeString(R.string.edit_this_revision), onClick = { onEditRevision(root, pin) })
                 }
                 if (onStartAnother != null && status?.workerActive == false && controlsReady) {
-                    PrimaryAction("Start another", onClick = onStartAnother, icon = R.drawable.ic_play)
+                    PrimaryAction(nativeString(R.string.start_another), onClick = onStartAnother, icon = R.drawable.ic_play)
                 }
-                status?.remoteToolDenial?.let { Text(it.message, style = MaterialTheme.typography.bodyMedium) }
+                status?.remoteToolDenial?.let { denial ->
+                    Text(nativeString(R.string.remote_tool_denied_explanation), style = MaterialTheme.typography.bodyMedium)
+                    if (operatorMode) Text(denial.message, style = MaterialTheme.typography.bodySmall)
+                    else TechnicalDetails(denial.message)
+                }
                 if (presentation.tone == StatusTone.ERROR && showRemoteMutationWarning(status?.remoteToolDenial)) {
                     runFailureRecovery(verifiedStarter)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 }
             } else if (presentation != null) {
                 if (presentation.canResume) {
-                    PrimaryAction("Resume saved run", onClick = { requestCommand(RunCommand.RESUME) },
+                    PrimaryAction(nativeString(R.string.resume_saved_run), onClick = {
+                        if (identity?.hasModels == false) requestCommand(RunCommand.RESUME)
+                        else withModelWarning { requestCommand(RunCommand.RESUME) }
+                    },
                         icon = R.drawable.ic_play,
                         enabled = controlsReady && resumeSetupReady(BuildConfig.DIAGNOSTIC, status?.workerActive == true, identity != null))
                 }
                 if (presentation.canPause) {
-                    SecondaryAction("Pause run", onClick = { requestCommand(RunCommand.PAUSE) }, enabled = controlsReady, icon = R.drawable.ic_pause)
+                    SecondaryAction(nativeString(R.string.pause_run), onClick = { requestCommand(RunCommand.PAUSE) }, enabled = controlsReady, icon = R.drawable.ic_pause)
                 }
                 if (presentation.canCancel) {
-                    SecondaryAction("Cancel run", onClick = {
+                    SecondaryAction(nativeString(R.string.cancel_run), onClick = {
                         cancelGeneration = null
                         confirmCancel = true
                     }, enabled = controlsReady, destructive = true, icon = R.drawable.ic_stop)
                 }
-                if (!operatorMode) Text("You can leave this screen and reopen this run from history.",
+                if (!operatorMode) Text(nativeString(R.string.you_can_leave_this_screen_and_reopen),
                     style = MaterialTheme.typography.bodyMedium)
             } else if (fallbackGeneration != null && (pollingError != null || progressStalled)) {
-                Text("Progress evidence is unavailable. A remote action may already have taken effect.")
-                SecondaryAction("Cancel run", onClick = {
+                Text(nativeString(R.string.progress_evidence_is_unavailable_a_remote_action))
+                SecondaryAction(nativeString(R.string.cancel_run), onClick = {
                     cancelGeneration = fallbackGeneration
                     confirmCancel = true
                 }, enabled = true, destructive = true, icon = R.drawable.ic_stop)
             }
             if (independentCancel != null || independentCancelSubmitting) {
-                Text("Cancel requested. Waiting for the worker to stop.")
+                Text(nativeString(R.string.cancel_requested_waiting_for_the_worker_to))
             }
         }
 
@@ -996,53 +1026,69 @@ private fun SavedRunScreen(
             )
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DisclosureRow("Troubleshooting", showTroubleshooting) { showTroubleshooting = !showTroubleshooting }
+                DisclosureRow(nativeString(R.string.troubleshooting), showTroubleshooting) { showTroubleshooting = !showTroubleshooting }
                 if (showTroubleshooting) {
-                    val identifiers = listOfNotNull(
-                        "Run ID · $runId",
-                        flowId?.let { "Flow ID · $it" },
-                        flowSha?.let { "Flow SHA-256 · $it" },
-                        lastStep?.let { "Last recorded step · $it" },
-                        presentation?.activityDetail?.let { "Model slot · $it" },
-                    ).joinToString("\n")
-                    SelectionContainer { Text(identifiers, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+                    SelectionContainer {
+                        Column {
+                            TechnicalField(nativeString(R.string.technical_run_id), runId)
+                            flowId?.let { TechnicalField(nativeString(R.string.technical_flow_id), it) }
+                            flowSha?.let { TechnicalField(nativeString(R.string.technical_flow_sha256), it) }
+                            lastStep?.let { TechnicalField(nativeString(R.string.last_recorded_step), it) }
+                            presentation?.activityDetail?.let { TechnicalField(nativeString(R.string.technical_model_slot), it) }
+                        }
+                    }
                     presentation?.details?.let { details ->
-                        SelectionContainer { Text(details, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+                        SelectionContainer { Text(details, fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content)) }
                     }
                     pollingError?.let { OperationError(it) }
-                    SectionHeading("Activity log", icon = R.drawable.ic_history)
-                    if (olderEventsOmitted) Text("This view omits older activity.")
-                    if (lines.isEmpty()) {
-                        Text("No activity recorded.", style = MaterialTheme.typography.bodyMedium)
+                    SectionHeading(nativeString(R.string.activity_log), icon = R.drawable.ic_history)
+                    if (olderEventsOmitted) Text(nativeString(R.string.this_view_omits_older_activity))
+                    if (eventLines.isEmpty()) {
+                        Text(nativeString(R.string.no_activity_recorded), style = MaterialTheme.typography.bodyMedium)
                     } else {
-                        SecondaryAction("Jump to latest", onClick = {
-                            val latest = lines.lastIndex
+                        SecondaryAction(nativeString(R.string.jump_to_latest), onClick = {
+                            val latest = eventLines.lastIndex
                             if (latest >= 0) scope.launch { listState.scrollToItem(latest) }
                         })
-                        SecondaryAction("Copy activity log", onClick = {
-                            val events = lines.joinToString("\n")
+                        SecondaryAction(nativeString(R.string.copy_activity_log), onClick = {
+                            val events = eventLines.joinToString("\n") { it.numbered(englishOnly = true) }
                             scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Activity log", events))) }
                         })
                         LazyColumn(
                             state = listState,
                             modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp),
                         ) {
-                            items(lines, key = { it }) { line ->
-                                SelectionContainer { Text(line, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+                            items(eventLines, key = { it.sequence.toString() }) { event ->
+                                val line = event.numbered()
+                                val style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content)
+                                if (line.any { it in '\u2066'..'\u2069' }) {
+                                    // A native display line can contain isolation controls. Keep the
+                                    // visible Copy action on the original technical representation.
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(line, modifier = Modifier.weight(1f), fontFamily = FontFamily.Monospace, style = style)
+                                        TextButton(onClick = {
+                                            scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(
+                                                "Activity log", event.numbered(englishOnly = true)))) }
+                                        }) { Text(context.getString(android.R.string.copy)) }
+                                    }
+                                } else {
+                                    SelectionContainer { Text(line, fontFamily = FontFamily.Monospace, style = style) }
+                                }
                             }
                         }
                     }
                 }
                 if (identity?.source == true) {
-                    DisclosureRow("Moray native report", showSourceReport) { showSourceReport = !showSourceReport }
+                    DisclosureRow(nativeString(R.string.moray_native_report), showSourceReport) { showSourceReport = !showSourceReport }
                     if (showSourceReport) SourceRunReportPanel(runtime, runId, presentation?.canRetainSourceReport == true)
                 }
             }
 
         }
         if (!notificationsEnabled && status?.workerActive == true) NotificationNotice()
-        error?.let { if (operatorMode) Text(it.summary) else OperationError(it) }
-        startedRunError?.let { if (operatorMode) Text(it.summary) else OperationError(it) }
+        error?.let { if (operatorMode) Text(it.displaySummary) else OperationError(it) }
+        startedRunError?.let { if (operatorMode) Text(it.displaySummary) else OperationError(it) }
     }
 }
 
@@ -1069,5 +1115,5 @@ internal fun rememberRunNotifications(): Pair<Boolean, () -> Unit> {
 
 @Composable
 internal fun NotificationNotice() {
-    Text("Background progress notifications are disabled. Enable them in Android app settings.", style = MaterialTheme.typography.bodySmall)
+    Text(nativeString(R.string.background_progress_notifications_are_disabled_enable_them), style = MaterialTheme.typography.bodySmall)
 }

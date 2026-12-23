@@ -1,5 +1,12 @@
 package com.trollm.app.ui
 
+import com.trollm.app.R
+import com.trollm.app.UiError
+import com.trollm.app.localizedUiError
+import com.trollm.app.validationUiError
+import com.trollm.app.nativeMessage
+import com.trollm.app.nativeString
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -47,7 +55,7 @@ fun InstallBundleScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var installed by remember { mutableStateOf<InstallResult?>(null) }
-    var failure by remember { mutableStateOf<String?>(null) }
+    var failure by remember { mutableStateOf<UiError?>(null) }
     var busy by remember { mutableStateOf(false) }
     var reviewPin by rememberSaveable { mutableStateOf("") }
     var pendingPin by rememberSaveable { mutableStateOf<String?>(null) }
@@ -61,7 +69,7 @@ fun InstallBundleScreen(
         pendingPin = null
         if (uri == null) return@rememberLauncherForActivityResult
         if (selectedPin == null) {
-            failure = "Choose the file again to confirm its checksum setting."
+            failure = localizedUiError(R.string.choose_the_file_again_to_confirm_its, "Choose the file again to confirm its checksum setting.")
             return@rememberLauncherForActivityResult
         }
         busy = true
@@ -80,7 +88,8 @@ fun InstallBundleScreen(
             }
             installed = outcome.getOrNull()?.first
             personalRevision = outcome.getOrNull()?.second
-            failure = outcome.exceptionOrNull()?.let { it.message ?: "Could not read or install this file." }
+            failure = outcome.exceptionOrNull()?.let { validationUiError(it,
+                nativeMessage(R.string.could_not_read_or_install_this_file, english = "Could not read or install this file.")) }
             busy = false
         }
     }
@@ -89,26 +98,26 @@ fun InstallBundleScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        ScreenHeader(title = "Import flow file", onBack = onDone)
+        ScreenHeader(title = nativeString(R.string.import_flow_file), onBack = onDone)
         val result = installed
         if (result == null) {
             Text(
-                "Choose a .tar flow bundle. The app checks its files and flow definition before installing it.",
+                nativeString(R.string.choose_a_tar_flow_bundle_the_app),
                 style = MaterialTheme.typography.bodyLarge,
             )
             Text(
-                "Only import flows from authors you trust. Flows can use granted service access to read, send or change data.",
+                nativeString(R.string.only_import_flows_from_authors_you_trust),
                 style = MaterialTheme.typography.bodyMedium,
             )
             if (BuildConfig.DIAGNOSTIC) {
                 OutlinedTextField(
-                    value = reviewPin, onValueChange = { reviewPin = it.trim() }, enabled = !busy && pendingPin == null,
-                    label = { Text("Reviewed candidate file SHA-256 (optional)") }, singleLine = true,
+                    value = reviewPin, textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr), onValueChange = { reviewPin = it.trim() }, enabled = !busy && pendingPin == null,
+                    label = { Text(nativeString(R.string.reviewed_candidate_file_sha_256_optional)) }, singleLine = true,
                     isError = !validPin, modifier = Modifier.fillMaxWidth(),
                 )
             }
             PrimaryAction(
-                label = "Choose file",
+                label = nativeString(R.string.choose_file),
                 onClick = {
                     pendingPin = if (BuildConfig.DIAGNOSTIC) reviewPin else ""
                     picker.launch(arrayOf("*/*"))
@@ -117,53 +126,55 @@ fun InstallBundleScreen(
             )
             if (busy) {
                 StatusPanel(
-                    "Verifying bundle…",
+                    nativeString(R.string.verifying_bundle),
                     tone = StatusTone.INFO,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
             failure?.let {
                 StatusPanel(
-                    "Import rejected",
-                    it,
+                    nativeString(R.string.import_rejected),
+                    it.displaySummary,
                     StatusTone.ERROR,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
+                it.details?.let { details -> TechnicalDetails(details) }
             }
         } else {
             StatusPanel(
-                title = "Flow installed",
-                message = "${result.flowId} · Version ${result.flowVersion}\n${result.filesVerified} files verified against the bundle manifest.",
+                title = nativeString(R.string.flow_installed),
+                message = nativeString(R.string.value_version_value_value_files_verified_against, result.flowId, result.flowVersion, result.filesVerified),
                 tone = StatusTone.SUCCESS,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
-            if (personalRevision == true) Text("This revision is active in the library and for sharing.")
+            if (personalRevision == true) Text(nativeString(R.string.this_revision_is_active_in_the_library))
             if (personalRevision == false) {
-                Text("Your current revision is still active. You can try this one first or switch versions under Revisions.")
-                SecondaryAction("Make this revision active", enabled = !busy, onClick = {
+                Text(nativeString(R.string.your_current_revision_is_still_active_you))
+                SecondaryAction(nativeString(R.string.make_this_revision_active), enabled = !busy, onClick = {
                     busy = true
                     scope.launch {
                         catchingOperation {
                             withContext(Dispatchers.IO) { runtime.activatePersonalRevision(result.flowSha256, result.installationSha256) }
-                        }.onSuccess { personalRevision = true }.onFailure { failure = "Could not activate this revision." }
+                        }.onSuccess { personalRevision = true }.onFailure { failure = localizedUiError(R.string.could_not_activate_this_revision, "Could not activate this revision.") }
                         busy = false
                     }
                 })
-                failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                failure?.let { Text(it.displaySummary, color = MaterialTheme.colorScheme.error) }
             }
             if (onOpen != null) {
-                PrimaryAction("Open this flow", onClick = { onOpen(result.installedFlow()) })
+                PrimaryAction(nativeString(R.string.open_this_flow), onClick = { onOpen(result.installedFlow()) })
             }
             Text(
-                "File checksums confirm integrity against the manifest. Author identity is unverified.",
+                nativeString(R.string.file_checksums_confirm_integrity_against_the_manifest),
                 style = MaterialTheme.typography.bodyMedium,
             )
-            TechnicalDetails(
-                "Signature status: ${result.signatureStatus}\nFlow SHA-256: ${result.flowSha256}\n" +
-                    "Installation SHA-256: ${result.installationSha256}",
-            )
+            TechnicalDetails {
+                TechnicalField(nativeString(R.string.technical_signature_status), result.signatureStatus)
+                TechnicalField(nativeString(R.string.technical_flow_sha256), result.flowSha256)
+                TechnicalField(nativeString(R.string.technical_installation_sha256), result.installationSha256)
+            }
             SecondaryAction(
-                label = "Import another flow",
+                label = nativeString(R.string.import_another_flow),
                 onClick = {
                     installed = null
                     reviewPin = ""

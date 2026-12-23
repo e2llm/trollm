@@ -1,0 +1,1347 @@
+{
+  "protocolId": "summary-30-v1",
+  "profileId": "android-phone-v1",
+  "kitRevision": "5ed6aa0ff6bb7c1200af6cc47ce62422b782d947",
+  "kitTasksSha256": "8906e9484c9f6b881b2ca4d7dd970ec8403022ddecf749bd2ac46437dce735d7",
+  "kitPlanSha256": "3eccc58e87b102c311f0da98faff779f608dce5aad8e9dacd5f40cde0cb624bc",
+  "promptSha256": "d6ed691b917c2074a884d221c4c44f70f6ee3e82867aad954b810d94fa353c18",
+  "deadlineMs": [
+    60000,
+    300000
+  ],
+  "settings": {
+    "contextTokens": 4096,
+    "maxOutputTokens": 2048,
+    "maxTotalTokens": 4096,
+    "temperature": 0.2,
+    "topP": 0.95,
+    "threads": 4,
+    "batchThreads": 4,
+    "batchTokens": 2048,
+    "microBatchTokens": 512
+  },
+  "models": [
+    {
+      "configId": "bitnet-i2s",
+      "label": "BitNet b1.58 2B4T I2_S",
+      "engine": "bitnet",
+      "sha256": "4221b252fdd5fd25e15847adfeb5ee88886506ba50b8a34548374492884c2162",
+      "sizeBytes": 1187801280,
+      "url": "https://huggingface.co/microsoft/BitNet-b1.58-2B-4T-gguf/resolve/a1f2f1c765812aa8af3f6eda4a313707064bba15/ggml-model-i2_s.gguf",
+      "ggufTemplateSha256": "6feccacdd8c7094ee8de807281b2f2a077d538832a4c220c7a2375e32ae5c89d",
+      "effectiveTemplateSha256": "dae57a011117d68afc11906cd5bfe7124df8027a2fcfe5134a7184aaba26fc1b"
+    },
+    {
+      "configId": "qwen35-2b-q4_0",
+      "label": "Qwen3.5 2B Q4_0",
+      "engine": "llamaCpp",
+      "sha256": "cd70221bebaee0503e0f6717e174250cd7825aa88438b3aabec9ad55731d9bb1",
+      "sizeBytes": 1214873856,
+      "url": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/31e04817b38d226cdd13454bcc3982ebaa5a386b/Qwen3.5-2B-Q4_0.gguf",
+      "ggufTemplateSha256": "7f0e529032c25183bcd66c7f238da2d377f43be754a94e2725a58c4e16d2ed67",
+      "effectiveTemplateSha256": "7f0e529032c25183bcd66c7f238da2d377f43be754a94e2725a58c4e16d2ed67"
+    },
+    {
+      "configId": "qwen35-2b-q3_k_m",
+      "label": "Qwen3.5 2B Q3_K_M",
+      "engine": "llamaCpp",
+      "sha256": "8b049f98461020b7e15797e13413fc63b9b500ffa883c74618b618ecbc2bfccf",
+      "sizeBytes": 1107149056,
+      "url": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/87e547fc268695ff509f27665c7002e98ed078bc/Qwen3.5-2B-Q3_K_M.gguf",
+      "ggufTemplateSha256": "7f0e529032c25183bcd66c7f238da2d377f43be754a94e2725a58c4e16d2ed67",
+      "effectiveTemplateSha256": "7f0e529032c25183bcd66c7f238da2d377f43be754a94e2725a58c4e16d2ed67"
+    },
+    {
+      "configId": "qwen35-2b-q4_k_m",
+      "label": "Qwen3.5 2B Q4_K_M",
+      "engine": "llamaCpp",
+      "sha256": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+      "sizeBytes": 1280835840,
+      "url": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/802854bfd388ed92748de119df31327962811548/Qwen3.5-2B-Q4_K_M.gguf",
+      "ggufTemplateSha256": "7f0e529032c25183bcd66c7f238da2d377f43be754a94e2725a58c4e16d2ed67",
+      "effectiveTemplateSha256": "7f0e529032c25183bcd66c7f238da2d377f43be754a94e2725a58c4e16d2ed67"
+    },
+    {
+      "configId": "granite33-2b-iq3_m",
+      "label": "Granite 3.3 2B Instruct IQ3_M",
+      "engine": "llamaCpp",
+      "sha256": "9b38effafc86a641e5e33a4ef0f3ee5774f19ac2ccdd52d287ef3ca036c767b9",
+      "sizeBytes": 1169290816,
+      "url": "https://huggingface.co/bartowski/ibm-granite_granite-3.3-2b-instruct-GGUF/resolve/c9ab2f37fda41c1f933176b69cb3b658cae9433c/ibm-granite_granite-3.3-2b-instruct-IQ3_M.gguf",
+      "ggufTemplateSha256": "8a58e18acd9ca00a43a285fe6ba3760efbda06b5ab7fb57875bfacd72957ed5e",
+      "effectiveTemplateSha256": "8a58e18acd9ca00a43a285fe6ba3760efbda06b5ab7fb57875bfacd72957ed5e"
+    },
+    {
+      "configId": "gemma2-2b-iq3_m",
+      "label": "Gemma 2 2B IT IQ3_M",
+      "engine": "llamaCpp",
+      "sha256": "0cf261fa4069526530535a8d20ea4cf4c3d532b6b2047508d7349bb0cda14b2a",
+      "sizeBytes": 1393561440,
+      "url": "https://huggingface.co/bartowski/gemma-2-2b-it-GGUF/resolve/bee38c60c828c76c0a632fdb9f2be7c5f7b7d19f/gemma-2-2b-it-IQ3_M.gguf",
+      "ggufTemplateSha256": "ecd6ae513fe103f0eb62e8ab5bfa8d0fe45c1074fa398b089c93a7e70c15cfd6",
+      "effectiveTemplateSha256": "ecd6ae513fe103f0eb62e8ab5bfa8d0fe45c1074fa398b089c93a7e70c15cfd6"
+    }
+  ],
+  "schedule": [
+    {
+      "number": 1,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T01",
+      "promptSha256": "f0961188aede67e582fd441e833750c8753cdd174351534ab3fc55f86fdf5966",
+      "promptBytes": 281
+    },
+    {
+      "number": 2,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T01",
+      "promptSha256": "f0961188aede67e582fd441e833750c8753cdd174351534ab3fc55f86fdf5966",
+      "promptBytes": 281
+    },
+    {
+      "number": 3,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T01",
+      "promptSha256": "f0961188aede67e582fd441e833750c8753cdd174351534ab3fc55f86fdf5966",
+      "promptBytes": 281
+    },
+    {
+      "number": 4,
+      "configId": "bitnet-i2s",
+      "taskId": "T01",
+      "promptSha256": "f0961188aede67e582fd441e833750c8753cdd174351534ab3fc55f86fdf5966",
+      "promptBytes": 281
+    },
+    {
+      "number": 5,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T01",
+      "promptSha256": "f0961188aede67e582fd441e833750c8753cdd174351534ab3fc55f86fdf5966",
+      "promptBytes": 281
+    },
+    {
+      "number": 6,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T01",
+      "promptSha256": "f0961188aede67e582fd441e833750c8753cdd174351534ab3fc55f86fdf5966",
+      "promptBytes": 281
+    },
+    {
+      "number": 7,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T11",
+      "promptSha256": "e13679b4400a4ab15290c9632cf92bb64300fc96cc58a3dcf1b7840dfe5735cc",
+      "promptBytes": 476
+    },
+    {
+      "number": 8,
+      "configId": "bitnet-i2s",
+      "taskId": "T11",
+      "promptSha256": "e13679b4400a4ab15290c9632cf92bb64300fc96cc58a3dcf1b7840dfe5735cc",
+      "promptBytes": 476
+    },
+    {
+      "number": 9,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T11",
+      "promptSha256": "e13679b4400a4ab15290c9632cf92bb64300fc96cc58a3dcf1b7840dfe5735cc",
+      "promptBytes": 476
+    },
+    {
+      "number": 10,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T11",
+      "promptSha256": "e13679b4400a4ab15290c9632cf92bb64300fc96cc58a3dcf1b7840dfe5735cc",
+      "promptBytes": 476
+    },
+    {
+      "number": 11,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T11",
+      "promptSha256": "e13679b4400a4ab15290c9632cf92bb64300fc96cc58a3dcf1b7840dfe5735cc",
+      "promptBytes": 476
+    },
+    {
+      "number": 12,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T11",
+      "promptSha256": "e13679b4400a4ab15290c9632cf92bb64300fc96cc58a3dcf1b7840dfe5735cc",
+      "promptBytes": 476
+    },
+    {
+      "number": 13,
+      "configId": "bitnet-i2s",
+      "taskId": "T21",
+      "promptSha256": "86cbad5b6fe0194272c99dadbac07e8d9c080903a205a532fa9c58cf8fa9505c",
+      "promptBytes": 712
+    },
+    {
+      "number": 14,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T21",
+      "promptSha256": "86cbad5b6fe0194272c99dadbac07e8d9c080903a205a532fa9c58cf8fa9505c",
+      "promptBytes": 712
+    },
+    {
+      "number": 15,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T21",
+      "promptSha256": "86cbad5b6fe0194272c99dadbac07e8d9c080903a205a532fa9c58cf8fa9505c",
+      "promptBytes": 712
+    },
+    {
+      "number": 16,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T21",
+      "promptSha256": "86cbad5b6fe0194272c99dadbac07e8d9c080903a205a532fa9c58cf8fa9505c",
+      "promptBytes": 712
+    },
+    {
+      "number": 17,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T21",
+      "promptSha256": "86cbad5b6fe0194272c99dadbac07e8d9c080903a205a532fa9c58cf8fa9505c",
+      "promptBytes": 712
+    },
+    {
+      "number": 18,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T21",
+      "promptSha256": "86cbad5b6fe0194272c99dadbac07e8d9c080903a205a532fa9c58cf8fa9505c",
+      "promptBytes": 712
+    },
+    {
+      "number": 19,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T02",
+      "promptSha256": "9b742af7d85ec300b1722c807f82c3f734566906382c10c914f85de11c016cf9",
+      "promptBytes": 312
+    },
+    {
+      "number": 20,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T02",
+      "promptSha256": "9b742af7d85ec300b1722c807f82c3f734566906382c10c914f85de11c016cf9",
+      "promptBytes": 312
+    },
+    {
+      "number": 21,
+      "configId": "bitnet-i2s",
+      "taskId": "T02",
+      "promptSha256": "9b742af7d85ec300b1722c807f82c3f734566906382c10c914f85de11c016cf9",
+      "promptBytes": 312
+    },
+    {
+      "number": 22,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T02",
+      "promptSha256": "9b742af7d85ec300b1722c807f82c3f734566906382c10c914f85de11c016cf9",
+      "promptBytes": 312
+    },
+    {
+      "number": 23,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T02",
+      "promptSha256": "9b742af7d85ec300b1722c807f82c3f734566906382c10c914f85de11c016cf9",
+      "promptBytes": 312
+    },
+    {
+      "number": 24,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T02",
+      "promptSha256": "9b742af7d85ec300b1722c807f82c3f734566906382c10c914f85de11c016cf9",
+      "promptBytes": 312
+    },
+    {
+      "number": 25,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T12",
+      "promptSha256": "7f43f0f0e0dc238b6e70b25cc00eaacf611a8adf9dc0a16e350481dcb2196643",
+      "promptBytes": 463
+    },
+    {
+      "number": 26,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T12",
+      "promptSha256": "7f43f0f0e0dc238b6e70b25cc00eaacf611a8adf9dc0a16e350481dcb2196643",
+      "promptBytes": 463
+    },
+    {
+      "number": 27,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T12",
+      "promptSha256": "7f43f0f0e0dc238b6e70b25cc00eaacf611a8adf9dc0a16e350481dcb2196643",
+      "promptBytes": 463
+    },
+    {
+      "number": 28,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T12",
+      "promptSha256": "7f43f0f0e0dc238b6e70b25cc00eaacf611a8adf9dc0a16e350481dcb2196643",
+      "promptBytes": 463
+    },
+    {
+      "number": 29,
+      "configId": "bitnet-i2s",
+      "taskId": "T12",
+      "promptSha256": "7f43f0f0e0dc238b6e70b25cc00eaacf611a8adf9dc0a16e350481dcb2196643",
+      "promptBytes": 463
+    },
+    {
+      "number": 30,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T12",
+      "promptSha256": "7f43f0f0e0dc238b6e70b25cc00eaacf611a8adf9dc0a16e350481dcb2196643",
+      "promptBytes": 463
+    },
+    {
+      "number": 31,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T22",
+      "promptSha256": "9f7505a8246008113e7273e82f3727fd64c7b0de374642db99b62adfbe8c669a",
+      "promptBytes": 655
+    },
+    {
+      "number": 32,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T22",
+      "promptSha256": "9f7505a8246008113e7273e82f3727fd64c7b0de374642db99b62adfbe8c669a",
+      "promptBytes": 655
+    },
+    {
+      "number": 33,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T22",
+      "promptSha256": "9f7505a8246008113e7273e82f3727fd64c7b0de374642db99b62adfbe8c669a",
+      "promptBytes": 655
+    },
+    {
+      "number": 34,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T22",
+      "promptSha256": "9f7505a8246008113e7273e82f3727fd64c7b0de374642db99b62adfbe8c669a",
+      "promptBytes": 655
+    },
+    {
+      "number": 35,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T22",
+      "promptSha256": "9f7505a8246008113e7273e82f3727fd64c7b0de374642db99b62adfbe8c669a",
+      "promptBytes": 655
+    },
+    {
+      "number": 36,
+      "configId": "bitnet-i2s",
+      "taskId": "T22",
+      "promptSha256": "9f7505a8246008113e7273e82f3727fd64c7b0de374642db99b62adfbe8c669a",
+      "promptBytes": 655
+    },
+    {
+      "number": 37,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T03",
+      "promptSha256": "5a0cef5102aeeb006e95c517d2d03b4bded1724d97bc04aa3a524992bfa15a41",
+      "promptBytes": 337
+    },
+    {
+      "number": 38,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T03",
+      "promptSha256": "5a0cef5102aeeb006e95c517d2d03b4bded1724d97bc04aa3a524992bfa15a41",
+      "promptBytes": 337
+    },
+    {
+      "number": 39,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T03",
+      "promptSha256": "5a0cef5102aeeb006e95c517d2d03b4bded1724d97bc04aa3a524992bfa15a41",
+      "promptBytes": 337
+    },
+    {
+      "number": 40,
+      "configId": "bitnet-i2s",
+      "taskId": "T03",
+      "promptSha256": "5a0cef5102aeeb006e95c517d2d03b4bded1724d97bc04aa3a524992bfa15a41",
+      "promptBytes": 337
+    },
+    {
+      "number": 41,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T03",
+      "promptSha256": "5a0cef5102aeeb006e95c517d2d03b4bded1724d97bc04aa3a524992bfa15a41",
+      "promptBytes": 337
+    },
+    {
+      "number": 42,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T03",
+      "promptSha256": "5a0cef5102aeeb006e95c517d2d03b4bded1724d97bc04aa3a524992bfa15a41",
+      "promptBytes": 337
+    },
+    {
+      "number": 43,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T13",
+      "promptSha256": "eeb694419a0dbb2a573e2d4f433e192cb2fc6a4a85cda7c36632c1b683aa731a",
+      "promptBytes": 453
+    },
+    {
+      "number": 44,
+      "configId": "bitnet-i2s",
+      "taskId": "T13",
+      "promptSha256": "eeb694419a0dbb2a573e2d4f433e192cb2fc6a4a85cda7c36632c1b683aa731a",
+      "promptBytes": 453
+    },
+    {
+      "number": 45,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T13",
+      "promptSha256": "eeb694419a0dbb2a573e2d4f433e192cb2fc6a4a85cda7c36632c1b683aa731a",
+      "promptBytes": 453
+    },
+    {
+      "number": 46,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T13",
+      "promptSha256": "eeb694419a0dbb2a573e2d4f433e192cb2fc6a4a85cda7c36632c1b683aa731a",
+      "promptBytes": 453
+    },
+    {
+      "number": 47,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T13",
+      "promptSha256": "eeb694419a0dbb2a573e2d4f433e192cb2fc6a4a85cda7c36632c1b683aa731a",
+      "promptBytes": 453
+    },
+    {
+      "number": 48,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T13",
+      "promptSha256": "eeb694419a0dbb2a573e2d4f433e192cb2fc6a4a85cda7c36632c1b683aa731a",
+      "promptBytes": 453
+    },
+    {
+      "number": 49,
+      "configId": "bitnet-i2s",
+      "taskId": "T23",
+      "promptSha256": "4877587ff42b2e61e39630d17d3bf56c21f4bccbe20dde8aec1a91e7d53e5614",
+      "promptBytes": 682
+    },
+    {
+      "number": 50,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T23",
+      "promptSha256": "4877587ff42b2e61e39630d17d3bf56c21f4bccbe20dde8aec1a91e7d53e5614",
+      "promptBytes": 682
+    },
+    {
+      "number": 51,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T23",
+      "promptSha256": "4877587ff42b2e61e39630d17d3bf56c21f4bccbe20dde8aec1a91e7d53e5614",
+      "promptBytes": 682
+    },
+    {
+      "number": 52,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T23",
+      "promptSha256": "4877587ff42b2e61e39630d17d3bf56c21f4bccbe20dde8aec1a91e7d53e5614",
+      "promptBytes": 682
+    },
+    {
+      "number": 53,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T23",
+      "promptSha256": "4877587ff42b2e61e39630d17d3bf56c21f4bccbe20dde8aec1a91e7d53e5614",
+      "promptBytes": 682
+    },
+    {
+      "number": 54,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T23",
+      "promptSha256": "4877587ff42b2e61e39630d17d3bf56c21f4bccbe20dde8aec1a91e7d53e5614",
+      "promptBytes": 682
+    },
+    {
+      "number": 55,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T04",
+      "promptSha256": "14eeb855847df156b3c8390d70e634148e50ae85bcd5e1c07ea9382fd5e2f7a5",
+      "promptBytes": 302
+    },
+    {
+      "number": 56,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T04",
+      "promptSha256": "14eeb855847df156b3c8390d70e634148e50ae85bcd5e1c07ea9382fd5e2f7a5",
+      "promptBytes": 302
+    },
+    {
+      "number": 57,
+      "configId": "bitnet-i2s",
+      "taskId": "T04",
+      "promptSha256": "14eeb855847df156b3c8390d70e634148e50ae85bcd5e1c07ea9382fd5e2f7a5",
+      "promptBytes": 302
+    },
+    {
+      "number": 58,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T04",
+      "promptSha256": "14eeb855847df156b3c8390d70e634148e50ae85bcd5e1c07ea9382fd5e2f7a5",
+      "promptBytes": 302
+    },
+    {
+      "number": 59,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T04",
+      "promptSha256": "14eeb855847df156b3c8390d70e634148e50ae85bcd5e1c07ea9382fd5e2f7a5",
+      "promptBytes": 302
+    },
+    {
+      "number": 60,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T04",
+      "promptSha256": "14eeb855847df156b3c8390d70e634148e50ae85bcd5e1c07ea9382fd5e2f7a5",
+      "promptBytes": 302
+    },
+    {
+      "number": 61,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T14",
+      "promptSha256": "25d9aa038e0044e0e36a44545ab00ad065b80aed5b38fcd24d26ebfb8340fce9",
+      "promptBytes": 501
+    },
+    {
+      "number": 62,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T14",
+      "promptSha256": "25d9aa038e0044e0e36a44545ab00ad065b80aed5b38fcd24d26ebfb8340fce9",
+      "promptBytes": 501
+    },
+    {
+      "number": 63,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T14",
+      "promptSha256": "25d9aa038e0044e0e36a44545ab00ad065b80aed5b38fcd24d26ebfb8340fce9",
+      "promptBytes": 501
+    },
+    {
+      "number": 64,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T14",
+      "promptSha256": "25d9aa038e0044e0e36a44545ab00ad065b80aed5b38fcd24d26ebfb8340fce9",
+      "promptBytes": 501
+    },
+    {
+      "number": 65,
+      "configId": "bitnet-i2s",
+      "taskId": "T14",
+      "promptSha256": "25d9aa038e0044e0e36a44545ab00ad065b80aed5b38fcd24d26ebfb8340fce9",
+      "promptBytes": 501
+    },
+    {
+      "number": 66,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T14",
+      "promptSha256": "25d9aa038e0044e0e36a44545ab00ad065b80aed5b38fcd24d26ebfb8340fce9",
+      "promptBytes": 501
+    },
+    {
+      "number": 67,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T24",
+      "promptSha256": "b5be2cf2a708815283011e36d26c3f3e734d8c4618d163a3010918578b077110",
+      "promptBytes": 671
+    },
+    {
+      "number": 68,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T24",
+      "promptSha256": "b5be2cf2a708815283011e36d26c3f3e734d8c4618d163a3010918578b077110",
+      "promptBytes": 671
+    },
+    {
+      "number": 69,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T24",
+      "promptSha256": "b5be2cf2a708815283011e36d26c3f3e734d8c4618d163a3010918578b077110",
+      "promptBytes": 671
+    },
+    {
+      "number": 70,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T24",
+      "promptSha256": "b5be2cf2a708815283011e36d26c3f3e734d8c4618d163a3010918578b077110",
+      "promptBytes": 671
+    },
+    {
+      "number": 71,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T24",
+      "promptSha256": "b5be2cf2a708815283011e36d26c3f3e734d8c4618d163a3010918578b077110",
+      "promptBytes": 671
+    },
+    {
+      "number": 72,
+      "configId": "bitnet-i2s",
+      "taskId": "T24",
+      "promptSha256": "b5be2cf2a708815283011e36d26c3f3e734d8c4618d163a3010918578b077110",
+      "promptBytes": 671
+    },
+    {
+      "number": 73,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T05",
+      "promptSha256": "57b1610fef5aebb2f84360416abb0f0589349478510416a1d618ecd18754d292",
+      "promptBytes": 302
+    },
+    {
+      "number": 74,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T05",
+      "promptSha256": "57b1610fef5aebb2f84360416abb0f0589349478510416a1d618ecd18754d292",
+      "promptBytes": 302
+    },
+    {
+      "number": 75,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T05",
+      "promptSha256": "57b1610fef5aebb2f84360416abb0f0589349478510416a1d618ecd18754d292",
+      "promptBytes": 302
+    },
+    {
+      "number": 76,
+      "configId": "bitnet-i2s",
+      "taskId": "T05",
+      "promptSha256": "57b1610fef5aebb2f84360416abb0f0589349478510416a1d618ecd18754d292",
+      "promptBytes": 302
+    },
+    {
+      "number": 77,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T05",
+      "promptSha256": "57b1610fef5aebb2f84360416abb0f0589349478510416a1d618ecd18754d292",
+      "promptBytes": 302
+    },
+    {
+      "number": 78,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T05",
+      "promptSha256": "57b1610fef5aebb2f84360416abb0f0589349478510416a1d618ecd18754d292",
+      "promptBytes": 302
+    },
+    {
+      "number": 79,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T15",
+      "promptSha256": "64682c91e0eb5492750115369591312e35735fed1a0ecd55895e47e93e79b291",
+      "promptBytes": 472
+    },
+    {
+      "number": 80,
+      "configId": "bitnet-i2s",
+      "taskId": "T15",
+      "promptSha256": "64682c91e0eb5492750115369591312e35735fed1a0ecd55895e47e93e79b291",
+      "promptBytes": 472
+    },
+    {
+      "number": 81,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T15",
+      "promptSha256": "64682c91e0eb5492750115369591312e35735fed1a0ecd55895e47e93e79b291",
+      "promptBytes": 472
+    },
+    {
+      "number": 82,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T15",
+      "promptSha256": "64682c91e0eb5492750115369591312e35735fed1a0ecd55895e47e93e79b291",
+      "promptBytes": 472
+    },
+    {
+      "number": 83,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T15",
+      "promptSha256": "64682c91e0eb5492750115369591312e35735fed1a0ecd55895e47e93e79b291",
+      "promptBytes": 472
+    },
+    {
+      "number": 84,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T15",
+      "promptSha256": "64682c91e0eb5492750115369591312e35735fed1a0ecd55895e47e93e79b291",
+      "promptBytes": 472
+    },
+    {
+      "number": 85,
+      "configId": "bitnet-i2s",
+      "taskId": "T25",
+      "promptSha256": "b4c42d6bc74e6183e2af510dd0b35e62a7e4ed7772d18cff69640c760b4e7964",
+      "promptBytes": 698
+    },
+    {
+      "number": 86,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T25",
+      "promptSha256": "b4c42d6bc74e6183e2af510dd0b35e62a7e4ed7772d18cff69640c760b4e7964",
+      "promptBytes": 698
+    },
+    {
+      "number": 87,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T25",
+      "promptSha256": "b4c42d6bc74e6183e2af510dd0b35e62a7e4ed7772d18cff69640c760b4e7964",
+      "promptBytes": 698
+    },
+    {
+      "number": 88,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T25",
+      "promptSha256": "b4c42d6bc74e6183e2af510dd0b35e62a7e4ed7772d18cff69640c760b4e7964",
+      "promptBytes": 698
+    },
+    {
+      "number": 89,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T25",
+      "promptSha256": "b4c42d6bc74e6183e2af510dd0b35e62a7e4ed7772d18cff69640c760b4e7964",
+      "promptBytes": 698
+    },
+    {
+      "number": 90,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T25",
+      "promptSha256": "b4c42d6bc74e6183e2af510dd0b35e62a7e4ed7772d18cff69640c760b4e7964",
+      "promptBytes": 698
+    },
+    {
+      "number": 91,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T06",
+      "promptSha256": "7eb89e0138492fa5cdf0aa8071cc17cfe4c0461e1497f2a6cd9271ce79ad2e10",
+      "promptBytes": 325
+    },
+    {
+      "number": 92,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T06",
+      "promptSha256": "7eb89e0138492fa5cdf0aa8071cc17cfe4c0461e1497f2a6cd9271ce79ad2e10",
+      "promptBytes": 325
+    },
+    {
+      "number": 93,
+      "configId": "bitnet-i2s",
+      "taskId": "T06",
+      "promptSha256": "7eb89e0138492fa5cdf0aa8071cc17cfe4c0461e1497f2a6cd9271ce79ad2e10",
+      "promptBytes": 325
+    },
+    {
+      "number": 94,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T06",
+      "promptSha256": "7eb89e0138492fa5cdf0aa8071cc17cfe4c0461e1497f2a6cd9271ce79ad2e10",
+      "promptBytes": 325
+    },
+    {
+      "number": 95,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T06",
+      "promptSha256": "7eb89e0138492fa5cdf0aa8071cc17cfe4c0461e1497f2a6cd9271ce79ad2e10",
+      "promptBytes": 325
+    },
+    {
+      "number": 96,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T06",
+      "promptSha256": "7eb89e0138492fa5cdf0aa8071cc17cfe4c0461e1497f2a6cd9271ce79ad2e10",
+      "promptBytes": 325
+    },
+    {
+      "number": 97,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T16",
+      "promptSha256": "81e14e034a2c2421e235cc01f6f725ecfd1a0d2a7529db630e03e48d5fc420f5",
+      "promptBytes": 472
+    },
+    {
+      "number": 98,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T16",
+      "promptSha256": "81e14e034a2c2421e235cc01f6f725ecfd1a0d2a7529db630e03e48d5fc420f5",
+      "promptBytes": 472
+    },
+    {
+      "number": 99,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T16",
+      "promptSha256": "81e14e034a2c2421e235cc01f6f725ecfd1a0d2a7529db630e03e48d5fc420f5",
+      "promptBytes": 472
+    },
+    {
+      "number": 100,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T16",
+      "promptSha256": "81e14e034a2c2421e235cc01f6f725ecfd1a0d2a7529db630e03e48d5fc420f5",
+      "promptBytes": 472
+    },
+    {
+      "number": 101,
+      "configId": "bitnet-i2s",
+      "taskId": "T16",
+      "promptSha256": "81e14e034a2c2421e235cc01f6f725ecfd1a0d2a7529db630e03e48d5fc420f5",
+      "promptBytes": 472
+    },
+    {
+      "number": 102,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T16",
+      "promptSha256": "81e14e034a2c2421e235cc01f6f725ecfd1a0d2a7529db630e03e48d5fc420f5",
+      "promptBytes": 472
+    },
+    {
+      "number": 103,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T26",
+      "promptSha256": "911fa024b5e620c31fae2f03caafb5d9ab0d8ce11f07f1e07038c03eef915cf2",
+      "promptBytes": 671
+    },
+    {
+      "number": 104,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T26",
+      "promptSha256": "911fa024b5e620c31fae2f03caafb5d9ab0d8ce11f07f1e07038c03eef915cf2",
+      "promptBytes": 671
+    },
+    {
+      "number": 105,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T26",
+      "promptSha256": "911fa024b5e620c31fae2f03caafb5d9ab0d8ce11f07f1e07038c03eef915cf2",
+      "promptBytes": 671
+    },
+    {
+      "number": 106,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T26",
+      "promptSha256": "911fa024b5e620c31fae2f03caafb5d9ab0d8ce11f07f1e07038c03eef915cf2",
+      "promptBytes": 671
+    },
+    {
+      "number": 107,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T26",
+      "promptSha256": "911fa024b5e620c31fae2f03caafb5d9ab0d8ce11f07f1e07038c03eef915cf2",
+      "promptBytes": 671
+    },
+    {
+      "number": 108,
+      "configId": "bitnet-i2s",
+      "taskId": "T26",
+      "promptSha256": "911fa024b5e620c31fae2f03caafb5d9ab0d8ce11f07f1e07038c03eef915cf2",
+      "promptBytes": 671
+    },
+    {
+      "number": 109,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T07",
+      "promptSha256": "2ee1006bacb258ba4e9114fcdf3e308b853f2035d943d625dc3e0cc8fc8d38b0",
+      "promptBytes": 324
+    },
+    {
+      "number": 110,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T07",
+      "promptSha256": "2ee1006bacb258ba4e9114fcdf3e308b853f2035d943d625dc3e0cc8fc8d38b0",
+      "promptBytes": 324
+    },
+    {
+      "number": 111,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T07",
+      "promptSha256": "2ee1006bacb258ba4e9114fcdf3e308b853f2035d943d625dc3e0cc8fc8d38b0",
+      "promptBytes": 324
+    },
+    {
+      "number": 112,
+      "configId": "bitnet-i2s",
+      "taskId": "T07",
+      "promptSha256": "2ee1006bacb258ba4e9114fcdf3e308b853f2035d943d625dc3e0cc8fc8d38b0",
+      "promptBytes": 324
+    },
+    {
+      "number": 113,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T07",
+      "promptSha256": "2ee1006bacb258ba4e9114fcdf3e308b853f2035d943d625dc3e0cc8fc8d38b0",
+      "promptBytes": 324
+    },
+    {
+      "number": 114,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T07",
+      "promptSha256": "2ee1006bacb258ba4e9114fcdf3e308b853f2035d943d625dc3e0cc8fc8d38b0",
+      "promptBytes": 324
+    },
+    {
+      "number": 115,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T17",
+      "promptSha256": "e4b7e80dc19bd89da5228056131fedd6201af82989ca24e72070ee3ca7ff7f20",
+      "promptBytes": 466
+    },
+    {
+      "number": 116,
+      "configId": "bitnet-i2s",
+      "taskId": "T17",
+      "promptSha256": "e4b7e80dc19bd89da5228056131fedd6201af82989ca24e72070ee3ca7ff7f20",
+      "promptBytes": 466
+    },
+    {
+      "number": 117,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T17",
+      "promptSha256": "e4b7e80dc19bd89da5228056131fedd6201af82989ca24e72070ee3ca7ff7f20",
+      "promptBytes": 466
+    },
+    {
+      "number": 118,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T17",
+      "promptSha256": "e4b7e80dc19bd89da5228056131fedd6201af82989ca24e72070ee3ca7ff7f20",
+      "promptBytes": 466
+    },
+    {
+      "number": 119,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T17",
+      "promptSha256": "e4b7e80dc19bd89da5228056131fedd6201af82989ca24e72070ee3ca7ff7f20",
+      "promptBytes": 466
+    },
+    {
+      "number": 120,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T17",
+      "promptSha256": "e4b7e80dc19bd89da5228056131fedd6201af82989ca24e72070ee3ca7ff7f20",
+      "promptBytes": 466
+    },
+    {
+      "number": 121,
+      "configId": "bitnet-i2s",
+      "taskId": "T27",
+      "promptSha256": "156c2033a044c7113c599adc8a9ec661b5672e531cb9148c79da81c5f9ffb476",
+      "promptBytes": 695
+    },
+    {
+      "number": 122,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T27",
+      "promptSha256": "156c2033a044c7113c599adc8a9ec661b5672e531cb9148c79da81c5f9ffb476",
+      "promptBytes": 695
+    },
+    {
+      "number": 123,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T27",
+      "promptSha256": "156c2033a044c7113c599adc8a9ec661b5672e531cb9148c79da81c5f9ffb476",
+      "promptBytes": 695
+    },
+    {
+      "number": 124,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T27",
+      "promptSha256": "156c2033a044c7113c599adc8a9ec661b5672e531cb9148c79da81c5f9ffb476",
+      "promptBytes": 695
+    },
+    {
+      "number": 125,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T27",
+      "promptSha256": "156c2033a044c7113c599adc8a9ec661b5672e531cb9148c79da81c5f9ffb476",
+      "promptBytes": 695
+    },
+    {
+      "number": 126,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T27",
+      "promptSha256": "156c2033a044c7113c599adc8a9ec661b5672e531cb9148c79da81c5f9ffb476",
+      "promptBytes": 695
+    },
+    {
+      "number": 127,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T08",
+      "promptSha256": "6010592639cdf8e59b9db348d55f245695543cd85dd97918434f6ccb94cf1d52",
+      "promptBytes": 331
+    },
+    {
+      "number": 128,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T08",
+      "promptSha256": "6010592639cdf8e59b9db348d55f245695543cd85dd97918434f6ccb94cf1d52",
+      "promptBytes": 331
+    },
+    {
+      "number": 129,
+      "configId": "bitnet-i2s",
+      "taskId": "T08",
+      "promptSha256": "6010592639cdf8e59b9db348d55f245695543cd85dd97918434f6ccb94cf1d52",
+      "promptBytes": 331
+    },
+    {
+      "number": 130,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T08",
+      "promptSha256": "6010592639cdf8e59b9db348d55f245695543cd85dd97918434f6ccb94cf1d52",
+      "promptBytes": 331
+    },
+    {
+      "number": 131,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T08",
+      "promptSha256": "6010592639cdf8e59b9db348d55f245695543cd85dd97918434f6ccb94cf1d52",
+      "promptBytes": 331
+    },
+    {
+      "number": 132,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T08",
+      "promptSha256": "6010592639cdf8e59b9db348d55f245695543cd85dd97918434f6ccb94cf1d52",
+      "promptBytes": 331
+    },
+    {
+      "number": 133,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T18",
+      "promptSha256": "c940054d78d7dcb3fc40dfd1eed1adda13af5d1fabf9f3d59d21448b34276576",
+      "promptBytes": 465
+    },
+    {
+      "number": 134,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T18",
+      "promptSha256": "c940054d78d7dcb3fc40dfd1eed1adda13af5d1fabf9f3d59d21448b34276576",
+      "promptBytes": 465
+    },
+    {
+      "number": 135,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T18",
+      "promptSha256": "c940054d78d7dcb3fc40dfd1eed1adda13af5d1fabf9f3d59d21448b34276576",
+      "promptBytes": 465
+    },
+    {
+      "number": 136,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T18",
+      "promptSha256": "c940054d78d7dcb3fc40dfd1eed1adda13af5d1fabf9f3d59d21448b34276576",
+      "promptBytes": 465
+    },
+    {
+      "number": 137,
+      "configId": "bitnet-i2s",
+      "taskId": "T18",
+      "promptSha256": "c940054d78d7dcb3fc40dfd1eed1adda13af5d1fabf9f3d59d21448b34276576",
+      "promptBytes": 465
+    },
+    {
+      "number": 138,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T18",
+      "promptSha256": "c940054d78d7dcb3fc40dfd1eed1adda13af5d1fabf9f3d59d21448b34276576",
+      "promptBytes": 465
+    },
+    {
+      "number": 139,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T28",
+      "promptSha256": "b2305fd43c4db011dca5bf08fe7115c199dbc8d38d1516f41397f1c8c7231040",
+      "promptBytes": 661
+    },
+    {
+      "number": 140,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T28",
+      "promptSha256": "b2305fd43c4db011dca5bf08fe7115c199dbc8d38d1516f41397f1c8c7231040",
+      "promptBytes": 661
+    },
+    {
+      "number": 141,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T28",
+      "promptSha256": "b2305fd43c4db011dca5bf08fe7115c199dbc8d38d1516f41397f1c8c7231040",
+      "promptBytes": 661
+    },
+    {
+      "number": 142,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T28",
+      "promptSha256": "b2305fd43c4db011dca5bf08fe7115c199dbc8d38d1516f41397f1c8c7231040",
+      "promptBytes": 661
+    },
+    {
+      "number": 143,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T28",
+      "promptSha256": "b2305fd43c4db011dca5bf08fe7115c199dbc8d38d1516f41397f1c8c7231040",
+      "promptBytes": 661
+    },
+    {
+      "number": 144,
+      "configId": "bitnet-i2s",
+      "taskId": "T28",
+      "promptSha256": "b2305fd43c4db011dca5bf08fe7115c199dbc8d38d1516f41397f1c8c7231040",
+      "promptBytes": 661
+    },
+    {
+      "number": 145,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T09",
+      "promptSha256": "5caab3b8b12c8b0553b9cc698cfaa3a2574c859eb56ea9919e2f12e79912c131",
+      "promptBytes": 339
+    },
+    {
+      "number": 146,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T09",
+      "promptSha256": "5caab3b8b12c8b0553b9cc698cfaa3a2574c859eb56ea9919e2f12e79912c131",
+      "promptBytes": 339
+    },
+    {
+      "number": 147,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T09",
+      "promptSha256": "5caab3b8b12c8b0553b9cc698cfaa3a2574c859eb56ea9919e2f12e79912c131",
+      "promptBytes": 339
+    },
+    {
+      "number": 148,
+      "configId": "bitnet-i2s",
+      "taskId": "T09",
+      "promptSha256": "5caab3b8b12c8b0553b9cc698cfaa3a2574c859eb56ea9919e2f12e79912c131",
+      "promptBytes": 339
+    },
+    {
+      "number": 149,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T09",
+      "promptSha256": "5caab3b8b12c8b0553b9cc698cfaa3a2574c859eb56ea9919e2f12e79912c131",
+      "promptBytes": 339
+    },
+    {
+      "number": 150,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T09",
+      "promptSha256": "5caab3b8b12c8b0553b9cc698cfaa3a2574c859eb56ea9919e2f12e79912c131",
+      "promptBytes": 339
+    },
+    {
+      "number": 151,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T19",
+      "promptSha256": "f2cdd15e28b383e3f2127c289fa58d98a8c8058a8bce809a74a58c9d758aa32a",
+      "promptBytes": 475
+    },
+    {
+      "number": 152,
+      "configId": "bitnet-i2s",
+      "taskId": "T19",
+      "promptSha256": "f2cdd15e28b383e3f2127c289fa58d98a8c8058a8bce809a74a58c9d758aa32a",
+      "promptBytes": 475
+    },
+    {
+      "number": 153,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T19",
+      "promptSha256": "f2cdd15e28b383e3f2127c289fa58d98a8c8058a8bce809a74a58c9d758aa32a",
+      "promptBytes": 475
+    },
+    {
+      "number": 154,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T19",
+      "promptSha256": "f2cdd15e28b383e3f2127c289fa58d98a8c8058a8bce809a74a58c9d758aa32a",
+      "promptBytes": 475
+    },
+    {
+      "number": 155,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T19",
+      "promptSha256": "f2cdd15e28b383e3f2127c289fa58d98a8c8058a8bce809a74a58c9d758aa32a",
+      "promptBytes": 475
+    },
+    {
+      "number": 156,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T19",
+      "promptSha256": "f2cdd15e28b383e3f2127c289fa58d98a8c8058a8bce809a74a58c9d758aa32a",
+      "promptBytes": 475
+    },
+    {
+      "number": 157,
+      "configId": "bitnet-i2s",
+      "taskId": "T29",
+      "promptSha256": "75e1d21c152aa9069f8352b95daf3065adb5e1033bd0f25f07dbc7b0fc49eb0d",
+      "promptBytes": 726
+    },
+    {
+      "number": 158,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T29",
+      "promptSha256": "75e1d21c152aa9069f8352b95daf3065adb5e1033bd0f25f07dbc7b0fc49eb0d",
+      "promptBytes": 726
+    },
+    {
+      "number": 159,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T29",
+      "promptSha256": "75e1d21c152aa9069f8352b95daf3065adb5e1033bd0f25f07dbc7b0fc49eb0d",
+      "promptBytes": 726
+    },
+    {
+      "number": 160,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T29",
+      "promptSha256": "75e1d21c152aa9069f8352b95daf3065adb5e1033bd0f25f07dbc7b0fc49eb0d",
+      "promptBytes": 726
+    },
+    {
+      "number": 161,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T29",
+      "promptSha256": "75e1d21c152aa9069f8352b95daf3065adb5e1033bd0f25f07dbc7b0fc49eb0d",
+      "promptBytes": 726
+    },
+    {
+      "number": 162,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T29",
+      "promptSha256": "75e1d21c152aa9069f8352b95daf3065adb5e1033bd0f25f07dbc7b0fc49eb0d",
+      "promptBytes": 726
+    },
+    {
+      "number": 163,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T10",
+      "promptSha256": "57bd7c0df9ec895b0b03f63a4628fdb4259834377f1e977ceb14d5cf3ed08e4f",
+      "promptBytes": 345
+    },
+    {
+      "number": 164,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T10",
+      "promptSha256": "57bd7c0df9ec895b0b03f63a4628fdb4259834377f1e977ceb14d5cf3ed08e4f",
+      "promptBytes": 345
+    },
+    {
+      "number": 165,
+      "configId": "bitnet-i2s",
+      "taskId": "T10",
+      "promptSha256": "57bd7c0df9ec895b0b03f63a4628fdb4259834377f1e977ceb14d5cf3ed08e4f",
+      "promptBytes": 345
+    },
+    {
+      "number": 166,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T10",
+      "promptSha256": "57bd7c0df9ec895b0b03f63a4628fdb4259834377f1e977ceb14d5cf3ed08e4f",
+      "promptBytes": 345
+    },
+    {
+      "number": 167,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T10",
+      "promptSha256": "57bd7c0df9ec895b0b03f63a4628fdb4259834377f1e977ceb14d5cf3ed08e4f",
+      "promptBytes": 345
+    },
+    {
+      "number": 168,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T10",
+      "promptSha256": "57bd7c0df9ec895b0b03f63a4628fdb4259834377f1e977ceb14d5cf3ed08e4f",
+      "promptBytes": 345
+    },
+    {
+      "number": 169,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T20",
+      "promptSha256": "c3eaa7ede007c9d286b8b0ec96b8e3e74f2173312ff6b2f6cd64d867ede114bf",
+      "promptBytes": 447
+    },
+    {
+      "number": 170,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T20",
+      "promptSha256": "c3eaa7ede007c9d286b8b0ec96b8e3e74f2173312ff6b2f6cd64d867ede114bf",
+      "promptBytes": 447
+    },
+    {
+      "number": 171,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T20",
+      "promptSha256": "c3eaa7ede007c9d286b8b0ec96b8e3e74f2173312ff6b2f6cd64d867ede114bf",
+      "promptBytes": 447
+    },
+    {
+      "number": 172,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T20",
+      "promptSha256": "c3eaa7ede007c9d286b8b0ec96b8e3e74f2173312ff6b2f6cd64d867ede114bf",
+      "promptBytes": 447
+    },
+    {
+      "number": 173,
+      "configId": "bitnet-i2s",
+      "taskId": "T20",
+      "promptSha256": "c3eaa7ede007c9d286b8b0ec96b8e3e74f2173312ff6b2f6cd64d867ede114bf",
+      "promptBytes": 447
+    },
+    {
+      "number": 174,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T20",
+      "promptSha256": "c3eaa7ede007c9d286b8b0ec96b8e3e74f2173312ff6b2f6cd64d867ede114bf",
+      "promptBytes": 447
+    },
+    {
+      "number": 175,
+      "configId": "qwen35-2b-q4_k_m",
+      "taskId": "T30",
+      "promptSha256": "14636b74a874d35cde277a93b36bc9c633cb0f11248f0e30ea991ecc1eb9e098",
+      "promptBytes": 713
+    },
+    {
+      "number": 176,
+      "configId": "granite33-2b-iq3_m",
+      "taskId": "T30",
+      "promptSha256": "14636b74a874d35cde277a93b36bc9c633cb0f11248f0e30ea991ecc1eb9e098",
+      "promptBytes": 713
+    },
+    {
+      "number": 177,
+      "configId": "qwen35-2b-q3_k_m",
+      "taskId": "T30",
+      "promptSha256": "14636b74a874d35cde277a93b36bc9c633cb0f11248f0e30ea991ecc1eb9e098",
+      "promptBytes": 713
+    },
+    {
+      "number": 178,
+      "configId": "qwen35-2b-q4_0",
+      "taskId": "T30",
+      "promptSha256": "14636b74a874d35cde277a93b36bc9c633cb0f11248f0e30ea991ecc1eb9e098",
+      "promptBytes": 713
+    },
+    {
+      "number": 179,
+      "configId": "gemma2-2b-iq3_m",
+      "taskId": "T30",
+      "promptSha256": "14636b74a874d35cde277a93b36bc9c633cb0f11248f0e30ea991ecc1eb9e098",
+      "promptBytes": 713
+    },
+    {
+      "number": 180,
+      "configId": "bitnet-i2s",
+      "taskId": "T30",
+      "promptSha256": "14636b74a874d35cde277a93b36bc9c633cb0f11248f0e30ea991ecc1eb9e098",
+      "promptBytes": 713
+    }
+  ]
+}

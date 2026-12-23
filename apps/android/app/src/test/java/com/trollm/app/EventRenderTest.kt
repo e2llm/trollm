@@ -1,6 +1,8 @@
 package com.trollm.app
 
 import com.trollm.app.ui.renderEventJson
+import com.trollm.app.ui.eventDisplay
+import uniffi.trollm_uniffi.EventLine
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -69,6 +71,14 @@ class EventRenderTest {
         }
         assertEquals("model[?] 1→2 tokens, 3 ms; finish length",
             render("model_call", "{$fields,\"finishReason\":\"length\"}"))
+    }
+
+    @Test fun retainedDisplayPreservesCopyTextAndOmitsUndisplayedPayload() {
+        val event = EventLine(7uL, "model_call", """{"slot":"coder","tokensIn":5,"tokensOut":8,"ms":9,"response":"PRIVATE_REPLY"}""")
+        val display = eventDisplay(event)
+        assertEquals("#7 model[coder] 5→8 tokens, 9 ms", display.numbered(englishOnly = true))
+        assertFalse(display.toString().contains("PRIVATE_REPLY"))
+        assertEquals(display.numbered(englishOnly = true), display.numbered())
     }
 
     @Test fun renderingDoesNotExposeRawResponsesArgumentsOrUnknownEventPayloads() {

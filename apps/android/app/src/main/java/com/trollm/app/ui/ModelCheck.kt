@@ -1,5 +1,9 @@
 package com.trollm.app.ui
 
+import com.trollm.app.R
+import com.trollm.app.nativeDisplayLocale
+import com.trollm.app.nativeString
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
@@ -15,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.trollm.app.ModelCheckSelection
 import com.trollm.app.modelByteSize
-import java.util.Locale
 import org.json.JSONObject
 
 @Composable
@@ -28,29 +31,26 @@ internal fun ModelCheckConfirmation(
     val model = selection.model
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Check this model on your device?") },
+        title = { Text(nativeString(R.string.check_this_model_on_your_device)) },
         text = {
             Column(
                 Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(selection.label)
-                Text("${model.engine.displayName} · ${model.ctx} context tokens")
-                Text("${modelByteSize(model.sizeBytes)} · ${model.sizeBytes} bytes")
-                Text("Temperature ${model.temperature} · top-p ${model.topP}")
+                Text(selection.displayLabel)
+                Text(nativeString(R.string.value_value_context_tokens, model.engine.displayName, model.ctx))
+                Text(nativeString(R.string.value_value_bytes, modelByteSize(model.sizeBytes), model.sizeBytes))
+                Text(nativeString(R.string.temperature_value_top_p_value, model.temperature, model.topP))
                 SelectionContainer {
-                    Text("SHA-256 ${model.sha256}", style = MaterialTheme.typography.bodySmall)
+                    Text(nativeString(R.string.sha_256_value, model.sha256), style = MaterialTheme.typography.bodySmall)
                 }
-                Text("Runs seven short calls with two synthetic cases and the saved file. The check works offline. The run has a five-minute budget. Native setup or cleanup may take longer.")
-                Text("Starting the check saves measurements on this device, along with device, build and model information and reply fingerprints. " +
-                    "Available readings include app CPU time and memory, system memory, Android thermal status and headroom, " +
-                    "and whole-battery temperature, current, voltage, charge or energy counters and charging state. " +
-                    "You can preview and save the report from run history.")
+                Text(nativeString(R.string.runs_seven_short_calls_with_two_synthetic))
+                Text(nativeString(R.string.starting_the_check_saves_measurements_on_this_98f04))
                 Text(SYSTEM_TRACE_DISCLOSURE)
             }
         },
-        confirmButton = { TextButton(enabled = enabled, onClick = onStart) { Text("Start model check") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Back") } },
+        confirmButton = { TextButton(enabled = enabled, onClick = onStart) { Text(nativeString(R.string.start_model_check)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(nativeString(R.string.back)) } },
     )
 }
 
@@ -66,7 +66,7 @@ private fun JSONObject.timingSpread(key: String, label: String): String? {
     val median = stats.opt("median") as? Number ?: return null
     val min = stats.measurement("min") ?: return null
     val max = stats.measurement("max") ?: return null
-    return "$label ${String.format(Locale.getDefault(), "%.1f", median.toDouble())} ms median · $min–$max ms · n=$n"
+    return nativeString(R.string.value_value_ms_median_value_value_ms, label, String.format(nativeDisplayLocale(), "%.1f", median.toDouble()), min, max, n, english = "%1\$s %2\$s ms median · %3\$s–%4\$s ms · n=%5\$s")
 }
 
 @Composable
@@ -76,73 +76,73 @@ internal fun ModelCheckResults(report: JSONObject, summary: JSONObject) {
     val trials = summary.optJSONArray("trials")
     val calls = report.optJSONArray("modelCalls")
     val outcomes = summary.optJSONObject("outcomes")
-    SectionHeading("Model check")
+    SectionHeading(nativeString(R.string.model_check))
     val checkpointState = when (report.optString("workerState")) {
-        "paused" -> "Paused"
-        "succeeded" -> "Completed"
-        "failed", "worker-error" -> "Failed"
-        "cancelled" -> "Cancelled"
-        else -> "Progress saved"
+        "paused" -> nativeString(R.string.paused)
+        "succeeded" -> nativeString(R.string.completed)
+        "failed", "worker-error" -> nativeString(R.string.failed)
+        "cancelled" -> nativeString(R.string.cancelled)
+        else -> nativeString(R.string.progress_saved)
     }
-    Text("Saved worker checkpoint · $checkpointState", style = MaterialTheme.typography.bodyMedium)
-    if (checkpointState == "Paused") {
-        Text("This checkpoint covers the run up to this pause. Later progress may be outside this capture.",
+    Text(nativeString(R.string.saved_worker_checkpoint_value, checkpointState), style = MaterialTheme.typography.bodyMedium)
+    if (report.optString("workerState") == "paused") {
+        Text(nativeString(R.string.this_checkpoint_covers_the_run_up_to),
             style = MaterialTheme.typography.bodySmall)
     }
     if (model != null) {
-        val configured = model.measurement("contextTokens")?.let { "$it context tokens" }
+        val configured = model.measurement("contextTokens")?.let { nativeString(R.string.value_context_tokens, it) }
         val engine = when (model.optString("engine")) {
             "llamaCpp" -> "llama.cpp"
             "bitnet" -> "BitNet I2_S"
             else -> null
         }
-        Text(listOfNotNull(engine?.let { "Configured engine · $it" }, configured?.let { "Configured context · $it" }, size?.let { "Observed file size · ${modelByteSize(it)} · $it bytes" }).joinToString(" · "))
-        val sampling = listOf("temperature" to "temperature", "topP" to "top-p").mapNotNull { (key, name) ->
+        Text(listOfNotNull(engine?.let { nativeString(R.string.configured_engine_value, it) }, configured?.let { nativeString(R.string.configured_context_value, it) }, size?.let { nativeString(R.string.observed_file_size_value_value_bytes, modelByteSize(it), it) }).joinToString(" · "))
+        val sampling = listOf("temperature" to nativeString(R.string.temperature), "topP" to nativeString(R.string.top_p)).mapNotNull { (key, name) ->
             (model.opt(key) as? Number)?.let { "$name $it" }
         }
         if (sampling.isNotEmpty()) {
-            Text("Configured sampling · ${sampling.joinToString(" · ")}", style = MaterialTheme.typography.bodyMedium)
+            Text(nativeString(R.string.configured_sampling_value, sampling.joinToString(" · ")), style = MaterialTheme.typography.bodyMedium)
         }
         SelectionContainer {
             Text("SHA-256 ${model.optString("modelSha256")}", style = MaterialTheme.typography.bodySmall)
         }
     }
     val quality = listOf(
-        "exact" to "exact", "different" to "different", "length" to "output limit",
-        "timeout" to "timed out", "error" to "errors", "unverified" to "unverified", "missing" to "missing",
+        "exact" to nativeString(R.string.exact), "different" to nativeString(R.string.different), "length" to nativeString(R.string.output_limit),
+        "timeout" to nativeString(R.string.timed_out), "error" to nativeString(R.string.errors), "unverified" to nativeString(R.string.unverified), "missing" to nativeString(R.string.missing),
     )
     if (outcomes != null && trials != null) {
         val outcomeText = quality.mapNotNull { (key, label) ->
             outcomes.measurement(key)?.takeIf { key == "exact" || it > 0 }?.let { "$it $label" }
         }.joinToString(" · ")
-        Text("Exact-answer check · ${trials.length()} planned calls")
+        Text(nativeString(R.string.exact_answer_check_value_planned_calls, trials.length()))
         Text(outcomeText, style = MaterialTheme.typography.bodyMedium)
     }
     val first = (0 until (trials?.length() ?: 0)).firstNotNullOfOrNull { i ->
         trials?.optJSONObject(i)?.takeIf { it.optString("phase") == "first-worker-call" }
     }
     val firstSeq = first?.measurement("receiptSeq")
-    SectionHeading(if (report.optBoolean("resumedWorker")) "First observed call in resumed worker" else "First observed call in new run")
+    SectionHeading(if (report.optBoolean("resumedWorker")) nativeString(R.string.first_observed_call_in_resumed_worker) else nativeString(R.string.first_observed_call_in_new_run))
     val firstCall = (0 until (calls?.length() ?: 0)).firstNotNullOfOrNull { i ->
         calls?.optJSONObject(i)?.takeIf { firstSeq != null && it.measurement("seq") == firstSeq }
     }
     if (firstCall == null) {
-        Text("No measurements are available for the first call.")
+        Text(nativeString(R.string.no_measurements_are_available_for_the_first))
     } else {
         val times = firstCall.optJSONObject("diagnostics")
         val phases = listOfNotNull(
-            times?.timing("weightVerifyMs", "Weight verification"),
-            times?.timing("loadMs", "Model load"),
-            times?.timing("preparationWaitMs", "Wait for model"),
-            firstCall.timing("ms", "Call"),
-            firstCall.optJSONObject("modelIo")?.timing("firstSampledTokenMs", "First sampled token from generation entry"),
-            times?.timing("prefillMs", "Prefill"),
-            times?.timing("generationMs", "Decode"),
+            times?.timing("weightVerifyMs", nativeString(R.string.weight_verification)),
+            times?.timing("loadMs", nativeString(R.string.model_load)),
+            times?.timing("preparationWaitMs", nativeString(R.string.wait_for_model)),
+            firstCall.timing("ms", nativeString(R.string.call)),
+            firstCall.optJSONObject("modelIo")?.timing("firstSampledTokenMs", nativeString(R.string.first_sampled_token_from_generation_entry)),
+            times?.timing("prefillMs", nativeString(R.string.prefill)),
+            times?.timing("generationMs", nativeString(R.string.decode)),
         )
-        Text(if (phases.isEmpty()) "No timing measurements available." else phases.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+        Text(if (phases.isEmpty()) nativeString(R.string.no_timing_measurements_available) else phases.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
         val tokenCounts = listOfNotNull(
-            firstCall.measurement("tokensIn")?.let { "$it input tokens" },
-            firstCall.measurement("tokensOut")?.let { "$it output tokens" },
+            firstCall.measurement("tokensIn")?.let { nativeString(R.string.value_input_tokens, it) },
+            firstCall.measurement("tokensOut")?.let { nativeString(R.string.value_output_tokens, it) },
         )
         if (tokenCounts.isNotEmpty()) Text(tokenCounts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
         val capacity = firstCall.optJSONObject("capacity")
@@ -150,7 +150,7 @@ internal fun ModelCheckResults(report: JSONObject, summary: JSONObject) {
             val room = capacity.measurement("contextRemaining")
             val ceiling = capacity.measurement("effectiveMaxTokens")
             if (room != null && ceiling != null) {
-                Text("$room context tokens available after tokenizing the prompt · $ceiling effective output token limit",
+                Text(nativeString(R.string.value_context_tokens_available_after_tokenizing_the, room, ceiling),
                     style = MaterialTheme.typography.bodyMedium)
             }
         }
@@ -163,13 +163,13 @@ internal fun ModelCheckResults(report: JSONObject, summary: JSONObject) {
         val reportedBackend = reportedSettings?.optString("backend")?.takeIf { it == "cpu" }?.let { "CPU" }
         if (reportedEngine != null || reportedBackend != null) {
             Text(
-                listOfNotNull(reportedEngine?.let { "Reported engine · $it" }, reportedBackend?.let { "Reported backend · $it" }).joinToString(" · "),
+                listOfNotNull(reportedEngine?.let { nativeString(R.string.reported_engine_value, it) }, reportedBackend?.let { nativeString(R.string.reported_backend_value, it) }).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
         val outcome = first?.optString("outcome")
         quality.find { it.first == outcome }?.let { (_, label) ->
-            Text("First-call outcome · $label", style = MaterialTheme.typography.bodyMedium)
+            Text(nativeString(R.string.first_call_outcome_value, label), style = MaterialTheme.typography.bodyMedium)
         }
     }
     val loadSeq = summary.measurement("loadReceiptSeq")
@@ -178,31 +178,31 @@ internal fun ModelCheckResults(report: JSONObject, summary: JSONObject) {
             calls?.optJSONObject(i)?.takeIf { it.measurement("seq") == loadSeq }
         }?.optJSONObject("diagnostics")
         val loadPhases = listOfNotNull(
-            laterLoad?.timing("weightVerifyMs", "Weight verification"),
-            laterLoad?.timing("loadMs", "Model load"),
+            laterLoad?.timing("weightVerifyMs", nativeString(R.string.weight_verification)),
+            laterLoad?.timing("loadMs", nativeString(R.string.model_load)),
         )
         if (loadPhases.isNotEmpty()) {
-            Text("Load reached on a later call · ${loadPhases.joinToString(" · ")}", style = MaterialTheme.typography.bodyMedium)
+            Text(nativeString(R.string.load_reached_on_a_later_call_value, loadPhases.joinToString(" · ")), style = MaterialTheme.typography.bodyMedium)
         }
     }
-    Text("The operating system’s file cache may already be warm.", style = MaterialTheme.typography.bodySmall)
-    SectionHeading("Calls using the retained model")
+    Text(nativeString(R.string.the_operating_system_s_file_cache_may), style = MaterialTheme.typography.bodySmall)
+    SectionHeading(nativeString(R.string.calls_using_the_retained_model))
     val retained = summary.optJSONObject("retainedByCase")
-    listOf("delivery" to "Delivery deadline", "fit" to "Missing dimension").forEach { (key, label) ->
+    listOf("delivery" to nativeString(R.string.delivery_deadline), "fit" to nativeString(R.string.missing_dimension)).forEach { (key, label) ->
         val stats = retained?.optJSONObject(key)
-        Text("$label · ${stats?.measurement("successfulCalls") ?: 0} completed", style = MaterialTheme.typography.bodyMedium)
+        Text(nativeString(R.string.value_value_completed, label, stats?.measurement("successfulCalls") ?: 0), style = MaterialTheme.typography.bodyMedium)
         listOfNotNull(
-            stats?.timingSpread("callMs", "Call"),
-            stats?.timingSpread("prefillMs", "Prefill"),
-            stats?.timingSpread("decodeMs", "Decode"),
+            stats?.timingSpread("callMs", nativeString(R.string.call)),
+            stats?.timingSpread("prefillMs", nativeString(R.string.prefill)),
+            stats?.timingSpread("decodeMs", nativeString(R.string.decode)),
         ).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
     val limits = summary.optJSONObject("limits")
     if (limits != null) {
         Text(
-            "Limits · ${limits.optLong("maxOutputTokens")} output tokens per call · ${limits.optLong("callTimeoutS")} s per call · ${limits.optLong("runTimeoutS")} s per run",
+            nativeString(R.string.limits_value_output_tokens_per_call_value, limits.optLong("maxOutputTokens"), limits.optLong("callTimeoutS"), limits.optLong("runTimeoutS")),
             style = MaterialTheme.typography.bodySmall,
         )
     }
-    Text("This summary covers one worker. Repeat from the model’s setup card to compare runs in history.", style = MaterialTheme.typography.bodySmall)
+    Text(nativeString(R.string.this_summary_covers_one_worker_repeat_from), style = MaterialTheme.typography.bodySmall)
 }

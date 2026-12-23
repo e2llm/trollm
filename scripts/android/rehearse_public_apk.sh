@@ -21,22 +21,47 @@ if [[ $(cargo ndk --version) != 'cargo-ndk 3.5.4' ]]; then
     echo 'Public rebuild requires cargo-ndk 3.5.4.' >&2
     exit 1
 fi
+if [[ $(node --version) != 'v22.22.2' ]] || ! command -v npm >/dev/null; then
+    echo 'Public rebuild requires Node.js 22.22.2 and npm, matching the web build.' >&2
+    exit 1
+fi
 
 python3 scripts/release_version.py --check
 python3 scripts/android/make_starter_bundles.py --check
 
 cd apps/android
+# F-Droid's source scanner removes Gradle wrapper executables and JARs. A
+# packager can explicitly select its verified Gradle installation. The
+# ordinary source recipe continues to use the pinned upstream wrapper.
+gradle_executable=${TROLLM_GRADLE_EXECUTABLE:-./gradlew}
+if [[ -n ${TROLLM_GRADLE_EXECUTABLE:-} ]]; then
+    gradle_version=$("$gradle_executable" --version)
+    if ! grep -Fxq 'Gradle 8.11.1' <<< "$gradle_version"; then
+        echo 'Public rebuild requires Gradle 8.11.1.' >&2
+        exit 1
+    fi
+fi
 flags=(--no-daemon --console=plain --max-workers=2 --no-configuration-cache
     '-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8'
     -Pkotlin.compiler.execution.strategy=in-process -Ptrollm.rustFeatures=llama
     -Ptrollm.androidBuildType=release -Ptrollm.unsignedOrdinary=true)
-./gradlew "${flags[@]}" --init-script ../../scripts/android-sbom.gradle :app:exportAndroidNotices
+"$gradle_executable" "${flags[@]}" --init-script ../../scripts/android-sbom.gradle :app:exportAndroidNotices
 notices=app/build/generated/third-party-notices/assets
 python3 ../../scripts/android/make_apk_notices.py --backend llama \
     --android-inventory app/build/reports/android-notices.json --ndk "$ANDROID_NDK_HOME" --output "$notices"
-./gradlew "${flags[@]}" :app:assembleRelease
+# The ordinary APK includes the editor and pinned Perfetto viewer. Build and
+# audit them in this checkout before Gradle stages the reviewed inventory.
+(
+    cd ../flow-review/web
+    npm ci --no-audit --no-fund --fetch-retries=2 --fetch-timeout=60000
+    npm run prepare:editor
+    npm run audit:prebuild
+    npm run build
+    npm run audit:final
+)
+"$gradle_executable" "${flags[@]}" :app:assembleRelease
 apk=app/build/outputs/apk/release/app-release-unsigned.apk
-python3 ../../scripts/check-android-apk.py "$apk" --backend llama --build-type release --ordinary-unsigned \
+python3 ../../scripts/check-android-apk.py "$apk" --check-embedded --backend llama --build-type release --ordinary-unsigned \
     --expected-target-sdk 36 --expected-source-revision "$TROLLM_SOURCE_REVISION" \
     --aapt "$build_tools/aapt" --notices "$notices/THIRD_PARTY_NOTICES.txt"
 python3 ../../scripts/android/check_store_native.py --zipalign "$build_tools/zipalign" "$apk"

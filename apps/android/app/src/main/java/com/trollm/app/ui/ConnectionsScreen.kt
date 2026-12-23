@@ -1,5 +1,10 @@
 package com.trollm.app.ui
 
+import com.trollm.app.R
+import com.trollm.app.NativeMessage
+import com.trollm.app.nativeMessage
+import com.trollm.app.nativeString
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -60,12 +66,12 @@ fun ConnectionsScreen(
     var token by remember { mutableStateOf("") }
     var saved by remember { mutableStateOf<Boolean?>(null) }
     var savedForEndpoint by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<NativeMessage?>(null) }
     var removeTokenFor by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var store by remember { mutableStateOf<SecretsStore?>(null) }
     var oauth by remember { mutableStateOf<OAuthConnections?>(null) }
-    var oauthStatus by remember { mutableStateOf("Opening connection storage…") }
+    var oauthStatus by remember { mutableStateOf(nativeMessage(R.string.opening_connection_storage)) }
     var refreshStatus by remember { mutableStateOf(0) }
     val endpointError = ConnectionInput.endpointError(endpoint)
 
@@ -76,7 +82,7 @@ fun ConnectionsScreen(
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error
         } catch (_: Exception) {
-            message = "Could not open connection storage."
+            message = nativeMessage(R.string.could_not_open_connection_storage)
         }
     }
 
@@ -96,14 +102,14 @@ fun ConnectionsScreen(
         saved = null
         savedForEndpoint = false
         if (!ConnectionInput.validServer(server)) {
-            oauthStatus = "Enter a connection name without whitespace."
+            oauthStatus = nativeMessage(R.string.enter_a_connection_name_without_whitespace)
             return@LaunchedEffect
         }
         if (endpointError != null) {
-            oauthStatus = "Enter a valid HTTPS server address to check this connection."
+            oauthStatus = nativeMessage(R.string.enter_a_valid_https_server_address_to)
             return@LaunchedEffect
         }
-        oauthStatus = if (busy) "Updating connection…" else "Opening connection storage…"
+        oauthStatus = if (busy) nativeMessage(R.string.updating_connection) else nativeMessage(R.string.opening_connection_storage)
         val secrets = store
         if (!busy && secrets != null && ConnectionInput.validServer(server)) {
             try {
@@ -113,16 +119,16 @@ fun ConnectionsScreen(
                 saved = status.first
                 savedForEndpoint = status.second
                 oauthStatus = withContext(Dispatchers.IO) {
-                    oauth?.status(server, endpoint) ?: "Opening connection storage…"
+                    oauth?.statusMessage(server, endpoint) ?: nativeMessage(R.string.opening_connection_storage)
                 }
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (failure: OAuthProblemException) {
-                message = failure.problem.message
-                oauthStatus = failure.problem.message
+                message = failure.problem.displayText
+                oauthStatus = failure.problem.displayText
             } catch (_: Exception) {
-                message = "Could not read connection status."
-                oauthStatus = "Check the HTTPS server address and connection storage."
+                message = nativeMessage(R.string.could_not_read_connection_status)
+                oauthStatus = nativeMessage(R.string.check_the_https_server_address_and_connection)
             }
         }
     }
@@ -131,17 +137,17 @@ fun ConnectionsScreen(
         if (busy) return
         val secrets = store ?: return
         if (!ConnectionInput.validServer(selectedServer)) {
-            message = "Enter a connection name without whitespace."
+            message = nativeMessage(R.string.enter_a_connection_name_without_whitespace)
             return
         }
         if (!remove && !ConnectionInput.validToken(token)) {
-            message = "Enter a token without whitespace or the Bearer prefix."
+            message = nativeMessage(R.string.enter_a_token_without_whitespace_or_the)
             return
         }
         val url = if (remove) null else try {
             ConnectionInput.canonicalEndpoint(endpoint)
         } catch (_: IllegalArgumentException) {
-            message = "Enter a valid HTTPS server address before saving a token."
+            message = nativeMessage(R.string.enter_a_valid_https_server_address_before)
             return
         }
         val name = selectedServer
@@ -156,12 +162,12 @@ fun ConnectionsScreen(
                 }
                 saved = !remove
                 savedForEndpoint = !remove
-                message = if (remove) "Manual token removed for $name." else "Token saved."
+                message = if (remove) nativeMessage(R.string.manual_token_removed_for_value, name) else nativeMessage(R.string.token_saved)
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (_: Exception) {
                 saved = null
-                message = "Could not update connection."
+                message = nativeMessage(R.string.could_not_update_connection)
             } finally {
                 busy = false
                 refreshStatus++
@@ -172,15 +178,15 @@ fun ConnectionsScreen(
     removeTokenFor?.let { name ->
         AlertDialog(
             onDismissRequest = { removeTokenFor = null },
-            title = { Text("Remove manual token?") },
-            text = { Text("Remove the manual Bearer token stored on this device for connection \"$name\" and its saved endpoint binding. OAuth sign-in and other connections stay saved. This does not revoke the token at the remote service.") },
+            title = { Text(nativeString(R.string.remove_manual_token)) },
+            text = { Text(nativeString(R.string.remove_the_manual_bearer_token_stored_on, name)) },
             confirmButton = {
                 TextButton(enabled = !busy && store != null, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = {
                     removeTokenFor = null
                     update(true, name)
-                }) { Text("Remove token") }
+                }) { Text(nativeString(R.string.remove_token)) }
             },
-            dismissButton = { TextButton(onClick = { removeTokenFor = null }) { Text("Keep token") } },
+            dismissButton = { TextButton(onClick = { removeTokenFor = null }) { Text(nativeString(R.string.keep_token)) } },
         )
     }
 
@@ -189,46 +195,48 @@ fun ConnectionsScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         ScreenHeader(
-            title = "Connections",
+            title = nativeString(R.string.connections_dc273),
             onBack = { token = ""; onBack() },
-            subtitle = "Connect to the services your flows use.",
+            subtitle = nativeString(R.string.connect_to_the_services_your_flows_use),
         )
         ContentCard {
-            SectionHeading("Server")
-            Text("Use the connection name from your flow.", style = MaterialTheme.typography.bodyMedium)
+            SectionHeading(nativeString(R.string.server))
+            Text(nativeString(R.string.use_the_connection_name_from_your_flow), style = MaterialTheme.typography.bodyMedium)
             OutlinedTextField(
                 value = server,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
                 onValueChange = {
                     server = it; token = ""; message = null
-                    saved = null; savedForEndpoint = false; oauthStatus = "Checking connection input…"
+                    saved = null; savedForEndpoint = false; oauthStatus = nativeMessage(R.string.checking_connection_input)
                 },
-                label = { Text("Connection name") },
+                label = { Text(nativeString(R.string.connection_name)) },
                 singleLine = true,
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
                 value = endpoint,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
                 onValueChange = {
                     endpoint = it; message = null
-                    saved = null; savedForEndpoint = false; oauthStatus = "Checking connection input…"
+                    saved = null; savedForEndpoint = false; oauthStatus = nativeMessage(R.string.checking_connection_input)
                 },
-                label = { Text("Server address") },
+                label = { Text(nativeString(R.string.server_address)) },
                 isError = endpointError != null,
-                supportingText = { Text(endpointError ?: "Use the HTTPS address of the MCP service.") },
+                supportingText = { Text(endpointError ?: nativeString(R.string.use_the_https_address_of_the_mcp)) },
                 singleLine = true,
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
         ContentCard {
-            SectionHeading("Browser sign-in")
-            Text("Sign in through your browser to authorize this connection.", style = MaterialTheme.typography.bodyMedium)
-            StatusPanel(oauthStatus, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            PrimaryAction("Sign in with browser", onClick = signIn@{
+            SectionHeading(nativeString(R.string.browser_sign_in))
+            Text(nativeString(R.string.sign_in_through_your_browser_to_authorize), style = MaterialTheme.typography.bodyMedium)
+            StatusPanel(oauthStatus.text(), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            PrimaryAction(nativeString(R.string.sign_in_with_browser), onClick = signIn@{
                 val client = oauth ?: return@signIn
                 if (!ConnectionInput.validServer(server)) {
-                    message = "Enter a connection name without whitespace."
+                    message = nativeMessage(R.string.enter_a_connection_name_without_whitespace)
                     return@signIn
                 }
                 val name = server
@@ -241,27 +249,27 @@ fun ConnectionsScreen(
                     } catch (error: kotlinx.coroutines.CancellationException) {
                         throw error
                     } catch (failure: OAuthProblemException) {
-                        message = failure.problem.message
+                        message = failure.problem.displayText
                     } catch (_: Exception) {
-                        message = "Could not start sign-in. Check the endpoint, trust configuration and browser."
+                        message = nativeMessage(R.string.could_not_start_sign_in_check_the)
                     } finally {
                         busy = false
                         refreshStatus++
                     }
                 }
             }, enabled = !busy && oauth != null && endpointError == null && ConnectionInput.validServer(server))
-            SecondaryAction("Sign out of OAuth", onClick = signOut@{
+            SecondaryAction(nativeString(R.string.sign_out_of_oauth), onClick = signOut@{
                 val client = oauth ?: return@signOut
                 val name = server
                 busy = true
                 scope.launch {
                     try {
                         withContext(Dispatchers.IO) { client.logout(name) }
-                        message = "OAuth account signed out. Manual tokens are managed separately."
+                        message = nativeMessage(R.string.oauth_account_signed_out_manual_tokens_are)
                     } catch (error: kotlinx.coroutines.CancellationException) {
                         throw error
-                    } catch (failure: OAuthProblemException) { message = failure.problem.message }
-                    catch (_: Exception) { message = "Could not sign out of this connection." }
+                    } catch (failure: OAuthProblemException) { message = failure.problem.displayText }
+                    catch (_: Exception) { message = nativeMessage(R.string.could_not_sign_out_of_this_connection) }
                     finally {
                         busy = false
                         refreshStatus++
@@ -270,33 +278,34 @@ fun ConnectionsScreen(
             }, enabled = !busy && oauth != null && ConnectionInput.validServer(server))
         }
         ContentCard {
-            SectionHeading("Manual token")
-            Text("Saving a Bearer token switches this connection away from browser sign-in (OAuth).", style = MaterialTheme.typography.bodyMedium)
+            SectionHeading(nativeString(R.string.manual_token))
+            Text(nativeString(R.string.saving_a_bearer_token_switches_this_connection), style = MaterialTheme.typography.bodyMedium)
             Text(when (saved) {
-                true -> if (savedForEndpoint) "Saved token available for this endpoint."
-                    else "Token stored but inactive for this endpoint. Re-save it with its intended endpoint to use manual authentication."
-                false -> "No saved token."
-                null -> if (endpointError != null) "Enter a valid endpoint to check saved-token status."
-                    else if (busy) "Updating saved-token status…"
-                    else "Saved-token status is unavailable."
+                true -> if (savedForEndpoint) nativeString(R.string.saved_token_available_for_this_endpoint)
+                    else nativeString(R.string.token_stored_but_inactive_for_this_endpoint)
+                false -> nativeString(R.string.no_saved_token)
+                null -> if (endpointError != null) nativeString(R.string.enter_a_valid_endpoint_to_check_saved)
+                    else if (busy) nativeString(R.string.updating_saved_token_status)
+                    else nativeString(R.string.saved_token_status_is_unavailable)
             })
             OutlinedTextField(
                 value = token,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
                 onValueChange = { token = it; message = null },
-                label = { Text("Bearer token") },
-                supportingText = { Text("Paste the token without the Bearer prefix.") },
+                label = { Text(nativeString(R.string.bearer_token)) },
+                supportingText = { Text(nativeString(R.string.paste_the_token_without_the_bearer_prefix)) },
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 singleLine = true,
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
             )
-            PrimaryAction("Save token", onClick = { update(false) }, enabled = !busy && store != null && endpointError == null)
-            SecondaryAction("Remove token", onClick = { removeTokenFor = server }, destructive = true,
+            PrimaryAction(nativeString(R.string.save_token), onClick = { update(false) }, enabled = !busy && store != null && endpointError == null)
+            SecondaryAction(nativeString(R.string.remove_token), onClick = { removeTokenFor = server }, destructive = true,
                 enabled = !busy && store != null && ConnectionInput.validServer(server))
         }
         message?.let {
-            StatusPanel(it, tone = StatusTone.NEUTRAL, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            StatusPanel(it.text(), tone = StatusTone.NEUTRAL, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
     }
 }

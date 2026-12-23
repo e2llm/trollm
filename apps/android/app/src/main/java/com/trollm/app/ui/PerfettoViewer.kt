@@ -1,5 +1,11 @@
 package com.trollm.app.ui
 
+import com.trollm.app.R
+import com.trollm.app.NativeMessage
+import com.trollm.app.nativeMessage
+import com.trollm.app.nativeString
+
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.webkit.RenderProcessGoneDetail
@@ -28,7 +34,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.trollm.app.TRACE_HOST
-import com.trollm.app.TRACE_URL
 import com.trollm.app.TraceChunkSource
 import com.trollm.app.TraceViewerInput
 import com.trollm.app.configureEmbeddedWebView
@@ -36,15 +41,16 @@ import com.trollm.app.deniedEmbeddedRequest
 import com.trollm.app.embeddedAsset
 import com.trollm.app.embeddedResponse
 import com.trollm.app.localOrigin
+import com.trollm.app.traceViewerUrl
 import java.io.ByteArrayInputStream
 import uniffi.trollm_uniffi.PerfettoExport
 
 @Composable
 internal fun PerfettoViewerButton(id: String, enabled: Boolean, coverage: String?, open: () -> PerfettoExport) {
     var opened by rememberSaveable(id) { mutableStateOf(false) }
-    SecondaryAction("View in Perfetto", enabled = enabled, onClick = { opened = true })
+    SecondaryAction(nativeString(R.string.view_in_perfetto), enabled = enabled, onClick = { opened = true })
     if (!opened || !enabled) return
-    var failure by remember(id) { mutableStateOf<String?>(null) }
+    var failure by remember(id) { mutableStateOf<NativeMessage?>(null) }
     Dialog(onDismissRequest = { opened = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding()) {
@@ -54,8 +60,8 @@ internal fun PerfettoViewerButton(id: String, enabled: Boolean, coverage: String
                 }
                 val error = failure
                 if (error != null) {
-                    Text(error, Modifier.padding(16.dp))
-                    SecondaryAction("Back to run", onClick = { opened = false })
+                    Text(error.text(), Modifier.padding(16.dp))
+                    SecondaryAction(nativeString(R.string.back_to_run), onClick = { opened = false })
                 } else AndroidView(
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     factory = { context ->
@@ -67,7 +73,7 @@ internal fun PerfettoViewerButton(id: String, enabled: Boolean, coverage: String
                         }
                         fun fail() {
                             runCatching { input.close() }
-                            failure = "Perfetto closed or could not load. Return to the run to open the native timeline or save the original trace."
+                            failure = nativeMessage(R.string.perfetto_closed_or_could_not_load_return)
                         }
                         EmbeddedWebHost(context).apply {
                             mount({ EmbeddedTraceView(context, input, ::fail) }, EmbeddedTraceView::start,
@@ -144,7 +150,7 @@ private class EmbeddedTraceView(
             }
         }
         control.postDelayed(deadline, 5_000)
-        loadUrl(TRACE_URL)
+        loadUrl(traceViewerUrl(Build.HARDWARE))
     }
 
     fun release() {

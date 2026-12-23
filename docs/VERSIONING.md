@@ -47,6 +47,13 @@ keeps the live viewer, selection, zoom and any groups you folded. Closing
 and reopening the recording starts a fresh view. Existing recordings work
 without conversion.
 
+**2.5.0 candidate** adds an offline Android language picker, a model
+warning and explicit answer reports, safer sign-in cancellation and the
+[Summary-30 phone benchmark](SUMMARY-BENCHMARK-ANDROID.md). Android
+updates must preserve the installed app's signing identity or provide
+an authorized signing history. Keep each released checksum and certificate
+record with the release it describes.
+
 ## App, website and manual versions
 
 In Android 2.4, choose **Manage flows → About trollm** to find the installed
@@ -72,8 +79,9 @@ Download these three files from the same Android release.
 | `build-info.json` | Match the APK with its source revision, package, update code, backend, ABIs and signing certificate. |
 | `SHA256SUMS` | Verify the downloaded APK and build identity. |
 
-The ordinary Android application ID is `com.trollm.app`. Its compatible
-updates use the same signing certificate and a higher update code. Follow the
+The ordinary Android application ID is `com.trollm.app`. Compatible
+updates use a higher update code and the same signing certificate or
+an authorized successor with a signed history. Follow the
 installation guide to check the checksum and certificate before installing.
 [Verify the download](INSTALL-ANDROID.md#verify-the-download) · [Read the APK notices](INSTALL-ANDROID.md#read-the-apk-notices)
 
@@ -83,10 +91,11 @@ installation guide to check the checksum and certificate before installing.
   Android update code for every newly distributed APK, including a prerelease.
   Check the highest code already distributed for that application ID first.
   The ordinary releases 2.1.1, 2.2.0 and 2.3.0 used codes 89, 90 and 91.
-  Android 2.4.0 used code 92. The 2.4.1 source uses code 93.
-- Keep the ordinary application ID and the original signing identity so
-  Android can upgrade an existing installation. Check the signed APK against
-  the expected certificate and manifest. Test an upgrade with saved runs.
+  Android 2.4.0 used code 92. The 2.4.1 release used code 93. The 2.5.0
+  candidate uses code 94.
+- Keep the ordinary application ID. Check the active certificate, signed
+  rotation history where applicable and package manifest. Test both a
+  direct upgrade with saved runs and an upgrade that skips a release.
 - Tag the exact published source with an annotated release tag. Keep
   published tags and release files immutable. Ship a correction as a new
   release with new checksums. A documentation update on the default

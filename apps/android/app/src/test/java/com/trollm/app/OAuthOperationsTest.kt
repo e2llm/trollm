@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -116,6 +117,33 @@ class OAuthOperationsTest {
                 }
             } finally { dispatcher.close() }
         }
+    }
+
+    @Test fun cancellationDuringInlineCleanupCannotDeliverSuccess() = runBlocking {
+        var cleanupFinished = false
+        var returned = false
+        var observed: CancellationException? = null
+        val worker = launch {
+            val caller = coroutineContext.job
+            try {
+                // Finish cleanup before withContext has a chance to suspend its caller.
+                withOAuthCleanup(
+                    dispatcher = Dispatchers.Unconfined,
+                    cleanup = {
+                        caller.cancel()
+                        cleanupFinished = true
+                    },
+                ) { Unit }
+                returned = true
+            } catch (error: CancellationException) {
+                observed = error
+            }
+        }
+        worker.join()
+        assertTrue(worker.isCancelled)
+        assertTrue(cleanupFinished)
+        assertFalse("cancelled caller received a successful result", returned)
+        assertNotNull(observed)
     }
 
     @Test fun cancellationDuringCleanupAfterSuccessfulActionRemainsCancellation() = runBlocking {

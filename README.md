@@ -1,5 +1,13 @@
 # trollm
 
+trollm runs workflows on your phone. A flow can use ordinary tools
+directly, run a model you download, or combine the two. The 2.5.0
+candidate adds [native language settings](docs/INSTALL-ANDROID.md#choose-a-language),
+[reporting a generated answer](docs/ANDROID-DATA.md#report-an-answer)
+and a [full phone benchmark](docs/SUMMARY-BENCHMARK-ANDROID.md).
+Use the [release page](https://github.com/e2llm/trollm/releases) to see
+which versions are available.
+
 Try a small language model on your phone with a task you already know how to
 check. **Summarize text** can shorten a note. **Check a total** can pick two
 prices out of a sentence, use a calculator and tell you whether they fit your

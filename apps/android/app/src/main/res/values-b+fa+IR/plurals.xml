@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="library_models_count">
+        <item quantity="one">"%1$d مدل"</item>
+        <item quantity="other">"%1$d مدل"</item>
+    </plurals>
+    <plurals name="saved_prompts_count">
+        <item quantity="one">"%1$d دستورالعمل مدل ذخیره‌شده"</item>
+        <item quantity="other">"%1$d دستورالعمل مدل ذخیره‌شده"</item>
+    </plurals>
+    <plurals name="readings_count">
+        <item quantity="one">"%1$d قرائت"</item>
+        <item quantity="other">"%1$d قرائت"</item>
+    </plurals>
+    <plurals name="benchmark_storage_missing">
+        <item quantity="one">"فایل‌های تأییدشدهٔ مفقود: %1$s (%2$d بایت)"</item>
+        <item quantity="other">"فایل‌های تأییدشدهٔ مفقود: %1$s (%2$d بایت)"</item>
+    </plurals>
+    <plurals name="benchmark_deadline_seconds">
+        <item quantity="one">"%1$d ثانیه"</item>
+        <item quantity="other">"%1$d ثانیه"</item>
+    </plurals>
+    <plurals name="benchmark_time_budget">
+        <item quantity="one">"۱۸۰ مهلت در مجموع تا %1$d ساعت، به‌علاوهٔ آماده‌سازی کارزار، خنک‌سازی، شارژ مجدد و بازیابی."</item>
+        <item quantity="other">"۱۸۰ مهلت در مجموع تا %1$d ساعت، به‌علاوهٔ آماده‌سازی کارزار، خنک‌سازی، شارژ مجدد و بازیابی."</item>
+    </plurals>
+    <plurals name="benchmark_cleanup_removed">
+        <item quantity="one">"%1$d فایل مدل حذف شد (%2$s)."</item>
+        <item quantity="other">"%1$d فایل مدل (%2$s) حذف شد."</item>
+    </plurals>
+</resources>

@@ -1,5 +1,8 @@
 package com.trollm.app.ui
 
+import com.trollm.app.R
+import com.trollm.app.nativeString
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,39 +48,39 @@ internal fun SingleFlowSetupDialog(
     val option = chosen
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Set up single-flow mode") },
+        title = { Text(nativeString(R.string.set_up_single_flow_mode)) },
         text = {
             Column(
                 Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 when {
-                    !credentialReady -> Text("Set a device screen lock before enabling single-flow mode.")
+                    !credentialReady -> Text(nativeString(R.string.set_a_device_screen_lock_before_enabling))
                     option != null -> {
                         Text(option.setup?.title ?: option.flow.id)
-                        Text("Version ${option.flow.version} · ${option.installation.take(12)}",
+                        Text(nativeString(R.string.version_value_value, option.flow.version, option.installation.take(12)),
                             style = MaterialTheme.typography.bodySmall)
                         if (option.setup?.sharing?.receive?.isNotEmpty() == true) {
-                            PermissionChoice("Allow shared input from other apps", receive) { receive = it }
+                            PermissionChoice(nativeString(R.string.allow_shared_input_from_other_apps), receive) { receive = it }
                         }
                         if (option.setup?.sharing?.send?.isNotEmpty() == true) {
-                            PermissionChoice("Allow sharing declared results", send) { send = it }
+                            PermissionChoice(nativeString(R.string.allow_sharing_declared_results), send) { send = it }
                         }
                         if (option.usesRemote) {
-                            PermissionChoice("Allow this flow’s configured remote tools", remote) { remote = it }
-                            if (!remote) Text("Remote tools off. Local steps can run. If a later step needs a remote tool, the run will stop.")
+                            PermissionChoice(nativeString(R.string.allow_this_flow_s_configured_remote_tools), remote) { remote = it }
+                            if (!remote) Text(nativeString(R.string.remote_tools_off_local_steps_can_run))
                         }
-                        TextButton(onClick = { chosen = null }) { Text("Choose a different flow") }
+                        TextButton(onClick = { chosen = null }) { Text(nativeString(R.string.choose_a_different_flow)) }
                     }
-                    choices == null -> Text("Verifying installed flows…")
-                    choices.isEmpty() -> Text("Install a flow and prepare its models or connections first.")
+                    choices == null -> Text(nativeString(R.string.verifying_installed_flows))
+                    choices.isEmpty() -> Text(nativeString(R.string.install_a_flow_and_prepare_its_models))
                     else -> {
-                        Text("Choose the prepared flow an operator will use.")
+                        Text(nativeString(R.string.choose_the_prepared_flow_an_operator_will))
                         choices.forEach { candidate ->
                             TextButton(onClick = { chosen = candidate }) {
                                 Column {
                                     Text(candidate.setup?.title ?: candidate.flow.id)
-                                    Text("Version ${candidate.flow.version} · ${candidate.installation.take(12)}",
+                                    Text(nativeString(R.string.version_value_value, candidate.flow.version, candidate.installation.take(12)),
                                         style = MaterialTheme.typography.bodySmall)
                                 }
                             }
@@ -94,9 +97,9 @@ internal fun SingleFlowSetupDialog(
                     val selected = checkNotNull(option)
                     onSelect(SingleFlowSelection(selected.flow, selected.installation, receive, send, remote))
                 },
-            ) { Text("Enable single-flow mode") }
+            ) { Text(nativeString(R.string.enable_single_flow_mode)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(nativeString(R.string.cancel)) } },
     )
 }
 

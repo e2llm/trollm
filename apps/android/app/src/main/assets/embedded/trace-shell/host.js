@@ -92,6 +92,7 @@ async function transfer() {
 }
 
 window.addEventListener('message', ready);
+if (location.hash === '#canvas2d') frame.dataset.renderer = 'canvas2d';
 frame.src = '/perfetto/#!/?mode=embedded';
 ping = setInterval(() => frame.contentWindow.postMessage('PING', origin), 200);
 handshakeLimit = setTimeout(() => fail('Perfetto did not respond.'), 60000);

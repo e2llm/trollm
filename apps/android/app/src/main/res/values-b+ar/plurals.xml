@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="library_models_count">
+        <item quantity="zero">"لا توجد نماذج (%1$d)"</item>
+        <item quantity="one">"%1$d نموذج"</item>
+        <item quantity="two">"نموذجان (%1$d)"</item>
+        <item quantity="few">"%1$d نماذج"</item>
+        <item quantity="many">"%1$d نموذجًا"</item>
+        <item quantity="other">"%1$d نموذج"</item>
+    </plurals>
+    <plurals name="saved_prompts_count">
+        <item quantity="zero">"لا توجد تعليمات نموذج محفوظة (%1$d)"</item>
+        <item quantity="one">"%1$d تعليمات نموذج محفوظة"</item>
+        <item quantity="two">"تعليماتا نموذج محفوظتان (%1$d)"</item>
+        <item quantity="few">"%1$d تعليمات نموذج محفوظة"</item>
+        <item quantity="many">"%1$d تعليمات نموذج محفوظة"</item>
+        <item quantity="other">"%1$d تعليمات نموذج محفوظة"</item>
+    </plurals>
+    <plurals name="readings_count">
+        <item quantity="zero">"لا توجد قراءات (%1$d)"</item>
+        <item quantity="one">"%1$d قراءة"</item>
+        <item quantity="two">"قراءتان (%1$d)"</item>
+        <item quantity="few">"%1$d قراءات"</item>
+        <item quantity="many">"%1$d قراءة"</item>
+        <item quantity="other">"%1$d قراءة"</item>
+    </plurals>
+    <plurals name="benchmark_storage_missing">
+        <item quantity="zero">"الملفات المتحقق منها المفقودة: %1$s (%2$d بايت)"</item>
+        <item quantity="one">"الملفات المتحقق منها المفقودة: %1$s (%2$d بايت واحد)"</item>
+        <item quantity="two">"الملفات الموثّقة المفقودة: %1$s (%2$d بايت)"</item>
+        <item quantity="few">"الملفات المتحقق منها المفقودة: %1$s (%2$d بايتات)"</item>
+        <item quantity="many">"الملفات المتحقق منها المفقودة: %1$s (%2$d بايتًا)"</item>
+        <item quantity="other">"الملفات المتحقق منها المفقودة: %1$s (%2$d بايت)"</item>
+    </plurals>
+    <plurals name="benchmark_deadline_seconds">
+        <item quantity="zero">"%1$d ثانية"</item>
+        <item quantity="one">"%1$d ثانية واحدة"</item>
+        <item quantity="two">"%1$d ثانيتين"</item>
+        <item quantity="few">"%1$d ثوانٍ"</item>
+        <item quantity="many">"%1$d ثانية"</item>
+        <item quantity="other">"%1$d ثانية"</item>
+    </plurals>
+    <plurals name="benchmark_time_budget">
+        <item quantity="zero">"تبلغ المواعيد النهائية الـ180 في المجموع ما يصل إلى %1$d ساعة، بالإضافة إلى تجهيز الحملة والتبريد وإعادة الشحن والاسترداد."</item>
+        <item quantity="one">"تبلغ المواعيد النهائية الـ180 في المجموع ما يصل إلى %1$d ساعة واحدة، بالإضافة إلى تجهيز الحملة والتبريد وإعادة الشحن والاسترداد."</item>
+        <item quantity="two">"تبلغ المواعيد النهائية الـ180 في المجموع ما يصل إلى %1$d ساعتين، بالإضافة إلى تجهيز الحملة والتبريد وإعادة الشحن والاسترداد."</item>
+        <item quantity="few">"تبلغ المواعيد النهائية الـ180 في المجموع ما يصل إلى %1$d ساعات، بالإضافة إلى تجهيز الحملة والتبريد وإعادة الشحن والاسترداد."</item>
+        <item quantity="many">"تبلغ المواعيد النهائية الـ180 في المجموع ما يصل إلى %1$d ساعة، بالإضافة إلى تجهيز الحملة والتبريد وإعادة الشحن والاسترداد."</item>
+        <item quantity="other">"تبلغ المهل الـ180 إجمالًا %1$d ساعة، بالإضافة إلى تجهيز الحملة والتبريد وإعادة الشحن والاسترداد."</item>
+    </plurals>
+    <plurals name="benchmark_cleanup_removed">
+        <item quantity="zero">"تمت إزالة %1$d ملفات نموذج (%2$s)."</item>
+        <item quantity="one">"تمت إزالة %1$d ملف نموذج (%2$s)."</item>
+        <item quantity="two">"تمت إزالة %1$d ملفين نموذج (%2$s)."</item>
+        <item quantity="few">"تمت إزالة %1$d ملفات نموذج (%2$s)."</item>
+        <item quantity="many">"تمت إزالة %1$d ملف نموذج (%2$s)."</item>
+        <item quantity="other">"تمت إزالة %1$d من ملفات النماذج (%2$s)."</item>
+    </plurals>
+</resources>

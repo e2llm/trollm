@@ -1,0 +1,293 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://trollm.im/schemas/summary-measurements.v1.schema.json",
+  "title": "Summary-30 phone measurements",
+  "description": "Private export for local comparison and optional review. Reject duplicate keys and input above 2 MiB. Require the ordered prefix of the pinned schedule and consecutive attempt numbers restarting at 1 for each cell. Only an interrupted or blocked attempt can repeat its cell. Public views omit campaignId. A document alone cannot prove hardware or model provenance.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "campaignId",
+    "protocolId",
+    "profileId",
+    "appVersion",
+    "versionCode",
+    "sourceRevision",
+    "deadlineMs",
+    "device",
+    "attempts"
+  ],
+  "properties": {
+    "format": {
+      "const": "trollm.summary-measurements.v1"
+    },
+    "campaignId": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+    },
+    "protocolId": {
+      "const": "summary-30-v1"
+    },
+    "profileId": {
+      "const": "android-phone-v1"
+    },
+    "appVersion": {
+      "type": "string",
+      "pattern": "^[0-9]{1,9}[.][0-9]{1,9}[.][0-9]{1,9}$"
+    },
+    "versionCode": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2100000000
+    },
+    "sourceRevision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "deadlineMs": {
+      "enum": [
+        60000,
+        300000
+      ]
+    },
+    "device": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "androidApi",
+        "abi",
+        "ramMiB"
+      ],
+      "properties": {
+        "androidApi": {
+          "type": "integer",
+          "minimum": 33,
+          "maximum": 999
+        },
+        "abi": {
+          "enum": [
+            "arm64-v8a",
+            "x86_64"
+          ]
+        },
+        "ramMiB": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1024,
+          "maximum": 1048576,
+          "multipleOf": 1024
+        }
+      }
+    },
+    "attempts": {
+      "type": "array",
+      "maxItems": 1800,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "number",
+          "configId",
+          "taskId",
+          "attemptNumber",
+          "outcome",
+          "finish",
+          "elapsedMs",
+          "weightVerifyMs",
+          "loadMs",
+          "prepareMs",
+          "prefillMs",
+          "generationMs",
+          "firstSampledTokenMs",
+          "inputTokens",
+          "outputTokens",
+          "batteryBefore",
+          "batteryAfter",
+          "thermalBefore",
+          "thermalAfter",
+          "peakPssKiB"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 180
+          },
+          "configId": {
+            "enum": [
+              "bitnet-i2s",
+              "qwen35-2b-q4_0",
+              "qwen35-2b-q3_k_m",
+              "qwen35-2b-q4_k_m",
+              "granite33-2b-iq3_m",
+              "gemma2-2b-iq3_m"
+            ]
+          },
+          "taskId": {
+            "type": "string",
+            "pattern": "^T(0[1-9]|[12][0-9]|30)$"
+          },
+          "attemptNumber": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1800
+          },
+          "outcome": {
+            "enum": [
+              "completed",
+              "timeout",
+              "failed",
+              "interrupted",
+              "blocked"
+            ]
+          },
+          "finish": {
+            "enum": [
+              "stop",
+              "length",
+              null
+            ]
+          },
+          "elapsedMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "weightVerifyMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "loadMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "prepareMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "prefillMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "generationMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "firstSampledTokenMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "inputTokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 4096
+          },
+          "outputTokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 4096
+          },
+          "batteryBefore": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
+          },
+          "batteryAfter": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
+          },
+          "thermalBefore": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 6
+          },
+          "thermalAfter": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 6
+          },
+          "peakPssKiB": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "if": {
+          "properties": {
+            "outcome": {
+              "const": "completed"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "finish": {
+              "enum": [
+                "stop",
+                "length"
+              ]
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "finish": {
+              "type": "null"
+            }
+          }
+        }
+      }
+    }
+  }
+}

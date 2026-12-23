@@ -33,6 +33,7 @@ mod model_check;
 mod observation;
 mod perfetto;
 mod personal;
+mod summary_benchmark;
 pub use personal::{
     PersonalBundlePins, PersonalBundleReview, PersonalLibraryIssue, PersonalRevision,
 };
@@ -390,6 +391,7 @@ pub struct TrollmRuntime {
     personal_approval: Mutex<Option<personal::Approval>>,
     observations: Mutex<observation::ColdCache>,
     frozen_replay: Mutex<Option<Arc<frozen_replay::ReplaySession>>>,
+    summary_benchmark: Mutex<std::sync::Weak<summary_benchmark::SummaryBenchmarkSession>>,
 }
 
 #[uniffi::export]
@@ -491,6 +493,7 @@ impl TrollmRuntime {
             personal_approval: Mutex::new(None),
             observations: Mutex::new(observation::ColdCache::default()),
             frozen_replay: Mutex::new(None),
+            summary_benchmark: Mutex::new(std::sync::Weak::new()),
         }))
     }
 }
@@ -520,6 +523,10 @@ impl TrollmRuntime {
     /// Import a dependency-complete owned-source revision through the same
     /// verified installer. This does not grant model or MCP authority.
     pub fn install_source_bundle(&self, bytes: Vec<u8>) -> Result<InstallResult, TrollmError> {
+        let _guard = self
+            .install_lock
+            .lock()
+            .map_err(|_| TrollmError::Io("library unavailable".into()))?;
         bundle::install_source_bundle(&self.base, &bytes)
             .map(InstallResult::from)
             .map_err(TrollmError::bundle)
@@ -783,7 +790,9 @@ impl TrollmRuntime {
     pub fn has_active_run(&self) -> bool {
         // Report confirmed workers here. Native Start and Resume surface
         // lease I/O errors through their fallible admission checks.
-        self.runs.has_active() || self.has_active_frozen_replay().unwrap_or(false)
+        self.runs.has_active()
+            || self.has_active_frozen_replay().unwrap_or(false)
+            || self.has_active_summary_benchmark()
     }
 
     /// Lightweight history metadata, without event-log or result-artifact reads.
@@ -1101,49 +1110,55 @@ impl TrollmRuntime {
         from_seq: u64,
     ) -> Result<RunObservation, TrollmError> {
         history::validate_run_id(&run_id)?;
-        let admission = self.resume_lock.lock().unwrap();
-        if let Some(handle) = self.runs.get(&run_id) {
-            if handle.control.worker_active() {
-                // A live projection belongs to this retained handle. A slow
-                // read must not hold Resume admission or the worker's phase.
-                drop(admission);
-                let view = handle.control.observation.lock().map_err(|_| {
-                    TrollmError::Run("observation unavailable; reopen after worker stops".into())
-                })?;
-                if let Some(error) = &view.report_error {
-                    return Err(TrollmError::Run(error.clone()));
+        let _admission = loop {
+            let admission = self.resume_lock.lock().unwrap();
+            let Some(handle) = self.runs.get(&run_id).filter(|h| h.control.worker_active()) else {
+                break admission;
+            };
+            // A slow projection read must not hold Resume admission or phase.
+            drop(admission);
+            let unavailable =
+                || TrollmError::Run("observation unavailable; reopen after worker stops".into());
+            let view = handle.control.observation.lock();
+            let (phase, activity) = {
+                let phase = handle.status.lock();
+                if !handle.control.worker_active() {
+                    // The worker may have cleared this view while we waited.
+                    // Drop both guards before checking for a replacement
+                    // worker or reconstructing saved progress under admission.
+                    continue;
                 }
-                let (phase, active, activity) = {
-                    let phase = handle.status.lock().unwrap();
-                    let active = handle.control.worker_active();
-                    let activity = if active && matches!(*phase, RunPhase::Running) {
-                        handle.control.activity()
-                    } else {
-                        None
-                    };
-                    (phase.clone(), active, activity)
+                let phase = phase.map_err(|_| unavailable())?;
+                let activity = if matches!(*phase, RunPhase::Running) {
+                    handle.control.activity()
+                } else {
+                    None
                 };
-                let status = RunStatusInfo {
-                    run_id: run_id.clone(),
-                    phase: RunPhaseApi::from(&phase),
-                    worker_active: active,
-                    activity,
-                    last_seq: view.last_seq,
-                    final_report: if matches!(phase, RunPhase::Succeeded) {
-                        view.final_report.clone()
-                    } else {
-                        None
-                    },
-                    remote_tool_denial: None,
-                };
-                let mut observed = view.batch(status, from_seq);
-                drop(view);
-                observed.status.remote_tool_denial =
-                    run::verified_remote_tool_denial(&self.base, &run_id, &phase);
-                return Ok(observed);
+                (phase.clone(), activity)
+            };
+            let view = view.map_err(|_| unavailable())?;
+            if let Some(error) = &view.report_error {
+                return Err(TrollmError::Run(error.clone()));
             }
-        }
-        let _admission = admission;
+            let status = RunStatusInfo {
+                run_id: run_id.clone(),
+                phase: RunPhaseApi::from(&phase),
+                worker_active: true,
+                activity,
+                last_seq: view.last_seq,
+                final_report: if matches!(phase, RunPhase::Succeeded) {
+                    view.final_report.clone()
+                } else {
+                    None
+                },
+                remote_tool_denial: None,
+            };
+            let mut observed = view.batch(status, from_seq);
+            drop(view);
+            observed.status.remote_tool_denial =
+                run::verified_remote_tool_denial(&self.base, &run_id, &phase);
+            return Ok(observed);
+        };
         // Serialize cold construction so concurrent screen/service first polls
         // share one strict scan. Entries are immutable until explicit invalidation,
         // eviction or a new worker registration.
@@ -1437,6 +1452,11 @@ impl TrollmRuntime {
     }
 
     fn check_frozen_replay_overlap(&self) -> Result<(), TrollmError> {
+        if self.has_active_summary_benchmark() {
+            return Err(TrollmError::Run(
+                "Finish or pause the active Summary-30 benchmark first.".into(),
+            ));
+        }
         if self
             .has_active_frozen_replay()
             .map_err(|error| TrollmError::run(error.into()))?

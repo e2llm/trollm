@@ -1,0 +1,170 @@
+{
+  "ar": {
+    "shared": "Use clear Modern Standard Arabic familiar from Morocco and Egypt to the Gulf. Prefer short action nouns تسجيل الدخول، إنشاء سير عمل، مراجعة، مشاركة. Say إصدار for version, تتبّع الأداء for a performance trace, تعليمات النموذج for prompt and تشغيل for a run. على جهازك describes location, دون اتصال بالإنترنت describes connectivity. Distinguish دعوة from sending الملف المعدّل. Use بموافقتك الصريحة only for explicit consent. Keep Latin filenames in logical order. For the tiny troll imagine مساعدك الصغير, a friendly helper, never a monster or an online bully.",
+    "native": "Use عملية التنفيذ or عامل التنفيذ for a native runtime worker, not a human worker. In native benchmark labels and actions, use اختبار معياري or اختبار أداء for a performance benchmark and قياسات for measurements, تشغيلات for runs. A foreground benchmark is an active measurement, not a reference standard.",
+    "draftModel": "mistral-large-4-0",
+    "reviewModel": "kimi-k3.1-pro"
+  },
+  "bn": {
+    "shared": "Write plain, polite Bangla for both Bangladesh and West Bengal. Use করুন, দেখুন, খুলুন and short labels such as সাইন ইন করুন. Prefer সংস্করণ for version, পারফরম্যান্স ট্রেস for timing data, কাজের ধারা for flow, মডেলের নির্দেশনা for prompt and চালান for run. Review with যাচাই করুন, share with শেয়ার করুন. আপনার ডিভাইসে and ইন্টারনেট ছাড়াই are distinct. Keep invitations (আমন্ত্রণ) separate from sharing a changed file. Say আপনার সম্মতি for consent. The tiny troll is a ছোট্ট সহকারী, never a demon, taunt or human servant.",
+    "native": "Use রান for the noun (one workflow execution), রানগুলো or রানগুলি for plural executions, রানের ইতিহাস for run history, বর্তমান রান for current run, রান শুরু করুন for Start run. চালান can mean an invoice or an imperative; never use it as a noun for a workflow execution. চালান/চালু করুন are correct only for the action of running, and চালানো may mean the act of running. A running workflow notification can say trollm-এ একটি রান চলছে. Benchmarks use বেঞ্চমার্ক. For short labels Runs, Run status and Saved run, treat run as a noun.",
+    "draftModel": "kimi-k3.1-pro",
+    "reviewModel": "mistral-large-4-0"
+  },
+  "de": {
+    "shared": "Use friendly du, dein in instructions and infinitives on buttons such as Anmelden, Flow erstellen, Prüfen and Teilen. Use Version, Performance-Trace for timings, Flow for a named workflow, Prompt or Anweisung an das Modell, Durchlauf for one run and Ausführen for the action. Lokal auf deinem Gerät says where data stays, offline says when a connection is unnecessary. Keep Einladung and bearbeitete Datei distinct. Einwilligung is consent, Berechtigung a permission. Imagine a kleiner Helfer taking on a task, never an internet troll or a command to make someone work.",
+    "native": "Use Benchmark for the feature, Messwerte for measurements and Durchläufe for runs.",
+    "draftModel": "mistral-large-4-0",
+    "reviewModel": "kimi-k3.1-pro"
+  },
+  "es": {
+    "shared": "Use natural Spanish for Spain, tú in prose and infinitives on buttons, e.g. Iniciar sesión, Crear un flujo, Revisar and Compartir. Prefer móvil, ordenador, archivo and pulsa. Use versión, traza de rendimiento for timing, flujo de trabajo (flujo), instrucciones para el modelo and ejecución / Ejecutar. En tu dispositivo indicates location, sin conexión indicates connectivity. Distinguish invitación from archivo con tus cambios. Use con tu consentimiento for consent and permiso for access. The tiny troll is a pequeño ayudante, a playful helper, never an insult or a person made to work.",
+    "native": "Use benchmark, mediciones and ejecuciones. A benchmark measures performance and does not score answer quality.",
+    "draftModel": "mistral-large-4-0",
+    "reviewModel": "kimi-k3.1-pro"
+  },
+  "es-419": {
+    "shared": "Use widely understood Latin American Spanish, tú and plural ustedes. Avoid voseo, vosotros and local slang. Prefer celular, computadora, archivo, toca and haz clic. Use Iniciar sesión, versión, registro de rendimiento (traza in technical detail), flujo de trabajo (flujo), instrucciones para el modelo, ejecución / Ejecutar, Revisar and Compartir. En tu dispositivo differs from sin conexión a Internet. Separate invitar from enviar el archivo editado. Use con tu consentimiento for consent. Imagine a pequeño ayudante lending a hand, never a troll on social media or a servant.",
+    "native": "Use prueba de rendimiento for a local benchmark, mediciones for numeric measurements and ejecuciones for runs. Keep Summary-30 intact.",
+    "draftModel": "mistral-large-4-0",
+    "reviewModel": "zai-glm-5-4"
+  },
+  "fa-IR": {
+    "shared": "Use contemporary Iranian Persian with respectful verbs کنید and proper نیم‌فاصله, Persian ی and ک. Use ورود, نسخه, ردگیری عملکرد for a timing trace, گردش کار for flow, دستورالعمل مدل for prompt, اجرا for a run, بازبینی for review and اشتراک‌گذاری for share. روی دستگاه شما indicates local storage, بدون اتصال به اینترنت means offline. دعوت‌نامه and فایل ویرایش‌شده are different. Use با رضایت شما for consent and مجوز for a permission. Keep Latin tokens in logical order. Treat the tiny troll as a دستیار کوچک who helps, never a monster or an online harasser.",
+    "native": "Use فرایند اجرا or پردازشگر اجرایی for the native runtime worker (never کارگر referring to a person). Use مدل for a model label, خطا for an error label, and پردازشگر or a clearly technical equivalent for a native worker execution session. Translate native labels even when they look like technical log prefixes; preserve slot and error identifiers.",
+    "draftModel": "zai-glm-5-4",
+    "reviewModel": "mistral-large-4-0"
+  },
+  "fil-PH": {
+    "shared": "Write conversational Filipino, using mo and short familiar technical terms. Use Mag-sign in, bersyon, performance trace for timing data, flow for the authored workflow, tagubilin sa modelo for prompt, patakbuhin for run, Suriin for review and Ibahagi for share. Sa device mo describes location, kahit walang internet describes offline access. An imbitasyon opens the original, the na-edit na file carries changes. Use pahintulot mo for consent and name the action. Picture a munting katuwang lending a hand, never a paid online troll or someone ordered to work.",
+    "native": "Use run / mga run for a noun execution, kasaysayan ng mga run for run history, patakbuhin for the action. Pagtakbo can mean physical running; for a named run record or status use the familiar technical noun run. Avoid redundant tumatakbong pagtakbo. Write surrounding UI text in natural Filipino rather than leaving an entire English label. In technical settings, keep Top-p and Seed but localize Context and Temperature when they stand as UI labels.",
+    "draftModel": "kimi-k3.1-pro",
+    "reviewModel": "zai-glm-5-4"
+  },
+  "fr": {
+    "shared": "Use clear international French, accessible in francophone Africa as well as Europe. Address readers as vous. Use Se connecter, version, trace de performance, flux de travail (flux), consignes pour le modèle, exécution / Exécuter, Examiner and Partager. Prefer téléphone and fichier over regional jargon. Sur votre appareil is local, hors connexion is offline. Distinguish invitation and fichier modifié. Use avec votre consentement for consent and autorisation for a granted permission. Imagine un petit assistant à qui confier une tâche, never a hostile troll or someone forced to work.",
+    "native": "",
+    "draftModel": "mistral-large-4-0",
+    "reviewModel": "zai-glm-5-4"
+  },
+  "he": {
+    "shared": "Write concise modern Hebrew, using infinitive or action labels such as כניסה, יצירת תהליך, בדיקה and שיתוף. Prefer gender-neutral אפשר or plural verbs in instructions. Use גרסה, נתוני מעקב אחר ביצועים for a timing trace, תהליך עבודה (תהליך), הנחיות למודל and הרצה / הפעלה. במכשיר שלך means local, ללא חיבור לאינטרנט means offline. Distinguish הזמנה from קובץ ערוך and הסכמה from הרשאה. Keep Latin tokens in logical order. Imagine an עוזר קטן helping out, never a malicious troll or a servant.",
+    "native": "Use תהליך ההרצה or תהליך הביצוע for a runtime worker, never העובד referring to a human. For native model sampling controls, use טמפרטורה for Temperature, preserving technical top-p and exact numeric settings.",
+    "draftModel": "mistral-large-4-0",
+    "reviewModel": "kimi-k3.1-pro"
+  },
+  "hi-IN": {
+    "shared": "Use natural Hindi with polite आप and commands such as साइन इन करें and खोलें. Prefer वर्शन, परफ़ॉर्मेंस ट्रेस for timing data, वर्कफ़्लो (फ़्लो), मॉडल के लिए निर्देश, रन for one execution and चलाएँ for the action. समीक्षा करें means review, शेयर करें means share. अपने डिवाइस पर describes location, बिना इंटरनेट के describes offline use. Keep न्योता separate from sending the बदली हुई फ़ाइल. Use आपकी सहमति for consent and अनुमति for access. Imagine a छोटा सा मददगार helping with a task, never an abusive troll or a servant.",
+    "native": "रन is the noun for one execution and रन का इतिहास is run history; चलाएँ is the action. Preserve the distinction in short navigation and status labels.",
+    "draftModel": "kimi-k3.1-pro",
+    "reviewModel": "zai-glm-5-4"
+  },
+  "id-ID": {
+    "shared": "Use Indonesian spelling and Anda in concise instructions. Prefer Masuk, versi, rekaman performa for a timing trace, alur kerja (alur), instruksi untuk model, eksekusi for one run, Jalankan, Tinjau and Bagikan. Use berkas or file consistently, unduh for download, unggah for upload. Di perangkat Anda describes local processing, tanpa koneksi internet means offline. An undangan differs from the file hasil suntingan. Use persetujuan Anda for consent, izin for tool permissions. The tiny troll is a playful asisten kecil, never a creature to fear or an internet provocateur.",
+    "native": "Use proses eksekusi or technical worker for the app execution worker rather than pekerja referring to a human.",
+    "draftModel": "kimi-k3.1-pro",
+    "reviewModel": "mistral-large-4-0"
+  },
+  "ja": {
+    "shared": "Use idiomatic Japanese and polite です・ます prose, with concise action labels such as ログイン、実行、確認、共有. Prefer バージョン、パフォーマンストレース for timing data, ワークフロー、モデルへの指示 or プロンプト, 実行 for a run. デバイス上で describes local processing, オフライン describes connectivity. Distinguish 招待リンク from 編集済みファイル and 本人の同意 from アクセス権限. Preserve the exact lowercase brand trollm in Latin letters, never transliterate or capitalize it. The friendly fictional mascot is a 小さな助っ人, never an 荒らし, monster, servant or child compelled to work. Use Japanese punctuation and keep all protected identifiers intact.",
+    "native": "Use ベンチマーク for the feature, 測定結果 for measurements and 実行 for runs. Preserve authored slot identifiers coder and reasoner. For native model sampling controls, render Temperature as 温度 (optionally 生成温度), while retaining technical values.",
+    "draftModel": "zai-glm-5-4",
+    "reviewModel": "mistral-large-4-0"
+  },
+  "ko": {
+    "shared": "Use natural Korean with polite -하세요 in instructions, -합니다 in explanations and concise noun labels 로그인, 검토, 공유. Prefer 버전, 성능 트레이스 for timings, 워크플로 (플로), 모델에 내리는 지시 or 프롬프트, 실행 and 실행 기록. 기기에서 means locally, 오프라인으로 means offline. Separate 초대 링크 from 수정한 파일 and 사용자 동의 from 접근 권한. Recast around unknown placeholders to avoid awkward particles like 을(를). Imagine a 작은 도우미 taking on a task, never a malicious online troll or a servant.",
+    "native": "",
+    "draftModel": "zai-glm-5-4",
+    "reviewModel": "mistral-large-4-0"
+  },
+  "mr-IN": {
+    "shared": "Use idiomatic Marathi with polite उघडा, निवडा, साइन इन करा. Prefer आवृत्ती, कार्यक्षमतेची नोंद for timing trace, कार्यप्रवाह, मॉडेलसाठी सूचना for prompt, चालवा for run, तपासा for review and शेअर करा for share. Use फाइल and डाउनलोड करा consistently. तुमच्या डिव्हाइसवर describes local work, इंटरनेटशिवाय describes offline use. An आमंत्रण opens the original, the बदल केलेली फाइल carries edits. Use तुमच्या संमतीने for consent and परवानगी for a permission. A छोटासा मदतनीस lends a hand, never a troll mocking others or someone forced to work.",
+    "native": "Use रन for the noun one workflow execution, or कार्यप्रवाहाची अंमलबजावणी where explanatory. रनचा इतिहास is run history. चालवा or सुरू करा is the action; avoid चालणे or चालण्यांची, which mean physical walking.",
+    "draftModel": "kimi-k3.1-pro",
+    "reviewModel": "zai-glm-5-4"
+  },
+  "ms-MY": {
+    "shared": "Use Malaysian Malay with anda, Log masuk, fail, muat turun and muat naik. Prefer versi, jejak prestasi for a timing trace, aliran kerja, arahan untuk model for prompt, Jalankan for run, Semak for review and Kongsi for share. Pada peranti anda describes local processing, di luar talian means offline. Distinguish pautan jemputan from fail yang disunting. Use persetujuan anda for consent and kebenaran for access permission. Imagine a pembantu kecil lending a hand, never a person stirring trouble online or a servant.",
+    "native": "Use proses pelaksanaan for the runtime worker rather than pekerja (human employee). Use pelaksanaan or sesi pelaksanaan for a noun execution, sejarah pelaksanaan for run history, Jalankan for an action. In pairing messages, a grant is an existing authorization: local removal is immediate, remote revocation is attempted and may remain unconfirmed. Both pemberian kebenaran and kebenaran akses convey a grant if the sentence preserves these facts; avoid style-only changes.",
+    "draftModel": "kimi-k3.1-pro",
+    "reviewModel": "mistral-large-4-0"
+  },
+  "pt": {
+    "shared": "Use European Portuguese with neutral address, imperatives like selecione and infinitive buttons. Prefer telemóvel, ficheiro, ecrã, aplicação, descarregar and Iniciar sessão. Use versão, registo de desempenho for a timing trace, fluxo de trabalho (fluxo), instruções para o modelo, execução / Executar, Rever and Partilhar. No seu dispositivo describes location, sem ligação à Internet means offline. Distinguish convite from ficheiro alterado and consentimento from permissão. Imagine a pequeno ajudante a dar uma ajuda, never an online troll or someone ordered to work.",
+    "native": "Use processo de execução or technical worker for runtime worker, never ajudante (helper). Use European Portuguese wording.",
+    "draftModel": "mistral-large-4-0",
+    "reviewModel": "zai-glm-5-4"
+  },
+  "pt-BR": {
+    "shared": "Use Brazilian Portuguese with você and infinitive button labels. Prefer celular, arquivo, tela, aplicativo, baixar and Entrar. Use versão, registro de desempenho for a timing trace, fluxo de trabalho (fluxo), instruções para o modelo, execução / Executar, Revisar and Compartilhar. No seu dispositivo indicates location, sem conexão com a internet indicates offline use. Distinguish convite from arquivo editado and seu consentimento from permissão de acesso. The tiny troll is a pequeno ajudante lending a hand, never an internet troll or a servant.",
+    "native": "",
+    "draftModel": "mistral-large-4-0",
+    "reviewModel": "kimi-k3.1-pro"
+  },
+  "ru": {
+    "shared": "Use clear Russian with lowercase вы and infinitive labels Войти, Запустить, Проверить and Поделиться. Use версия, трассировка производительности for a timing trace, рабочий процесс (процесс), инструкции для модели or промпт and запуск for a run. На вашем устройстве means local, без подключения к интернету means offline. Distinguish приглашение from изменённый файл and согласие from разрешение на доступ. Avoid forcing a case ending onto a placeholder. Think of a маленький помощник taking on a task, never an online troll or someone forced to work.",
+    "native": "",
+    "draftModel": "mistral-large-4-0",
+    "reviewModel": "zai-glm-5-4"
+  },
+  "sw": {
+    "shared": "Use Kiswahili sanifu familiar in Kenya, Tanzania and Uganda. Use Ingia, simu, faili, pakua, toleo, rekodi ya utendaji for a timing trace, mtiririko wa kazi, maagizo kwa modeli, Endesha, Kagua and Shiriki. Kwenye kifaa chako is local, bila intaneti is offline. Use mwaliko for the invite and tuma faili ulilohariri to send changes. Kwa ridhaa yako means with consent, ruhusa is permission. For club notes use muhtasari wa mkutano wa klabu. Imagine a msaidizi mdogo lending a hand, never a spirit, insult or child being made to work.",
+    "native": "Use mchakato wa utekelezaji for the runtime worker, never mfanyakazi or msaidizi (human worker/helper). Use uendeshaji for a noun workflow execution (or utekelezaji when context needs the software-execution sense); historia ya uendeshaji is run history. Endesha is the action, never the noun. A preview export button reviews the file and its contents on the device, it does not transmit a file. A retained inactive native report records the runtime progress of a stopped worker, even when interrupted; it does not resume execution or verify business completion.",
+    "draftModel": "mistral-large-4-0",
+    "reviewModel": "kimi-k3.1-pro"
+  },
+  "ta-IN": {
+    "shared": "Use plain Indian Tamil with courteous verbs தேர்ந்தெடுக்கவும் and திறக்கவும். Prefer உள்நுழைக, பதிப்பு, செயல்திறன் பதிவு for a timing trace, பணிப்பாய்வு for flow, மாதிரிக்கான வழிமுறைகள் for prompt, இயக்கவும் for run, மதிப்பாய்வு செய்யவும் and பகிரவும். உங்கள் சாதனத்தில் indicates location, இணைய இணைப்பு இல்லாமல் means offline. Distinguish அழைப்பு from திருத்திய கோப்பு, and உங்கள் ஒப்புதல் from அணுகல் அனுமதி. Imagine a சிறிய உதவியாளர் helping out, never a monster, mockery or a person forced to work.",
+    "native": "Use இயக்கச் செயல்முறை or இயக்கச் செயலி for the app runtime worker, never பணியாளர் (human employee). For the native Owner exit control use உரிமையாளர் வெளியேறுதல், model log prefix மாதிரி, and benchmark title Summary-30 செயல்திறன் சோதனை. Distinguish a noun execution (இயக்கம் or இயக்க நிகழ்வு) from the imperative இயக்கவும். Use a natural noun phrase for Run history, Current run and Saved run. For cache hit in the technical event log use கேச்சில் கிடைத்தது (the cached result was found), preserving both exact server/tool identifiers.",
+    "draftModel": "kimi-k3.1-pro",
+    "reviewModel": "zai-glm-5-4"
+  },
+  "te-IN": {
+    "shared": "Use natural Telugu with polite instructions such as ఎంచుకోండి and తెరవండి. Prefer సైన్ ఇన్ చేయండి, వెర్షన్, పనితీరు రికార్డు for a timing trace, వర్క్‌ఫ్లో, మోడల్‌కు సూచనలు for prompt, రన్ చేయండి for run, సమీక్షించండి and పంచుకోండి. మీ పరికరంలో indicates location, ఇంటర్నెట్ లేకుండా means offline. Distinguish ఆహ్వానం from సవరించిన ఫైల్, and మీ సమ్మతి from access అనుమతి. Imagine a చిన్న సహాయకుడు helping with a task, never an internet troll or a person forced to work.",
+    "native": "Use రన్ as a noun for one execution, రన్ చరిత్ర for run history, and రన్ చేయండి as an action. Device descriptors means technical device details పరికర వివరాలు, not authority or status. Preserve benchmark identifiers and numerical limits.",
+    "draftModel": "kimi-k3.1-pro",
+    "reviewModel": "zai-glm-5-4"
+  },
+  "th-TH": {
+    "shared": "Use clear, concise Thai, omitting unnecessary คุณ and gendered particles. Prefer ลงชื่อเข้าใช้, เวอร์ชัน, บันทึกประสิทธิภาพ for timing traces, เวิร์กโฟลว์, คำสั่งสำหรับโมเดล or พรอมต์, รัน, ตรวจสอบ and แชร์. บนอุปกรณ์ของคุณ means local, โดยไม่ต้องเชื่อมต่ออินเทอร์เน็ต means offline. Distinguish คำเชิญ from ไฟล์ที่แก้ไขแล้ว and ความยินยอม from สิทธิ์การเข้าถึง. Follow Thai spacing at phrase boundaries. The tiny troll is a ผู้ช่วยตัวจิ๋ว ready to help, never a monster, troublemaker or servant.",
+    "native": "Use การรัน for a noun execution or ประวัติการรัน for run history, รัน for the action.",
+    "draftModel": "zai-glm-5-4",
+    "reviewModel": "kimi-k3.1-pro"
+  },
+  "tr-TR": {
+    "shared": "Use Turkish sentence case with short actions Oturum aç, Çalıştır, İncele and Paylaş. Use polite seçin in prose. Prefer sürüm, performans izi for a timing trace, iş akışı, model yönergesi or istem for prompt and çalıştırma for one run. Cihazınızda describes local processing, çevrimdışı describes connectivity. Keep davet distinct from düzenlenmiş dosya, onayınız from erişim izni. Rephrase around unknown placeholders to avoid incorrect vowel harmony. Think of a minik yardımcı taking on a task, never a provocateur or a servant.",
+    "native": "",
+    "draftModel": "zai-glm-5-4",
+    "reviewModel": "mistral-large-4-0"
+  },
+  "uk": {
+    "shared": "Use idiomatic Ukrainian, lowercase ви and infinitive buttons Увійти, Запустити, Переглянути and Поділитися. Use версія, трасування продуктивності for timing data, робочий процес, інструкції для моделі or промпт, запуск, перевірка for a technical review. На вашому пристрої means local, без підключення до інтернету means offline. Distinguish запрошення from змінений файл and згода from дозвіл на доступ. Imagine a маленький помічник taking on a task, never an online troll or someone forced to work.",
+    "native": "",
+    "draftModel": "mistral-large-4-0",
+    "reviewModel": "kimi-k3.1-pro"
+  },
+  "ur-PK": {
+    "shared": "Use Pakistani Urdu in Arabic script, courteous آپ and verbs such as کھولیں and منتخب کریں. Prefer سائن اِن کریں، ورژن، کارکردگی کا ریکارڈ for timings, ورک فلو، ماڈل کے لیے ہدایات for prompt, چلائیں، جائزہ لیں and شیئر کریں. آپ کے آلے پر means local, انٹرنیٹ کے بغیر means offline. Distinguish دعوت نامہ from ترمیم شدہ فائل and آپ کی رضامندی from رسائی کی اجازت. Keep Latin tokens in logical order and use Urdu punctuation۔ Imagine a ننھا مددگار lending a hand, never an online troll, supernatural being or child put to work.",
+    "native": "Use رن / رنز for one execution / executions, رن کی تاریخ for run history, چلائیں for the action. Keep noun labels distinct from imperative verbs. For native model technical labels, write sampling Temperature as ٹیمپریچر, Prefill as پری فل, Decode as ڈی کوڈ, preserving actual parameter values and protocol identifiers.",
+    "draftModel": "kimi-k3.1-pro",
+    "reviewModel": "zai-glm-5-4"
+  },
+  "uz-Latn-UZ": {
+    "shared": "Use Latin Uzbek throughout, with O‘zbek, g‘ and ma’lumot apostrophes. Use polite tanlang and action labels Kirish, Ishga tushirish, Ko‘rib chiqish and Ulashish. Prefer versiya, ishlash ko‘rsatkichlari yozuvi for a timing trace, ish jarayoni, model uchun ko‘rsatmalar for prompt and ishga tushirish for a run. Qurilmangizda indicates location, internetsiz means offline. Distinguish taklifnoma from tahrirlangan fayl and roziligingiz from kirish ruxsati. Imagine a kichik yordamchi helping out, never an online troll or a servant.",
+    "native": "",
+    "draftModel": "zai-glm-5-4",
+    "reviewModel": "kimi-k3.1-pro"
+  },
+  "vi-VN": {
+    "shared": "Use natural Vietnamese with bạn sparingly and concise sentence-case buttons Đăng nhập, Chạy, Xem xét and Chia sẻ. Prefer phiên bản, bản ghi hiệu suất for a timing trace, quy trình for flow, chỉ dẫn cho mô hình for prompt and lần chạy for one execution. Trên thiết bị của bạn means local, ngoại tuyến means offline. Distinguish lời mời from tệp đã chỉnh sửa and sự đồng ý của bạn from quyền truy cập. The tiny troll is a trợ lý nhỏ helping with a task, never a monster, prankster or a person forced to work.",
+    "native": "",
+    "draftModel": "kimi-k3.1-pro",
+    "reviewModel": "zai-glm-5-4"
+  },
+  "zh-Hans": {
+    "shared": "Use natural Simplified Chinese, concise verbs and minimal pronouns. Prefer 登录、版本、性能跟踪记录 for timing traces, 工作流、提示词 or 给模型的指令、运行、审阅 and 分享. 在本机上 describes location, 离线 describes connectivity. Distinguish 邀请链接 from 修改后的文件 and 征得你的同意 from 获取访问权限. Use Chinese punctuation in prose and preserve literal tokens exactly. Imagine a 小帮手 taking care of a task, never a 网络喷子, monster or servant.",
+    "native": "Use natural Simplified Chinese. Runtime worker is 工作进程 or 执行进程, never 小帮手 (mascot) or 工人. The native timeline Worker label denotes the runtime worker execution session; translate Worker as 工作进程 or 执行进程. Preserve technical identifiers and numeric time values.",
+    "draftModel": "zai-glm-5-4",
+    "reviewModel": "kimi-k3.1-pro"
+  }
+}

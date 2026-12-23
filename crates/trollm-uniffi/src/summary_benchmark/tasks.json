@@ -1,0 +1,122 @@
+[
+  {
+    "id": "T01",
+    "input": "The library will open an hour later on Friday for staff training. Books can still be returned through the outside slot."
+  },
+  {
+    "id": "T02",
+    "input": "The Jaipur showroom is moving its Saturday pottery demonstration from 11 am to 2 pm. The morning class for beginners will go ahead at 9 am as planned."
+  },
+  {
+    "id": "T03",
+    "input": "Our Lahore bakery has sold out of mango cakes for Eid. We still have date cakes available for pickup. Customers who already paid for a mango cake need not change their orders."
+  },
+  {
+    "id": "T04",
+    "input": "The 8:15 ferry will stop at North Pier only on weekdays in July. The 9:30 service will continue to call there every day, including weekends."
+  },
+  {
+    "id": "T05",
+    "input": "I received six blue mugs and two green ones. I ordered eight blue mugs. Please exchange just the green pair and leave the other six with me."
+  },
+  {
+    "id": "T06",
+    "input": "The new visitor pass costs AED 30 per group of up to four people. It covers the gallery and the courtyard. Entry to the evening concert requires a separate ticket."
+  },
+  {
+    "id": "T07",
+    "input": "The school has moved the book fair indoors because rain is forecast. It will take place in the gym on Thursday. Families should still enter through the west gate."
+  },
+  {
+    "id": "T08",
+    "input": "The Pune repair shop will waive the inspection fee if you approve the repair within seven days of the estimate. Parts and labor will still be charged at the usual rates."
+  },
+  {
+    "id": "T09",
+    "input": "We are adding a second Urdu storytelling session at 4 pm on Sunday. The original 2 pm session is full. Anyone on its waiting list must register separately for the later session."
+  },
+  {
+    "id": "T10",
+    "input": "Please deliver the fabric rolls to our Karachi workshop before noon on Tuesday. The swatch books should go to the exhibition hall instead. We can accept those any time that afternoon."
+  },
+  {
+    "id": "T11",
+    "input": "The neighborhood market usually closes at 6 pm. On the first two Fridays in September, the food stalls will stay open until 8 pm to serve visitors after the outdoor performances. The craft stalls will keep their normal hours. The market manager has asked vendors to display the revised schedule near each entrance."
+  },
+  {
+    "id": "T12",
+    "input": "Thanks for sending the revised quote for our Bengaluru office. We are happy with the price of INR 1,800 per chair for the ten chairs we discussed. Please hold off on ordering the desks until we have measured the new room. Could you confirm whether the chair price includes delivery to the third floor?"
+  },
+  {
+    "id": "T13",
+    "input": "The cycling club will meet at the usual riverside cafe at 7 am on Saturday. The path along the canal is still closed, so we will use the orchard road for the outward trip. Riders who want a shorter outing can turn back at the bridge. We have not yet chosen the route home for the full group."
+  },
+  {
+    "id": "T14",
+    "input": "Our Islamabad branch took delivery of 120 notebooks yesterday. The stock list mistakenly showed 102 because two digits were reversed during entry. We counted the shipment again this morning and corrected the list. No notebooks were missing, and the supplier does not need to send another box. The new count will appear online this evening."
+  },
+  {
+    "id": "T15",
+    "input": "You can now collect online orders at our Muscat store as well as at the warehouse. Store pickup is available from 10 am to 5 pm, Sunday through Thursday. If you selected warehouse pickup when you ordered, contact us before coming to the store so we can move your parcel. The warehouse schedule has not changed."
+  },
+  {
+    "id": "T16",
+    "input": "The photography workshop has room for twelve participants. Eight places have already been booked. We will keep the remaining four places for students until Wednesday evening. If any are still available on Thursday morning, we will offer them to everyone on the general waiting list in the order they signed up."
+  },
+  {
+    "id": "T17",
+    "input": "We tested the new checkout screen in two shops last month. The average time to complete a sale fell from 90 seconds to 75 seconds at the first shop. The second shop recorded no change. Both managers want another month of testing before deciding whether to replace the old screen at their other locations."
+  },
+  {
+    "id": "T18",
+    "input": "A shipment of cotton scarves from Multan was due to reach our shop on Monday. The carrier now expects delivery on Wednesday, although the date is still provisional. We will email customers when the scarves are ready for pickup. Anyone who prefers not to wait can request a full refund before collection."
+  },
+  {
+    "id": "T19",
+    "input": "We sent the product photos yesterday, but the folder contained the old version of the green backpack. Please use the replacement image attached to this message for the green model only. The black and red photos were correct. The launch date is still 12 October, and we need the updated catalog proof by 8 October."
+  },
+  {
+    "id": "T20",
+    "input": "A new shuttle will connect the station and the business park during the morning rush. For the first month, rides will be free for anyone with a staff card. Other passengers will pay PKR 80 per trip from the first day. The operator has not announced the staff fare for the second month."
+  },
+  {
+    "id": "T21",
+    "input": "Our Ahmedabad textile shop takes orders by phone and through its website. Last week we noticed that some customers were receiving two confirmation messages after placing a single online order. We checked the order records and found that each affected customer had only one order and one payment. The duplicate messages came from a notification setting that we have now corrected. If you received two confirmations with the same order number, you do not need to contact us. Please get in touch if the order numbers are different so we can review them."
+  },
+  {
+    "id": "T22",
+    "input": "The municipal reading room is introducing a trial schedule during the exam season. From 3 May through 24 May, the upstairs study area will open at 7 am instead of 9 am on weekdays. The main lending desk will continue to open at 9 am. Students arriving early should use the side entrance next to the bicycle racks. The weekend schedule remains the same throughout the trial. At the end of the month, staff will review attendance figures and decide whether to offer early access again next year."
+  },
+  {
+    "id": "T23",
+    "input": "We sold three types of gift boxes at our Karachi pop-up shop last weekend. The small box sold out before lunch on Saturday. We still have medium and large boxes in stock, and we can deliver either size within the city at no extra charge for orders placed by Thursday evening. Our supplier thinks another batch of small boxes may arrive on Friday, but we have not received a dispatch notice. Please leave your email address if you would like to hear when the small boxes are back. Joining the list does not reserve a box."
+  },
+  {
+    "id": "T24",
+    "input": "The community center has received several questions about the cost of its new evening language course. The advertised price of AED 240 covers all eight classes for one learner. A printed workbook is available for an additional AED 35, but students can download the same material free of charge and use it on a tablet or phone. Registration closes on 6 November. We need at least ten confirmed registrations to run the course. If we cancel because too few people sign up, we will refund the course fee in full."
+  },
+  {
+    "id": "T25",
+    "input": "At our weekly meeting we discussed replacing the paper packing slips used in the warehouse. The morning team will try digital slips on domestic orders for the next two weeks. The evening team will continue to use paper so that we have a comparison. Export orders will remain on paper on both shifts because the carrier still requests a printed copy. At the end of the trial, the supervisor will compare packing times and the number of corrections on each shift. We will make a decision about the next step after reviewing those figures."
+  },
+  {
+    "id": "T26",
+    "input": "I am writing about the two rugs I ordered for the guest rooms at our hotel in Kochi. The larger rug arrived on Monday and looks exactly as expected. The smaller rug has not arrived yet, although the tracking page says the whole order was delivered. Our reception team checked the storage room and the delivery log this morning and found only one parcel. Please ask the carrier to trace the smaller rug and let me know when to expect it. I would prefer a replacement if the carrier confirms the parcel is lost."
+  },
+  {
+    "id": "T27",
+    "input": "After receiving feedback from exhibitors, the organizers of the weekend craft fair have changed the setup arrangements. Vendors selling furniture may bring their vehicles into the courtyard between 6 am and 7 am on Saturday. All other vendors should unload at the rear gate between 7 am and 8 am. Volunteers will have carts available to help move boxes from the gate to the stalls. The front entrance will open to visitors at 9 am as originally planned. The arrangements for taking down the stalls on Sunday evening have not changed."
+  },
+  {
+    "id": "T28",
+    "input": "Our wholesale team in Dubai used to send an updated price list every Monday morning. Starting next month, we will send one list on the first working day of each month. The prices on that list will apply to new orders until the next list is issued. If we have already confirmed an order in writing, we will honor the agreed price even if delivery takes place after a new list arrives. Customers who need an extra copy can request one by email at any time. There is no change to our delivery schedule."
+  },
+  {
+    "id": "T29",
+    "input": "The organizers of the Lahore design exhibition have changed the submission process after several artists reported problems uploading large files. Applicants should send a single preview image by email before 5 pm on 14 August. The selection team will contact shortlisted artists on 21 August and ask them to upload full-resolution files through a new portal. Artists who already received an email confirming that their original upload was successful do not need to send a preview. The exhibition will still open on 10 September at the same venue announced earlier."
+  },
+  {
+    "id": "T30",
+    "input": "Our cooperative tested a shared delivery van on two routes during June. On the coastal route, the number of missed deliveries dropped from twelve in May to five in June. On the inland route, the number rose from three to four over the same period. The inland driver also reported road closures during the last week of June, but the team has not established whether those closures affected deliveries. Members voted to continue the trial for one more month and to record road conditions alongside delivery outcomes before deciding whether to buy a van."
+  }
+]

@@ -334,6 +334,37 @@ impl TrollmRuntime {
             .transpose()
     }
 
+    /// Model-cache cleanup already holds the install lock. Verify the
+    /// retained personal revision indexes without attempting reconciliation.
+    pub(crate) fn verify_saved_personal_references(&self) -> Result<()> {
+        let directory = self.base.join(DIRECTORY);
+        match fs::symlink_metadata(&directory) {
+            Ok(metadata) => ensure!(metadata.is_dir(), "invalid personal revision store"),
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error.into()),
+        }
+        for (index, entry) in fs::read_dir(directory)?.enumerate() {
+            ensure!(
+                index < MAX_REVISIONS,
+                "personal revision store exceeds bound"
+            );
+            let entry = entry?;
+            let id = entry
+                .file_name()
+                .into_string()
+                .map_err(|_| anyhow::anyhow!("invalid personal revision reference"))?;
+            ensure!(
+                entry.file_type()?.is_file() && editor::personal_id(&id),
+                "unresolved personal revision reference"
+            );
+            let choices = self
+                .read_choices(&id)?
+                .context("missing personal revision index")?;
+            self.verify_choice_members(&id, &choices)?;
+        }
+        Ok(())
+    }
+
     fn save_choices(&self, id: &str, choices: &Choices) -> Result<()> {
         write_private(&self.base, DIRECTORY, id, &choices.bytes()?)
     }

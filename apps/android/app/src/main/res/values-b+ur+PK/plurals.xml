@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="library_models_count">
+        <item quantity="one">"%1$d ماڈل"</item>
+        <item quantity="other">"%1$d ماڈلز"</item>
+    </plurals>
+    <plurals name="saved_prompts_count">
+        <item quantity="one">"%1$d محفوظ شدہ ہدایات"</item>
+        <item quantity="other">"%1$d محفوظ شدہ ہدایات"</item>
+    </plurals>
+    <plurals name="readings_count">
+        <item quantity="one">"%1$d ریڈنگ"</item>
+        <item quantity="other">"%1$d ریڈنگز"</item>
+    </plurals>
+    <plurals name="benchmark_storage_missing">
+        <item quantity="one">"تصدیق شدہ فائلیں غائب ہیں: %1$s (%2$d بائٹ)"</item>
+        <item quantity="other">"تصدیق شدہ فائلیں غائب ہیں: %1$s (%2$d بائٹس)"</item>
+    </plurals>
+    <plurals name="benchmark_deadline_seconds">
+        <item quantity="one">"%1$d سیکنڈ"</item>
+        <item quantity="other">"%1$d سیکنڈ"</item>
+    </plurals>
+    <plurals name="benchmark_time_budget">
+        <item quantity="one">"180 آخری تاریخوں کا کل وقت %1$d گھنٹہ تک ہے، اس کے علاوہ مہم کی تیاری، ٹھنڈا ہونا، دوبارہ چارج اور ریکوری کا وقت بھی لگے گا۔"</item>
+        <item quantity="other">"مجموعی طور پر 180 ڈیڈ لائنز %1$d گھنٹوں تک ہیں، اس کے علاوہ مہم کی تیاری، کولنگ، ری چارج اور ریکوری شامل ہے۔"</item>
+    </plurals>
+    <plurals name="benchmark_cleanup_removed">
+        <item quantity="one">"%1$d ماڈل فائل (%2$s) ہٹا دی گئی۔"</item>
+        <item quantity="other">"%1$d ماڈل فائلیں (%2$s) ہٹا دی گئیں۔"</item>
+    </plurals>
+</resources>

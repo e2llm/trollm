@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="library_models_count">
+        <item quantity="one">"%1$d modèle"</item>
+        <item quantity="many">"%1$d modèles"</item>
+        <item quantity="other">"%1$d modèles"</item>
+    </plurals>
+    <plurals name="saved_prompts_count">
+        <item quantity="one">"%1$d consigne enregistrée"</item>
+        <item quantity="many">"%1$d consignes enregistrées"</item>
+        <item quantity="other">"%1$d consignes enregistrées"</item>
+    </plurals>
+    <plurals name="readings_count">
+        <item quantity="one">"%1$d relevé"</item>
+        <item quantity="many">"%1$d relevés"</item>
+        <item quantity="other">"%1$d relevés"</item>
+    </plurals>
+    <plurals name="benchmark_storage_missing">
+        <item quantity="one">"Fichiers vérifiés manquants : %1$s (%2$d octet)"</item>
+        <item quantity="many">"Fichiers vérifiés manquants : %1$s (%2$d octets)"</item>
+        <item quantity="other">"Fichiers vérifiés manquants : %1$s (%2$d octets)"</item>
+    </plurals>
+    <plurals name="benchmark_deadline_seconds">
+        <item quantity="one">"%1$d seconde"</item>
+        <item quantity="many">"%1$d secondes"</item>
+        <item quantity="other">"%1$d secondes"</item>
+    </plurals>
+    <plurals name="benchmark_time_budget">
+        <item quantity="one">"180 échéances totalisent jusqu\'à %1$d heure, en plus de la préparation de la campagne, du refroidissement, de la recharge et de la récupération."</item>
+        <item quantity="many">"180 échéances totalisent jusqu\'à %1$d heures, en plus de la préparation de la campagne, du refroidissement, de la recharge et de la récupération."</item>
+        <item quantity="other">"Les 180 délais totalisent jusqu’à %1$d heures, auxquelles s’ajoutent la préparation de la campagne, le refroidissement, la recharge et la récupération."</item>
+    </plurals>
+    <plurals name="benchmark_cleanup_removed">
+        <item quantity="one">"%1$d fichier de modèle supprimé (%2$s)."</item>
+        <item quantity="many">"%1$d fichiers de modèle supprimés (%2$s)."</item>
+        <item quantity="other">"%1$d fichiers de modèle supprimés (%2$s)."</item>
+    </plurals>
+</resources>

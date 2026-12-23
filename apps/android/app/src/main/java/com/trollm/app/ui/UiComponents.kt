@@ -1,5 +1,8 @@
 package com.trollm.app.ui
 
+import com.trollm.app.R
+import com.trollm.app.nativeString
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -124,7 +127,7 @@ fun ScreenHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                onBack?.let { UiIconButton("Navigate up", UiIcon.Up, it) }
+                onBack?.let { UiIconButton(nativeString(R.string.navigate_up), UiIcon.Up, it) }
                 if (showModuleIcon) {
                     icon?.let { ModuleIcon(it) }
                 }
@@ -171,7 +174,7 @@ internal fun ActionMenu(
             onClick = { expanded = true },
             modifier = Modifier.heightIn(min = 48.dp).semantics {
                 contentDescription = label
-                stateDescription = if (expanded) "Expanded" else "Collapsed"
+                stateDescription = if (expanded) nativeString(R.string.expanded) else nativeString(R.string.collapsed)
             },
             shape = MaterialTheme.shapes.medium,
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -193,7 +196,7 @@ fun DisclosureRow(label: String, expanded: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+            .semantics { stateDescription = if (expanded) nativeString(R.string.expanded) else nativeString(R.string.collapsed) }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),

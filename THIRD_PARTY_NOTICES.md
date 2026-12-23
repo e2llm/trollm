@@ -47,7 +47,7 @@ according to the installed locked packages. Its exact dependency tree is in
 Playwright are development/build/test tools. Retain upstream notices when
 distributing browser assets or the container image.
 
-Android 2.4 embeds the browser editor and Perfetto v59.1. The APK carries
+Since 2.4, Android embeds the browser editor and Perfetto v59.1. The APK carries
 the browser dependency notices in `assets/embedded/editor/third-party-notices.txt`,
 the editor Wasm notices in `assets/embedded/editor/editor/LICENSE.txt` and
 the [Perfetto license](licenses/upstream/perfetto-v59.1-LICENSE.txt) in
@@ -275,6 +275,34 @@ revision or the quantization toolchain. Preserve the model's own license and any
 notices if redistributing weights, and review those terms again when replacing a
 setup pin or selecting a different model.
 
+### Summary-30 benchmark downloads
+
+The [phone benchmark profile](crates/trollm-uniffi/src/summary_benchmark/profile.json)
+records six further configuration pins, including exact URLs, SHA-256 values
+and file sizes. These files are fetched by explicit model preparation.
+
+| Configuration | Pinned model source | Model terms |
+| --- | --- | --- |
+| Microsoft BitNet b1.58 2B4T I2_S | [Microsoft GGUF](https://huggingface.co/microsoft/BitNet-b1.58-2B-4T-gguf/tree/a1f2f1c765812aa8af3f6eda4a313707064bba15) | MIT according to the pinned model repository metadata. |
+| Qwen3.5 2B Q4_0 | [Unsloth Qwen3.5-2B-GGUF](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/tree/31e04817b38d226cdd13454bcc3982ebaa5a386b) | Apache-2.0 according to the pinned model repository metadata. |
+| Qwen3.5 2B Q3_K_M | [Unsloth Qwen3.5-2B-GGUF](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/tree/87e547fc268695ff509f27665c7002e98ed078bc) | Apache-2.0 according to the pinned model repository metadata. |
+| Qwen3.5 2B Q4_K_M | [Unsloth Qwen3.5-2B-GGUF](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/tree/802854bfd388ed92748de119df31327962811548) | Apache-2.0 according to the pinned model repository metadata. |
+| Granite 3.3 2B Instruct IQ3_M | [Bartowski IBM Granite GGUF](https://huggingface.co/bartowski/ibm-granite_granite-3.3-2b-instruct-GGUF/tree/c9ab2f37fda41c1f933176b69cb3b658cae9433c) | The [IBM base model](https://huggingface.co/ibm-granite/granite-3.3-2b-instruct/tree/707f574c62054322f6b5b04b6d075f0a8f05e0f0) declares Apache-2.0. The pinned quantized revision lacks a declared license and attribution file. |
+| Gemma 2 2B IT IQ3_M | [Bartowski Gemma 2 GGUF](https://huggingface.co/bartowski/gemma-2-2b-it-GGUF/tree/bee38c60c828c76c0a632fdb9f2be7c5f7b7d19f) | The [Google Gemma terms](https://gemma.ai/resources/terms/) apply to Gemma 2 and its derivatives, including use restrictions. The pinned quantized revision lacks a declared license and attribution file. |
+
+On 21 December 2026 the publisher's later
+[Granite card](https://huggingface.co/bartowski/ibm-granite_granite-3.3-2b-instruct-GGUF/blob/4e06dce39d4c5fcf65ca1cc69b92962e411d38e1/README.md)
+identified the license as Apache-2.0. The later
+[Gemma 2 card](https://huggingface.co/bartowski/gemma-2-2b-it-GGUF/blob/855f67caed130e1befc571b52bd181be2e858883/README.md)
+identified the Gemma terms. In both repositories the IQ3_M file at that
+revision matched the original download's filename, size and LFS SHA-256.
+The app still uses the original pins. Matching repository metadata does
+not establish the original conversion toolchain or confer additional rights.
+
+The terms of the separately downloaded Gemma 2 model differ from the
+[Apache-2.0 license for Gemma 4](https://gemma.ai/resources/apache-2/).
+Consult the relevant model terms before using or redistributing model files.
+
 ## Notices accompanying an APK
 
 The checkout provides [an Android SBOM exporter](scripts/android-sbom.gradle).
@@ -317,5 +345,7 @@ token with a plain text hint. The bundled viewer uses the editor's static
 asset cache and disables Perfetto's recent-trace storage. Its loading error
 page omits the site storage dump and the site-wide reset action.
 The embedded layout hides the overview and status strip when height is limited.
+On Android's `ranchu` emulator the host requests Perfetto's own Canvas 2D
+renderer for the open viewer to avoid clipped WebGL rectangles.
 The [preparation script](apps/flow-review/web/scripts/prepare-assets.py)
 records the unmodified release checksum and these changes.

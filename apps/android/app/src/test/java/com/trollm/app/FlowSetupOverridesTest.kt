@@ -92,8 +92,8 @@ class FlowSetupOverridesTest {
             change.changes.first { it.label == "Model source" }.effective)
         assertFalse(change.toString().contains("secret"))
         assertFalse(change.toString().contains("/private/"))
-        assertEquals("4096 tokens", change.changes.first { it.label == "Context" }.reviewed)
-        assertEquals("2048 tokens", change.changes.first { it.label == "Context" }.effective)
+        assertEquals("4096", change.changes.first { it.label == "Context window (tokens)" }.reviewed)
+        assertEquals("2048", change.changes.first { it.label == "Context window (tokens)" }.effective)
         assertEquals("0.7", change.changes.first { it.label == "Temperature" }.effective)
         assertEquals("0.8", change.changes.first { it.label == "Top P" }.effective)
 
@@ -216,6 +216,10 @@ class FlowSetupOverridesTest {
         val model = defaults.models.getValue("coder")
         val draft = ModelOverrideDraft.from(model)
         assertEquals(model, draft.applyTo(model))
+        val invalidSize = kotlin.runCatching { draft.copy(sizeBytes = "1.5").applyTo(model) }.exceptionOrNull() as NativeValidationException
+        assertEquals(R.string.expected_byte_size_must_be_a_positive, invalidSize.presentation.id)
+        val invalidSampling = kotlin.runCatching { draft.copy(topP = "0").applyTo(model) }.exceptionOrNull() as NativeValidationException
+        assertEquals(R.string.invalid_sampling_settings, invalidSampling.presentation.id)
         for (invalid in listOf(draft.copy(sizeBytes = "1.5"), draft.copy(ctx = "2147483648"),
             draft.copy(temperature = "NaN"), draft.copy(topP = "0"), draft.copy(ctx = "0"))) {
             fails { invalid.applyTo(model) }

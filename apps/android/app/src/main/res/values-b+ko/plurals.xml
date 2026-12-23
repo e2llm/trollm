@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="library_models_count">
+        <item quantity="other">"모델 %1$d개"</item>
+    </plurals>
+    <plurals name="saved_prompts_count">
+        <item quantity="other">"저장된 프롬프트 %1$d개"</item>
+    </plurals>
+    <plurals name="readings_count">
+        <item quantity="other">"판독값 %1$d개"</item>
+    </plurals>
+    <plurals name="benchmark_storage_missing">
+        <item quantity="other">"인증된 파일 누락: %1$s(%2$d바이트)"</item>
+    </plurals>
+    <plurals name="benchmark_deadline_seconds">
+        <item quantity="other">"%1$d초"</item>
+    </plurals>
+    <plurals name="benchmark_time_budget">
+        <item quantity="other">"호출 180회의 제한 시간을 합치면 최대 %1$d시간이며, 여기에 캠페인 준비, 냉각, 충전, 복구 시간이 추가됩니다."</item>
+    </plurals>
+    <plurals name="benchmark_cleanup_removed">
+        <item quantity="other">"모델 파일 %1$d개(%2$s)를 제거했습니다."</item>
+    </plurals>
+</resources>

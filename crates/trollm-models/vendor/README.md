@@ -8,6 +8,13 @@ bundled llama.cpp revision is `26394b4e6749a41c3633db040e0987500a5f7013`.
 [Published crate](https://docs.rs/crate/llama-cpp-sys-2/0.1.159/source/)
 and [pinned llama.cpp](https://github.com/ggml-org/llama.cpp/tree/26394b4e6749a41c3633db040e0987500a5f7013).
 
+Ordinary Android releases pass the app's exact source revision into the
+native build. Use that value for the modified engine's build metadata even
+when the working directory belongs to another Git checkout. The CMake
+options remap filenames in native assertions and the Cargo build script
+refreshes Android configuration when the supplied revision changes.
+Debug and diagnostic builds retain the usual local paths.
+
 The Cargo feature `bitnet` enables `TROLLM_BITNET_I2S` in CMake. The ordinary
 build retains the upstream tensor types and BitNet activation. Both feature
 variants use Cargo's per-build native output directory. The pilot reads the

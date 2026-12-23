@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="library_models_count">
+        <item quantity="one">"%1$d Modell"</item>
+        <item quantity="other">"%1$d Modelle"</item>
+    </plurals>
+    <plurals name="saved_prompts_count">
+        <item quantity="one">"%1$d gespeicherter Prompt"</item>
+        <item quantity="other">"%1$d gespeicherte Prompts"</item>
+    </plurals>
+    <plurals name="readings_count">
+        <item quantity="one">"%1$d Messwert"</item>
+        <item quantity="other">"%1$d Messwerte"</item>
+    </plurals>
+    <plurals name="benchmark_storage_missing">
+        <item quantity="one">"Fehlende verifizierte Dateien: %1$s (%2$d Byte)"</item>
+        <item quantity="other">"Fehlende verifizierte Dateien: %1$s (%2$d Bytes)"</item>
+    </plurals>
+    <plurals name="benchmark_deadline_seconds">
+        <item quantity="one">"%1$d Sekunde"</item>
+        <item quantity="other">"%1$d Sekunden"</item>
+    </plurals>
+    <plurals name="benchmark_time_budget">
+        <item quantity="one">"180 Fristen ergeben zusammen bis zu %1$d Stunde, zuzüglich Vorbereitung der Kampagne, Abkühlung, Aufladung und Wiederherstellung."</item>
+        <item quantity="other">"180 Zeitlimits ergeben zusammen bis zu %1$d Stunden, zuzüglich Vorbereitung der Kampagne, Abkühlung, Aufladen und Wiederherstellung."</item>
+    </plurals>
+    <plurals name="benchmark_cleanup_removed">
+        <item quantity="one">"%1$d Modelldatei entfernt (%2$s)."</item>
+        <item quantity="other">"%1$d Modelldateien entfernt (%2$s)."</item>
+    </plurals>
+</resources>

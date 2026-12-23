@@ -19,6 +19,11 @@ internal const val TRACE_HOST = "trace.trollm.invalid"
 internal const val EDITOR_URL = "https://$EDITOR_HOST/index.html"
 internal const val TRACE_URL = "https://$TRACE_HOST/shell/index.html"
 
+// Android's ranchu emulator can clip one triangle of every WebGL rectangle
+// in the embedded timeline. Send only a local renderer choice to the shell.
+internal fun traceViewerUrl(hardware: String): String =
+    if (hardware == "ranchu") "$TRACE_URL#canvas2d" else TRACE_URL
+
 /** Only this app's immutable, packaged assets. No path in an incoming URL is a filesystem path. */
 internal object EmbeddedRoutes {
     private val pathPattern = Regex("/(?:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*/)*[a-zA-Z0-9_.-]*")

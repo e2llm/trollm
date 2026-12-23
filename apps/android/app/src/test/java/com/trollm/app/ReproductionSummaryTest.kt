@@ -1,6 +1,6 @@
 package com.trollm.app
 
-import com.trollm.app.ui.reproductionSummary
+import com.trollm.app.ui.reproductionFields
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertFalse
@@ -18,7 +18,9 @@ class ReproductionSummaryTest {
     @Test fun legacyReportDoesNotAcquireTodaysAppOrArbitraryTopLevelValues() {
         val report = report().put("appVersion", "untrusted app")
             .put("editorRevision", "untrusted editor").put("perfettoRevision", "untrusted viewer")
-        val summary = reproductionSummary(report)
+        val fields = reproductionFields(report).toMap()
+        val summary = fields.entries.joinToString("\n") { (label, value) -> label + value }
+        assertTrue(fields["App APK SHA-256 · "] == "a".repeat(64))
         assertTrue(summary.contains("App APK SHA-256 · " + "a".repeat(64)))
         assertTrue(summary.contains("Source revision · " + "b".repeat(40)))
         assertTrue(summary.contains("App version · Unknown"))
@@ -35,7 +37,8 @@ class ReproductionSummaryTest {
             editorRevision = "e".repeat(64),
             perfettoRevision = "v59.1-1e9c61e98",
         )
-        val summary = reproductionSummary(report(), build)
+        val fields = reproductionFields(report(), build)
+        val summary = fields.joinToString("\n") { (label, value) -> label + value }
         assertTrue(summary.contains("App version · 2.4.0-preview.7"))
         assertTrue(summary.contains("Update code · 9207"))
         assertTrue(summary.contains("Editor revision · " + "e".repeat(64)))
@@ -45,7 +48,8 @@ class ReproductionSummaryTest {
 
     @Test fun appVersionRemainsAvailableWithoutEmbeddedIdentity() {
         val build = DiagnosticBuildIdentity("2.4.0", 92u, null, null)
-        val summary = reproductionSummary(report(), build)
+        val fields = reproductionFields(report(), build)
+        val summary = fields.joinToString("\n") { (label, value) -> label + value }
         assertTrue(summary.contains("App version · 2.4.0"))
         assertTrue(summary.contains("Update code · 92"))
         assertTrue(summary.contains("Editor revision · Unknown"))

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="library_models_count">
+        <item quantity="one">"%1$dটি মডেল"</item>
+        <item quantity="other">"%1$dটি মডেল"</item>
+    </plurals>
+    <plurals name="saved_prompts_count">
+        <item quantity="one">"%1$dটি সংরক্ষিত মডেলের নির্দেশনা"</item>
+        <item quantity="other">"%1$dটি সংরক্ষিত মডেলের নির্দেশনা"</item>
+    </plurals>
+    <plurals name="readings_count">
+        <item quantity="one">"%1$dটি রিডিং"</item>
+        <item quantity="other">"%1$dটি রিডিং"</item>
+    </plurals>
+    <plurals name="benchmark_storage_missing">
+        <item quantity="one">"যাচাই করা ফাইল অনুপস্থিত: %1$s (%2$d বাইট)"</item>
+        <item quantity="other">"যাচাই করা ফাইলের যে অংশ এখনো প্রয়োজন তা অনুপস্থিত: %1$s (%2$d বাইট)"</item>
+    </plurals>
+    <plurals name="benchmark_deadline_seconds">
+        <item quantity="one">"%1$d সেকেন্ড"</item>
+        <item quantity="other">"%1$d সেকেন্ড"</item>
+    </plurals>
+    <plurals name="benchmark_time_budget">
+        <item quantity="one">"মোট ১৮০টি সময়সীমা %1$d ঘন্টা পর্যন্ত, এছাড়াও প্রচারণার প্রস্তুতি, শীতলীকরণ, রিচার্জ ও পুনরুদ্ধারের সময় যোগ হতে পারে।"</item>
+        <item quantity="other">"১৮০টি সময়সীমা মিলিয়ে সর্বোচ্চ %1$d ঘণ্টা, এছাড়া ক্যাম্পেইন প্রস্তুতি, ঠান্ডা হওয়া, রিচার্জ ও পুনরুদ্ধারের সময় লাগবে।"</item>
+    </plurals>
+    <plurals name="benchmark_cleanup_removed">
+        <item quantity="one">"%1$dটি মডেল ফাইল (%2$s) সরানো হয়েছে।"</item>
+        <item quantity="other">"%1$dটি মডেল ফাইল (%2$s) সরানো হয়েছে।"</item>
+    </plurals>
+</resources>

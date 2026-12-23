@@ -80,7 +80,7 @@ class RunService : Service() {
             deliverFrozenReplayStart(
                 hasForegroundWork = !activeRuns.isEmpty(),
                 requestId = intent.getStringExtra(EXTRA_FROZEN_REQUEST)?.takeIf(RunIdentity::valid),
-                promote = { startForeground(NOTIFICATION_ID, notification("Starting saved prompts")) },
+                promote = { startForeground(NOTIFICATION_ID, notification(nativeString(R.string.starting_saved_prompts))) },
                 take = FrozenReplayLaunch::take,
                 launch = ::startFrozen,
                 stopAttempt = { stopAttempt(startId) },
@@ -169,7 +169,7 @@ class RunService : Service() {
                     catchingOperation {
                         RunTemporaryStorage.sweep(applicationContext)
                         check(UnconfirmedForeground.reconcileBeforeStart(runtime)) {
-                            "A previous foreground worker is still unconfirmed."
+                            nativeString(R.string.a_previous_foreground_worker_is_still_unconfirmed, english = "A previous foreground worker is still unconfirmed.")
                         }
                         runtime.startFrozenReplayWithId(
                             requestId, request.packJson, request.configurationJson, request.expectedSizeBytes,
@@ -242,8 +242,8 @@ class RunService : Service() {
                         runCatching {
                             if (owner.frozen) {
                                 val status = FrozenReplayStatus.parse(runId, runtime.frozenReplayStatus(runId))
-                                val text = if (status.planned == 1) "Running a saved prompt"
-                                    else "Running saved prompts · ${status.completed}/${status.planned}"
+                                val text = if (status.planned == 1) nativeString(R.string.running_a_saved_prompt)
+                                    else nativeString(R.string.running_saved_prompts_value_value, status.completed, status.planned)
                                 status.workerActive to text
                             } else {
                                 val observation = runtime.observeRun(runId, cursor)
@@ -295,7 +295,7 @@ class RunService : Service() {
                 if (observer.failure.beginRecoveryIfDue()) {
                     UnconfirmedForeground.mark(owner)
                     observer.stopReading()
-                    notifyProgress(runId, "Checking unconfirmed worker")
+                    notifyProgress(runId, nativeString(R.string.checking_unconfirmed_worker))
                     // The native query does no journal/report reads and never
                     // waits for a native lock. A stale generation cannot pause
                     // a newer explicit Resume.
@@ -336,7 +336,7 @@ class RunService : Service() {
             stopAttempt(latestStartId)
         } else if (updateNotification) {
             val owner = checkNotNull(activeRuns.first())
-            val text = if (owner in frozenOwners) "Running saved prompts" else getString(R.string.notification_run_active)
+            val text = if (owner in frozenOwners) nativeString(R.string.running_saved_prompts) else getString(R.string.notification_run_active)
             startForeground(NOTIFICATION_ID, notification(text, owner))
         }
     }

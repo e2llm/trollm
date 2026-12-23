@@ -794,6 +794,14 @@ fn main() {
 
         let tc = android_toolchain(&target_triple);
 
+        // The ordinary Android release and its independent rebuild use the
+        // same revision, even if the enclosing Git repositories differ.
+        println!("cargo:rerun-if-env-changed=TROLLM_ANDROID_NATIVE_REVISION");
+        config.define(
+            "TROLLM_ANDROID_NATIVE_REVISION",
+            env::var("TROLLM_ANDROID_NATIVE_REVISION").unwrap_or_default(),
+        );
+
         // CMake cross-compile toolchain file + target platform/ABI selection.
         config.define(
             "CMAKE_TOOLCHAIN_FILE",
@@ -1081,7 +1089,8 @@ fn main() {
     config
         .profile(&profile)
         .very_verbose(std::env::var("CMAKE_VERBOSE").is_ok()) // Not verbose by default
-        .always_configure(false);
+        // Refresh the Android revision when reusing a local build directory.
+        .always_configure(matches!(target_os, TargetOs::Android));
 
     let build_dir = config.build();
 

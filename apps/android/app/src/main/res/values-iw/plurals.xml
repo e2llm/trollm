@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="library_models_count">
+        <item quantity="one">"%1$d מודל"</item>
+        <item quantity="two">"%1$d מודלים"</item>
+        <item quantity="other">"%1$d מודלים"</item>
+    </plurals>
+    <plurals name="saved_prompts_count">
+        <item quantity="one">"%1$d הנחיה שמורה"</item>
+        <item quantity="two">"%1$d הנחיות למודל שמורות"</item>
+        <item quantity="other">"%1$d הנחיות שמורות"</item>
+    </plurals>
+    <plurals name="readings_count">
+        <item quantity="one">"%1$d קריאה"</item>
+        <item quantity="two">"%1$d קריאות"</item>
+        <item quantity="other">"%1$d קריאות"</item>
+    </plurals>
+    <plurals name="benchmark_storage_missing">
+        <item quantity="one">"קבצים מאומתים חסרים: %1$s (%2$d בייט)"</item>
+        <item quantity="two">"קבצים מאומתים חסרים: %1$s (%2$d בייטים)"</item>
+        <item quantity="other">"קבצים מאומתים חסרים: %1$s (%2$d בייט)"</item>
+    </plurals>
+    <plurals name="benchmark_deadline_seconds">
+        <item quantity="one">"%1$d שנייה"</item>
+        <item quantity="two">"%1$d שניות"</item>
+        <item quantity="other">"%1$d שניות"</item>
+    </plurals>
+    <plurals name="benchmark_time_budget">
+        <item quantity="one">"180 תאריכי יעד שמסתכמים עד %1$d שעה, בתוספת הכנת הקמפיין, קירור, טעינה מחדש והתאוששות."</item>
+        <item quantity="two">"180 תאריכי יעד שמסתכמים עד %1$d שעות, בתוספת הכנת הקמפיין, קירור, טעינה מחדש והתאוששות."</item>
+        <item quantity="other">"180 תאריכי יעד שמסתכמים בעד %1$d שעות, בתוספת הכנת הקמפיין, קירור, טעינה מחדש והתאוששות."</item>
+    </plurals>
+    <plurals name="benchmark_cleanup_removed">
+        <item quantity="one">"הוסר קובץ מודל %1$d (%2$s)."</item>
+        <item quantity="two">"הוסרו %1$d קבצי מודל (%2$s)."</item>
+        <item quantity="other">"הוסרו %1$d קובצי מודל (%2$s)."</item>
+    </plurals>
+</resources>

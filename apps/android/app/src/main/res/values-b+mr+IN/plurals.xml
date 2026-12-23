@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="library_models_count">
+        <item quantity="one">"%1$d मॉडेल"</item>
+        <item quantity="other">"%1$d मॉडेल"</item>
+    </plurals>
+    <plurals name="saved_prompts_count">
+        <item quantity="one">"%1$d जतन केलेली मॉडेलसाठी सूचना"</item>
+        <item quantity="other">"%1$d जतन केलेल्या मॉडेलसाठी सूचना"</item>
+    </plurals>
+    <plurals name="readings_count">
+        <item quantity="one">"%1$d वाचन"</item>
+        <item quantity="other">"%1$d वाचने"</item>
+    </plurals>
+    <plurals name="benchmark_storage_missing">
+        <item quantity="one">"सत्यापित फाइल्स उपलब्ध नाहीत: %1$s (%2$d बाइट)"</item>
+        <item quantity="other">"सत्यापित फाइल्स उपलब्ध नाहीत: %1$s (%2$d बाइट)"</item>
+    </plurals>
+    <plurals name="benchmark_deadline_seconds">
+        <item quantity="one">"%1$d सेकंद"</item>
+        <item quantity="other">"%1$d सेकंद"</item>
+    </plurals>
+    <plurals name="benchmark_time_budget">
+        <item quantity="one">"180 समयमर्यादा एकत्रित %1$d तास, त्याशिवाय मोहिमेची तयारी, थंड होणे, पुन्हा चार्ज होणे आणि पुनर्प्राप्ती."</item>
+        <item quantity="other">"180 कालमर्यादा एकूण %1$d तासांपर्यंत, याव्यतिरिक्त मोहिमेची तयारी, थंड होणे, पुन्हा चार्ज करणे आणि पुनर्प्राप्ती."</item>
+    </plurals>
+    <plurals name="benchmark_cleanup_removed">
+        <item quantity="one">"%1$d मॉडेल फाइल (%2$s) काढली."</item>
+        <item quantity="other">"%1$d मॉडेल फाइल्स काढल्या (%2$s)."</item>
+    </plurals>
+</resources>

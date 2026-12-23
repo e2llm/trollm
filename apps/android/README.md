@@ -30,6 +30,10 @@ On a 64-bit device the ordinary APK includes the BitNet CPU engine alongside
 llama.cpp. The example and verified model download work through the regular
 flow library. [Run BitNet on Android](../../docs/BITNET.md#try-it-on-android)
 
+Choose **Benchmark this phone** in the library to prepare six pinned model
+configurations, run Summary-30 and save private measurements.
+[Run Summary-30](../../docs/SUMMARY-BENCHMARK-ANDROID.md)
+
 ## Work on the app
 
 Kotlin and Compose own the screens, Android downloads, encrypted credentials
@@ -199,7 +203,8 @@ sha256sum "$apk"
 
 For an F-Droid-style reproducibility check, use the exact public tag and
 the pinned tools above in a clean Linux environment without Android signing
-inputs. Save `app-release.apk`, `build-info.json` and `SHA256SUMS`
+inputs. The rehearsal uses Node.js 22.22.2 and npm, plus the
+`wasm32-unknown-unknown` target for the browser editor. Save `app-release.apk`, `build-info.json` and `SHA256SUMS`
 from that same release in a directory outside the checkout.
 [Verify those downloads and the upstream signing certificate](../../docs/INSTALL-ANDROID.md#verify-the-download).
 
@@ -218,9 +223,23 @@ PATH="$ANDROID_HOME/build-tools/36.0.0:$PATH" apksigcopier compare --unsigned \
   apps/android/app/build/outputs/apk/release/app-release-unsigned.apk
 ```
 
+The recipe defaults to the pinned Gradle wrapper. When a source scanner
+removes the wrapper files, set `TROLLM_GRADLE_EXECUTABLE=gradle` to use the
+builder's Gradle installation. The script verifies that it reports exactly
+Gradle 8.11.1 before starting the ordinary unsigned release commands.
+
+Release builds use the supplied source revision for native build metadata.
+Rust and CMake map local source and cache paths to stable labels so that
+the checkout location can change between builds. Use the pinned toolchain
+and a clean Cargo configuration. The release tasks set explicit compiler
+flags, preserving `CARGO_ENCODED_RUSTFLAGS` or, if absent, `RUSTFLAGS`.
+These take precedence over custom target and build flags in Cargo
+configuration files. Local overrides can change the APK.
+
 The [build script](../../scripts/android/rehearse_public_apk.sh) checks the
-starter archives and builds an unsigned APK with notices. It verifies its
-embedded revision, native libraries and APK alignment. The signature
+starter archives, builds and audits the browser assets and produces an
+unsigned APK with notices. It verifies the embedded revision, editor,
+Perfetto assets, native libraries and APK alignment. The signature
 comparison checks whether the rebuilt APK matches the signed upstream APK
 after copying its signature. Record the tag, builder tools and result for
 the specific release you checked.

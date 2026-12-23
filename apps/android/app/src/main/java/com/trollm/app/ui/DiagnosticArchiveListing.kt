@@ -1,5 +1,8 @@
 package com.trollm.app.ui
 
+import com.trollm.app.R
+import com.trollm.app.nativeString
+
 import com.trollm.app.catchingOperation
 
 internal sealed interface DiagnosticArchiveListing<out T> {
@@ -35,8 +38,8 @@ internal fun diagnosticArchiveMessages(
 ): List<String> = listOfNotNull(
     when (listing) {
         DiagnosticArchiveListing.InProgress -> if (captureKnown)
-            "Detailed archive files are available when the run pauses or ends." else null
-        DiagnosticArchiveListing.Failed -> "Could not list detailed archive files."
+            nativeString(R.string.detailed_archive_files_are_available_when_the, english = "Detailed archive files are available when the run pauses or ends.") else null
+        DiagnosticArchiveListing.Failed -> nativeString(R.string.could_not_list_detailed_archive_files, english = "Could not list detailed archive files.")
         else -> null
     },
     actionFeedback,

@@ -150,7 +150,7 @@ internal data class FrozenReplayUi(
     val saved: List<FrozenReplaySaved> = emptyList(),
     val export: FrozenReplayExport? = null,
     val exportPending: Boolean = false,
-    val message: String? = null,
+    val message: NativeMessage? = null,
 ) {
     val startAvailable: Boolean get() = !busy && saved.none { it.status?.workerActive == true }
 }
@@ -185,7 +185,7 @@ internal class FrozenReplayViewModel(private val application: Application) : And
     fun openCaptured(runId: String, eventSeq: ULong) {
         open(null)
         mutableUi.update { it.copy(capturedEventSeq = eventSeq) }
-        perform("This saved prompt could not be prepared. Check that the original model is still available.") {
+        perform(nativeMessage(R.string.this_saved_prompt_could_not_be_prepared)) {
             val prepared = runtime.prepareCapturedReplay(runId, eventSeq)
             val preview = FrozenReplayPreview.parse(runtime.previewFrozenReplay(prepared.packJson))
             val draft = FrozenReplayDraft(
@@ -202,7 +202,7 @@ internal class FrozenReplayViewModel(private val application: Application) : And
 
     fun importPack(uri: Uri) {
         val selection = mutableUi.value.selection ?: return
-        perform("Choose a valid saved prompt file (JSON, up to 1 MiB).") {
+        perform(nativeMessage(R.string.choose_a_valid_saved_prompt_file_json)) {
             require(uri.scheme == ContentResolver.SCHEME_CONTENT)
             val json = checkNotNull(application.contentResolver.openInputStream(uri)).use(::readFrozenPack)
             val preview = FrozenReplayPreview.parse(runtime.previewFrozenReplay(json))
@@ -210,7 +210,7 @@ internal class FrozenReplayViewModel(private val application: Application) : And
                 { current: FrozenReplayUi -> current.copy(draft = FrozenReplayDraft(json, preview)) }
             } else {
                 { current: FrozenReplayUi ->
-                    current.copy(message = "This file uses a different model. Select the matching model in Setup.")
+                    current.copy(message = nativeMessage(R.string.this_file_uses_a_different_model_select))
                 }
             }
         }
@@ -232,7 +232,7 @@ internal class FrozenReplayViewModel(private val application: Application) : And
             FrozenReplayStart(draft.json, model.configurationJson, model.expectedSizeBytes, draft.includeContent)
         }.getOrNull()
         if (request == null) {
-            mutableUi.update { it.copy(message = "Check the verified model and try again.") }
+            mutableUi.update { it.copy(message = nativeMessage(R.string.check_the_verified_model_and_try_again)) }
             return false
         }
         if (!FrozenReplayLaunch.enqueue(id, request)) return false
@@ -287,24 +287,24 @@ internal class FrozenReplayViewModel(private val application: Application) : And
         refreshed.isSuccess && mutableUi.value.saved.none { it.stale }
     }
 
-    fun cancel(id: String) = perform("Cancellation could not be confirmed. Check the rerun status.") {
+    fun cancel(id: String) = perform(nativeMessage(R.string.cancellation_could_not_be_confirmed_check_the)) {
         check(readStatus(id).canCancel)
         runtime.cancelFrozenReplay(id)
-        return@perform { it -> it.copy(message = "Cancellation requested.") }
+        return@perform { it -> it.copy(message = nativeMessage(R.string.cancellation_requested)) }
     }
 
-    fun delete(id: String) = perform("The rerun could not be deleted.", historyChanged = true) {
+    fun delete(id: String) = perform(nativeMessage(R.string.the_rerun_could_not_be_deleted), historyChanged = true) {
         runtime.deleteFrozenReplay(id)
         return@perform { current ->
             current.copy(
                 saved = current.saved.filterNot { it.id == id },
                 export = current.export?.takeUnless { it.runId == id },
-                message = "Rerun deleted from this device.",
+                message = nativeMessage(R.string.rerun_deleted_from_this_device),
             )
         }
     }
 
-    fun review(id: String, includeContent: Boolean) = perform("The rerun report could not be opened.") {
+    fun review(id: String, includeContent: Boolean) = perform(nativeMessage(R.string.the_rerun_report_could_not_be_opened)) {
         val status = readStatus(id)
         check(status.canInspect && (!includeContent || status.contentCaptured))
         val export = FrozenReplayExport.parse(id, includeContent, runtime.frozenReplayReport(id, includeContent))
@@ -328,10 +328,10 @@ internal class FrozenReplayViewModel(private val application: Application) : And
         val report = mutableUi.value.takeIf { it.exportPending }?.export ?: return
         mutableUi.update { it.copy(exportPending = false) }
         if (uri == null) return
-        perform("The rerun report could not be saved.") {
+        perform(nativeMessage(R.string.the_rerun_report_could_not_be_saved)) {
             require(uri.scheme == ContentResolver.SCHEME_CONTENT)
             checkNotNull(application.contentResolver.openOutputStream(uri, "wt")).use(report::writeTo)
-            return@perform { current -> current.copy(message = "Rerun report saved.") }
+            return@perform { current -> current.copy(message = nativeMessage(R.string.rerun_report_saved)) }
         }
     }
 
@@ -339,17 +339,17 @@ internal class FrozenReplayViewModel(private val application: Application) : And
 
     fun openPerfetto(id: String) = runtime.openFrozenPerfetto(id)
 
-    fun savePerfetto(id: String, uri: Uri) = perform("The Perfetto trace could not be saved.") {
+    fun savePerfetto(id: String, uri: Uri) = perform(nativeMessage(R.string.the_perfetto_trace_could_not_be_saved)) {
         require(uri.scheme == ContentResolver.SCHEME_CONTENT)
         saveTraceFile(application, uri) { runtime.openFrozenPerfetto(id) }
-        return@perform { current -> current.copy(message = "Perfetto trace saved.") }
+        return@perform { current -> current.copy(message = nativeMessage(R.string.perfetto_trace_saved)) }
     }
 
     private fun readStatus(id: String): FrozenReplayStatus =
         FrozenReplayStatus.parse(id, runtime.frozenReplayStatus(id))
 
     private fun perform(
-        failure: String,
+        failure: NativeMessage,
         historyChanged: Boolean = false,
         effect: () -> (FrozenReplayUi) -> FrozenReplayUi,
     ) {

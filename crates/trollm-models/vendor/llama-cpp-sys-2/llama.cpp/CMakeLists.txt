@@ -2,6 +2,20 @@ cmake_minimum_required(VERSION 3.14...3.28) # for add_link_options and implicit 
 project("llama.cpp" C CXX)
 include(CheckIncludeFileCXX)
 
+if(TROLLM_ANDROID_NATIVE_REVISION)
+    # The parent may be the private checkout, a source export or an F-Droid clone.
+    # Record the actual revision supplied to the APK, not the enclosing Git HEAD.
+    set(LLAMA_BUILD_COMMIT "${TROLLM_ANDROID_NATIVE_REVISION}")
+    set(LLAMA_BUILD_NUMBER 0)
+    set(GIT_EXE OFF) # ggml must not replace the explicit revision.
+    # GGML_ASSERT embeds __FILE__ even in stripped release libraries.
+    add_compile_options("-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=llama.cpp"
+                        "-ffile-prefix-map=${CMAKE_CURRENT_BINARY_DIR}=llama-build")
+    if(CMAKE_ANDROID_NDK)
+        add_compile_options("-ffile-prefix-map=${CMAKE_ANDROID_NDK}=android-ndk")
+    endif()
+endif()
+
 option(TROLLM_BITNET_I2S "Enable the Microsoft 2B4T I2_S CPU pilot" OFF)
 if(TROLLM_BITNET_I2S)
     add_compile_definitions(TROLLM_BITNET_I2S)

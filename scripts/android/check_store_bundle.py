@@ -21,6 +21,7 @@ spec = importlib.util.spec_from_file_location('apk_check', HERE.parent / 'check-
 apk_check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(apk_check)
 from release_version import read_version
+from android.check_apk_locales import locale_contract, verify_packaged_locales
 
 BUNDLETOOL_VERSION = '1.18.3'
 BUNDLETOOL_SHA256 = 'a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29'
@@ -100,11 +101,19 @@ def check_split_manifest(base, aapt):
     return {**result, 'minSdk': 33, 'targetSdk': 36}
 
 
+def require_language_resources_in_base(config):
+    dimensions = config.get('optimizations', {}).get('splitsConfig', {}).get('splitDimension', [])
+    language = [entry for entry in dimensions if entry.get('value') == 'LANGUAGE']
+    if len(language) != 1 or language[0].get('negate') is not True:
+        raise ValueError('Bundle config must disable language splits for offline language selection')
+
+
 def verify(bundle, bundletool, aapt, zipalign, notices, source_revision=None, native_apk=None):
     source_digest = apk_check.sha256_file(bundle)
     if apk_check.sha256_file(bundletool) != BUNDLETOOL_SHA256:
         raise ValueError('bundletool JAR differs from the pinned public artifact')
     verify_original(bundle)
+    expected_locales = locale_contract()
     same_native = None
     if native_apk is not None:
         apk_digest = apk_check.sha256_file(native_apk)
@@ -112,15 +121,19 @@ def verify(bundle, bundletool, aapt, zipalign, notices, source_revision=None, na
             'apkSha256': apk_digest,
             'matchingLibraries': compare_packaged_native(native_apk, bundle),
         }
+        if expected_locales:
+            same_native['verifiedNativeLocales'] = verify_packaged_locales(native_apk, aapt, expected_locales)
         if apk_check.sha256_file(native_apk) != apk_digest:
             raise ValueError('APK changed during native library verification')
     java = ['java', '-Xmx1024m', '-jar', str(bundletool)]
     pinned_bundle = f'--bundle={bundle.absolute()}'
     tool([*java, 'validate', pinned_bundle], 'AAB validation')
-    config = tool([*java, 'dump', 'config', pinned_bundle], 'AAB config inspection')
-    native = json.loads(config).get('optimizations', {}).get('uncompressNativeLibraries', {})
+    config = json.loads(tool([*java, 'dump', 'config', pinned_bundle], 'AAB config inspection'))
+    native = config.get('optimizations', {}).get('uncompressNativeLibraries', {})
     if native.get('enabled') is not True or native.get('alignment') != 'PAGE_ALIGNMENT_16K':
         raise ValueError('Bundle config must request uncompressed PAGE_ALIGNMENT_16K native libraries')
+    if expected_locales:
+        require_language_resources_in_base(config)
     with TemporaryDirectory(prefix='trollm-bundle-rehearsal-') as directory:
         staging = Path(directory)
         keystore = staging / 'disposable.p12'
@@ -165,6 +178,9 @@ def verify(bundle, bundletool, aapt, zipalign, notices, source_revision=None, na
             'verifiedSplits': list(sorted(splits)),
             'embeddedSourceRevision': source_revision,
         }
+        if expected_locales:
+            report['baseNativeLocales'] = verify_packaged_locales(base, aapt, expected_locales)
+            report['languageSplitsDisabled'] = True
     if same_native is not None:
         report['sharedNativeOutputs'] = same_native
     if apk_check.sha256_file(bundle) != source_digest:

@@ -8,6 +8,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class EmbeddedContentTest {
+    @Test fun only_the_affected_emulator_requests_the_canvas_renderer() {
+        assertEquals("$TRACE_URL#canvas2d", traceViewerUrl("ranchu"))
+        for (hardware in listOf("qcom", "tensor", "", "unknown", "ranchu-other")) {
+            assertEquals(TRACE_URL, traceViewerUrl(hardware))
+        }
+    }
+
     @Test fun provider_factory_and_partial_configuration_failures_are_contained() {
         var failures = 0
         val disposed = mutableListOf<String>()

@@ -261,7 +261,10 @@ For a managed installation supply a pinned worker image to the optional
 [receiver sidecar](../../../deploy/helm/trollm/README.md). The
 [Containerfile](Containerfile) pins a Linux/amd64 Alpine CPython 3.12 base,
 signed Alpine security updates by package checksum, and the exact
-[41-wheel musllinux lock](requirements-musllinux-amd64.txt).
+[42-wheel musllinux lock](requirements-musllinux-amd64.txt). The worker
+uses [mlflow-skinny 3.19.0](https://pypi.org/project/mlflow-skinny/3.19.0/)
+with its multipart dependency. Updating the worker leaves the tracking
+server and its database unchanged.
 
 Use the scoped CI build context or prepare those same files locally. The
 container installs wheels with mandatory SHA-256 matching and verifies

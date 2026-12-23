@@ -8,6 +8,17 @@ import check_store_bundle as check
 
 
 class StoreBundleTests(unittest.TestCase):
+    def test_language_dimension_must_be_explicitly_disabled(self):
+        def config(dimensions):
+            return {'optimizations': {'splitsConfig': {'splitDimension': dimensions}}}
+
+        dimension = {'value': 'LANGUAGE', 'negate': True}
+        check.require_language_resources_in_base(config([{'value': 'ABI'}, dimension]))
+        for dimensions in ([], [{'value': 'LANGUAGE'}], [{'value': 'LANGUAGE', 'negate': False}],
+                           [dimension, dimension]):
+            with self.subTest(dimensions=dimensions), self.assertRaisesRegex(ValueError, 'disable language splits'):
+                check.require_language_resources_in_base(config(dimensions))
+
     def test_original_bundle_requires_full_ordinary_native_set_and_no_signatures(self):
         with tempfile.TemporaryDirectory() as folder:
             bundle = Path(folder) / 'ordinary.aab'

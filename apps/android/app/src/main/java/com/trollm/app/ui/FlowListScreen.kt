@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,10 +36,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -70,6 +74,9 @@ import com.trollm.app.flowSetupOverrideStore
 import com.trollm.app.historyEntries
 import com.trollm.app.libraryFlows
 import com.trollm.app.operationError
+import com.trollm.app.NativeMessage
+import com.trollm.app.nativeMessage
+import com.trollm.app.nativeString
 import java.text.DateFormat
 import java.util.Date
 import kotlin.coroutines.EmptyCoroutineContext
@@ -98,6 +105,7 @@ internal fun FlowListScreen(
     onGenieProfile: (() -> Unit)? = null,
     onSingleFlow: (() -> Unit)? = null,
     onFrozenReplay: (() -> Unit)? = null,
+    onBenchmark: (() -> Unit)? = null,
     onCreateFlow: (() -> Unit)? = null,
     onPersonalWorkspace: (() -> Unit)? = null,
     onEditRevision: ((String, String) -> Unit)? = null,
@@ -112,8 +120,8 @@ internal fun FlowListScreen(
     var libraryIssues by remember { mutableStateOf<List<PersonalLibraryIssue>>(emptyList()) }
     var exportRevision by remember { mutableStateOf<PersonalRevision?>(null) }
     var recoveryBusy by remember { mutableStateOf(false) }
-    var recoveryMessage by remember { mutableStateOf<String?>(null) }
-    var revisionDialog by remember { mutableStateOf<String?>(null) }
+    var recoveryMessage by remember { mutableStateOf<NativeMessage?>(null) }
+    var revisionDialog by rememberSaveable { mutableStateOf<String?>(null) }
     val revisionScope = rememberCoroutineScope()
     var selecting by remember { mutableStateOf(false) }
     val activeCatalog = remember(catalog, revisions) {
@@ -125,14 +133,15 @@ internal fun FlowListScreen(
     var error by remember { mutableStateOf<UiError?>(null) }
     var historyErrors by remember { mutableStateOf<Map<String, UiError>>(emptyMap()) }
     var details by remember { mutableStateOf<LibraryDetails?>(null) }
-    var showDataInfo by remember { mutableStateOf(false) }
-    var showAbout by remember { mutableStateOf(false) }
-    val history = remember(runIds, summaries, titles) { historyEntries(runIds, summaries, titles) }
+    var showDataInfo by rememberSaveable { mutableStateOf(false) }
+    var showAbout by rememberSaveable { mutableStateOf(false) }
+    val configuration = LocalConfiguration.current
+    val history = remember(runIds, summaries, titles, configuration.locales) { historyEntries(runIds, summaries, titles) }
     val currentRun = remember(history, summaries) { featuredLibraryRun(history, summaries) }
     val featuredFlow = activeCatalog.firstOrNull { it.starter == BundledStarter.TEXT_SUMMARY }.takeIf { currentRun == null }
     val otherFlows = activeCatalog.filterNot { it == featuredFlow }
     val pastRuns = history.filterNot { it.id == currentRun?.id }
-    val dateFormat = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+    val dateFormat = remember(configuration.locales) { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, configuration.locales[0]) }
 
     val saveRecovery = rememberLauncherForActivityResult(remember { CreateLocalEvidenceDocument("application/x-tar") }) { uri ->
         val selected = exportRevision
@@ -140,7 +149,7 @@ internal fun FlowListScreen(
         if (uri != null && selected == null) {
             val appContext = context.applicationContext
             Dispatchers.IO.dispatch(EmptyCoroutineContext, Runnable { ToolRecordingZip.removeIncompleteDestination(appContext, uri) })
-            recoveryMessage = "The revision save could not continue after reopening. Select the revision and save again."
+            recoveryMessage = nativeMessage(R.string.the_revision_save_could_not_continue_after)
         }
         if (uri != null && selected != null) {
             recoveryBusy = true
@@ -155,7 +164,7 @@ internal fun FlowListScreen(
                         } finally { if (!complete) ToolRecordingZip.removeIncompleteDestination(context, uri) }
                     }
                 }
-                recoveryMessage = if (result.isSuccess) "Verified revision saved." else "The revision could not be recovered. Keep the original installed data."
+                recoveryMessage = if (result.isSuccess) nativeMessage(R.string.verified_revision_saved) else nativeMessage(R.string.the_revision_could_not_be_recovered_keep)
                 recoveryBusy = false
             }
         }
@@ -202,7 +211,7 @@ internal fun FlowListScreen(
                 catchingOperation { runtime.runSummary(id) }
                     .onFailure { failure ->
                         val diagnostic = operationError(UiOperation.READ_HISTORY, failure)
-                        failures[id] = diagnostic.copy(details = "Run $id\n${diagnostic.details.orEmpty()}")
+                        failures[id] = diagnostic.copy(details = nativeString(R.string.run_value_value, id, diagnostic.details.orEmpty()))
                     }
                     .getOrNull()?.let { id to it }
             }.toMap()
@@ -232,25 +241,25 @@ internal fun FlowListScreen(
         val choices = revisions.filter { it.flowId == id }.sortedByDescending { it.version }
         AlertDialog(
             onDismissRequest = { if (!selecting) revisionDialog = null },
-            title = { Text("Installed revisions") },
+            title = { Text(nativeString(R.string.installed_revisions)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("The active revision appears in your library and receives shared text. Saved runs keep their original revision.")
+                    Text(nativeString(R.string.the_active_revision_appears_in_your_library))
                     for (revision in choices) {
                         val entry = catalog.firstOrNull { it.flow.sha256 == revision.flowSha256 } ?: continue
                         Text(entry.title, fontWeight = FontWeight.Bold)
-                        Text("Version " + revision.version + " · " + revision.installationSha256.take(12) +
-                            if (revision.active) " · Active" else "")
+                        Text(nativeString(if (revision.active) R.string.library_revision_version_active else R.string.library_revision_version_pin,
+                            revision.version, revision.installationSha256.take(12)))
                         entry.defaults?.models?.values?.firstOrNull()?.let { Text(it.label) }
                         TextButton(enabled = !selecting, onClick = {
                             revisionDialog = null
                             onRunFlow(entry.flow)
-                        }) { Text("Open this revision") }
+                        }) { Text(nativeString(R.string.open_this_revision)) }
                         if (onEditRevision != null) TextButton(enabled = !selecting, onClick = {
                             revisionDialog = null
                             onEditRevision(revision.flowSha256, revision.installationSha256)
-                        }) { Text("Edit this revision") }
-                        if (!revision.active) SecondaryAction("Make active", enabled = !selecting, onClick = {
+                        }) { Text(nativeString(R.string.edit_this_revision)) }
+                        if (!revision.active) SecondaryAction(nativeString(R.string.make_active), enabled = !selecting, onClick = {
                             selecting = true
                             revisionScope.launch {
                                 catchingOperation {
@@ -266,9 +275,12 @@ internal fun FlowListScreen(
                     }
                 }
             },
-            confirmButton = { TextButton(enabled = !selecting, onClick = { revisionDialog = null }) { Text("Done") } },
+            confirmButton = { TextButton(enabled = !selecting, onClick = { revisionDialog = null }) { Text(nativeString(R.string.done)) } },
         )
     }
+
+    var showLanguage by rememberSaveable { mutableStateOf(false) }
+    if (showLanguage) LanguagePicker { showLanguage = false }
 
     if (showAbout) AboutTrollmDialog { showAbout = false }
     if (showDataInfo) {
@@ -280,25 +292,43 @@ internal fun FlowListScreen(
                     Text(stringResource(R.string.data_info_storage))
                     Text(stringResource(R.string.data_info_connections))
                     Text(stringResource(R.string.data_info_export))
+                    Text(stringResource(R.string.report_warning_body))
+                    Text(stringResource(R.string.report_about_data))
+                    TextButton(onClick = {
+                        val url = android.net.Uri.parse("https://trollm.im/privacy/#android")
+                        try {
+                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, url))
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            android.widget.Toast.makeText(context, url.toString(), android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }) { Text(stringResource(R.string.report_policy)) }
                 }
             },
-            confirmButton = { TextButton(onClick = { showDataInfo = false }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { showDataInfo = false }) { Text(nativeString(R.string.close)) } },
         )
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         LibraryToolbar(themeMode, onChooseTheme) {
-            ActionMenu("Manage flows", leadingIcon = R.drawable.ic_tune) { dismiss ->
+            ActionMenu(nativeString(R.string.settings), leadingIcon = R.drawable.ic_language) { dismiss ->
+                DropdownMenuItem(
+                    text = { Text(nativeString(R.string.language)) },
+                    leadingIcon = { BoardGlyph(R.drawable.ic_language) },
+                    onClick = { dismiss(); showLanguage = true },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
+            }
+            ActionMenu(nativeString(R.string.manage_flows), leadingIcon = R.drawable.ic_tune) { dismiss ->
                 if (onCreateFlow != null) DropdownMenuItem(
-                    text = { Text("Create from example") }, onClick = { dismiss(); onCreateFlow() },
+                    text = { Text(nativeString(R.string.create_from_example)) }, onClick = { dismiss(); onCreateFlow() },
                     modifier = Modifier.heightIn(min = 48.dp),
                 )
                 if (onPersonalWorkspace != null) DropdownMenuItem(
-                    text = { Text("Send to phone") }, onClick = { dismiss(); onPersonalWorkspace() },
+                    text = { Text(nativeString(R.string.send_to_phone)) }, onClick = { dismiss(); onPersonalWorkspace() },
                     modifier = Modifier.heightIn(min = 48.dp),
                 )
                 DropdownMenuItem(
-                    text = { Text("Import flow file") },
+                    text = { Text(nativeString(R.string.import_flow_file)) },
                     onClick = {
                         dismiss()
                         onInstall()
@@ -306,7 +336,7 @@ internal fun FlowListScreen(
                     modifier = Modifier.heightIn(min = 48.dp),
                 )
                 DropdownMenuItem(
-                    text = { Text("Connections") },
+                    text = { Text(nativeString(R.string.connections_dc273)) },
                     onClick = {
                         dismiss()
                         onConnections()
@@ -314,12 +344,12 @@ internal fun FlowListScreen(
                     modifier = Modifier.heightIn(min = 48.dp),
                 )
                 if (onFrozenReplay != null) DropdownMenuItem(
-                    text = { Text("Prompt reruns") },
+                    text = { Text(nativeString(R.string.prompt_reruns)) },
                     onClick = { dismiss(); onFrozenReplay() },
                     modifier = Modifier.heightIn(min = 48.dp),
                 )
                 if (onSingleFlow != null) DropdownMenuItem(
-                    text = { Text("Single-flow mode") },
+                    text = { Text(nativeString(R.string.single_flow_mode)) },
                     onClick = { dismiss(); onSingleFlow() },
                     modifier = Modifier.heightIn(min = 48.dp),
                 )
@@ -328,15 +358,15 @@ internal fun FlowListScreen(
                     onClick = { dismiss(); showDataInfo = true },
                     modifier = Modifier.heightIn(min = 48.dp),
                 )
-                DropdownMenuItem(text = { Text("About trollm") }, onClick = { dismiss(); showAbout = true },
+                DropdownMenuItem(text = { Text(nativeString(R.string.about_trollm)) }, onClick = { dismiss(); showAbout = true },
                     modifier = Modifier.heightIn(min = 48.dp))
                 if (onGenieProfile != null) DropdownMenuItem(
-                    text = { Text("Genie device profile") },
+                    text = { Text(nativeString(R.string.genie_device_profile)) },
                     onClick = { dismiss(); onGenieProfile() },
                     modifier = Modifier.heightIn(min = 48.dp),
                 )
                 DropdownMenuItem(
-                    text = { Text("Moray source") },
+                    text = { Text(nativeString(R.string.moray_source)) },
                     onClick = {
                         dismiss()
                         onMoray()
@@ -350,11 +380,16 @@ internal fun FlowListScreen(
             contentPadding = PaddingValues(top = 12.dp, bottom = 20.dp),
         ) {
             item(key = "library-title") {
-                Text("Flow library", style = MaterialTheme.typography.displaySmall,
+                Text(nativeString(R.string.flow_library), style = MaterialTheme.typography.displaySmall,
                     modifier = Modifier.padding(bottom = 12.dp).semantics { heading() })
             }
             if (onCreateFlow != null) item(key = "create-flow") {
-                SecondaryAction("Create from example", onClick = onCreateFlow)
+                SecondaryAction(nativeString(R.string.create_from_example), onClick = onCreateFlow,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
+            }
+            if (onBenchmark != null) item(key = "summary-benchmark") {
+                SecondaryAction(stringResource(R.string.report_benchmark), onClick = onBenchmark,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp))
             }
             currentRun?.let { entry ->
                 item(key = "featured-run") {
@@ -363,11 +398,11 @@ internal fun FlowListScreen(
                         kind = stringResource(R.string.library_current_run),
                         glyph = R.drawable.ic_history,
                         title = entry.flowTitle,
-                        action = "View run",
+                        action = nativeString(R.string.view_run),
                         onOpen = { onOpenRun(entry.id) },
                         onDetails = { details = entry.details(onOpenRun) },
                     ) {
-                        StatusBadge(entry.status.removeSuffix(" · Resume"), cardTone)
+                        StatusBadge(entry.badge, cardTone)
                         HistoryTime(entry, dateFormat)
                     }
                 }
@@ -375,24 +410,24 @@ internal fun FlowListScreen(
             error?.let { diagnostic -> item { OperationError(diagnostic) } }
             if (libraryIssues.isNotEmpty()) item(key = "recovery") {
                 ContentCard {
-                    SectionHeading("Personal revision recovery")
-                    Text("Some personal revisions need recovery. Other flows and existing run history remain available.")
+                    SectionHeading(nativeString(R.string.personal_revision_recovery))
+                    Text(nativeString(R.string.some_personal_revisions_need_recovery_other_flows))
                     libraryIssues.forEach { issue ->
-                        Text("Project ${issue.flowId}")
+                        Text(nativeString(R.string.project_value, issue.flowId))
                         Text(issue.message, style = MaterialTheme.typography.bodySmall)
                         issue.recoverableRevisions.forEach { revision ->
-                            SecondaryAction("Save version ${revision.version} · ${revision.installationSha256.take(10)}…",
+                            SecondaryAction(nativeString(R.string.save_version_value_value, revision.version, revision.installationSha256.take(10)),
                                 enabled = !recoveryBusy && exportRevision == null,
                                 onClick = {
                                     exportRevision = revision
                                     catchingOperation { saveRecovery.launch("recovered-${revision.installationSha256.take(12)}.tar") }
-                                        .onFailure { exportRevision = null; recoveryMessage = "The file picker could not open. Try again." }
+                                        .onFailure { exportRevision = null; recoveryMessage = nativeMessage(R.string.the_file_picker_could_not_open_try) }
                                 })
                         }
                     }
                 }
             }
-            recoveryMessage?.let { message -> item { Text(message) } }
+            recoveryMessage?.let { message -> item { Text(message.text()) } }
             featuredFlow?.let { entry ->
                 item(key = "featured-flow") {
                     FeaturedCard(
@@ -401,7 +436,7 @@ internal fun FlowListScreen(
                         title = entry.title,
                         description = entry.description,
                         withPortrait = true,
-                        action = "Open flow",
+                        action = nativeString(R.string.open_flow),
                         onOpen = { onRunFlow(entry.flow) },
                         onDetails = { details = entry.details(onRunFlow) },
                     ) { FlowMetadata(entry, textColor = BoardMuted, iconColor = LedLime) }
@@ -410,24 +445,24 @@ internal fun FlowListScreen(
             if (featuredFlow == null || otherFlows.isNotEmpty()) {
                 item {
                     LibrarySection(
-                        if (featuredFlow == null) "Installed flows" else "Other installed flows",
+                        if (featuredFlow == null) nativeString(R.string.installed_flows) else nativeString(R.string.other_installed_flows),
                         spaced = currentRun != null || featuredFlow != null,
                         icon = R.drawable.ic_flow_graph,
                     )
                 }
             }
             if (flowsLoading) {
-                item { LibraryMessage("Loading flows…", announce = true) }
+                item { LibraryMessage(nativeString(R.string.loading_flows), announce = true) }
             } else if (flowsLoaded && catalog.isEmpty()) {
-                item { LibraryMessage("No installed flows. Use Manage flows to import a flow file.") }
+                item { LibraryMessage(nativeString(R.string.no_installed_flows_use_manage_flows_to)) }
             } else if (!flowsLoaded) {
-                item { LibraryMessage("Flows could not be loaded.") }
+                item { LibraryMessage(nativeString(R.string.flows_could_not_be_loaded)) }
             }
             items(otherFlows, key = { "flow:${it.flow.sha256}" }) { entry ->
                 LibraryRow(
                     title = entry.title,
                     glyph = flowGlyph(entry.starter),
-                    onOpenLabel = "Open flow",
+                    onOpenLabel = nativeString(R.string.open_flow),
                     onOpen = { onRunFlow(entry.flow) },
                     onDetails = { details = entry.details(onRunFlow) },
                 ) {
@@ -435,32 +470,32 @@ internal fun FlowListScreen(
                     FlowMetadata(entry)
                     revisions.firstOrNull { it.active && it.flowSha256 == entry.flow.sha256 }?.let { revision ->
                         TextButton(onClick = { revisionDialog = revision.flowId }) {
-                            Text("Version " + revision.version + " · Revisions")
+                            Text(nativeString(R.string.library_revision_version_revisions, revision.version))
                         }
                     }
                 }
             }
-            item { LibrarySection("Run history", spaced = true, icon = R.drawable.ic_history) }
+            item { LibrarySection(nativeString(R.string.run_history), spaced = true, icon = R.drawable.ic_history) }
             combineUiErrors(*historyErrors.values.toTypedArray())?.let { diagnostic ->
                 item { OperationError(diagnostic) }
             }
             if (historyLoading) {
-                item { LibraryMessage("Loading run history…", announce = true) }
+                item { LibraryMessage(nativeString(R.string.loading_run_history), announce = true) }
             } else if (history.isEmpty()) {
-                item { LibraryMessage("Your runs appear here after you start a flow.") }
+                item { LibraryMessage(nativeString(R.string.your_runs_appear_here_after_you_start)) }
             } else if (pastRuns.isEmpty()) {
-                item { LibraryMessage("Your current run is shown above.") }
+                item { LibraryMessage(nativeString(R.string.your_current_run_is_shown_above)) }
             }
             items(pastRuns, key = { "run:${it.id}" }) { entry ->
                 LibraryRow(
                     title = entry.flowTitle,
                     glyph = R.drawable.ic_history,
-                    onOpenLabel = "View run",
+                    onOpenLabel = nativeString(R.string.view_run),
                     onOpen = { onOpenRun(entry.id) },
                     onDetails = { details = entry.details(onOpenRun) },
                 ) {
                     HistoryTime(entry, dateFormat)
-                    StatusBadge(entry.status.removeSuffix(" · Resume"), entry.tone)
+                    StatusBadge(entry.badge, entry.tone)
                 }
             }
         }
@@ -471,12 +506,9 @@ internal fun FlowListScreen(
             title = { Text(selected.title) },
             text = {
                 SelectionContainer {
-                    Text(
-                        selected.metadata,
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                    )
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        selected.metadata.forEach { (label, value) -> TechnicalField(label.text(), value) }
+                    }
                 }
             },
             confirmButton = {
@@ -486,10 +518,10 @@ internal fun FlowListScreen(
                         selected.onOpen()
                     },
                     modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text(selected.openLabel) }
+                ) { Text(selected.openLabel.text()) }
             },
             dismissButton = {
-                TextButton(onClick = { details = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Done") }
+                TextButton(onClick = { details = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text(nativeString(R.string.done)) }
             },
         )
     }
@@ -497,8 +529,8 @@ internal fun FlowListScreen(
 
 private data class LibraryDetails(
     val title: String,
-    val metadata: String,
-    val openLabel: String,
+    val metadata: List<Pair<NativeMessage, String>>,
+    val openLabel: NativeMessage,
     val onOpen: () -> Unit,
 )
 
@@ -506,19 +538,25 @@ private fun LibraryFlow.details(onOpen: (FlowInfo) -> Unit): LibraryDetails {
     val selected = flow.copy()
     return LibraryDetails(
         title = title,
-        metadata = "Version ${selected.version}\nFlow ID: ${selected.id}\nFlow SHA-256: ${selected.sha256}",
-        openLabel = "Open flow",
+        metadata = listOf(
+            nativeMessage(R.string.technical_version) to selected.version.toString(),
+            nativeMessage(R.string.technical_flow_id) to selected.id,
+            nativeMessage(R.string.technical_flow_sha256) to selected.sha256,
+        ),
+        openLabel = nativeMessage(R.string.open_flow, english = "Open flow"),
         onOpen = { onOpen(selected) },
     )
 }
 
 private fun RunHistoryEntry.details(onOpen: (String) -> Unit) = LibraryDetails(
     title = flowTitle,
-    metadata = "Run ID: $id" + (flowId?.let { "\nFlow ID: $it" } ?: ""),
-    openLabel = "View run",
+    metadata = listOfNotNull(nativeMessage(R.string.technical_run_id) to id,
+        flowId?.let { nativeMessage(R.string.technical_flow_id) to it }),
+    openLabel = nativeMessage(R.string.view_run, english = "View run"),
     onOpen = { onOpen(id) },
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LibraryToolbar(themeMode: ThemeMode, onChooseTheme: (ThemeMode) -> Unit, actions: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
@@ -530,14 +568,14 @@ private fun LibraryToolbar(themeMode: ThemeMode, onChooseTheme: (ThemeMode) -> U
                         fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black)
                 }
             }
-            if (maxWidth < (294 * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp) {
+            if (maxWidth < (550 * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween) {
                         brand()
                         ThemePicker(themeMode, onChooseTheme)
                     }
-                    actions()
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp), maxItemsInEachRow = 2) { actions() }
                 }
             } else {
                 Row(Modifier.fillMaxWidth().heightIn(min = 52.dp),
@@ -594,7 +632,7 @@ private fun FeaturedCard(
                 BoardGlyph(glyph, Modifier.size(18.dp), tint = LedLime)
                 Text(kind, style = MaterialTheme.typography.labelMedium, color = LedLime,
                     modifier = Modifier.weight(1f))
-                DetailsButton("Details for $title", onDetails)
+                DetailsButton(nativeString(R.string.details_for_value, title), onDetails)
             }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val showArt = withPortrait && maxWidth >= (248 * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp
@@ -644,7 +682,7 @@ private fun LibraryRow(
                 }
                 content()
             }
-            DetailsButton("Details for $title", onDetails)
+            DetailsButton(nativeString(R.string.details_for_value, title), onDetails)
         }
     }
 }
@@ -674,6 +712,6 @@ private fun FlowFact(glyph: Int, text: String, textColor: Color, iconColor: Colo
 
 @Composable
 private fun HistoryTime(entry: RunHistoryEntry, dateFormat: DateFormat) {
-    val time = entry.startedAtMs?.let { "Started ${dateFormat.format(Date(it))}" } ?: "Start time unavailable"
+    val time = entry.startedAtMs?.let { nativeString(R.string.started_value, dateFormat.format(Date(it))) } ?: nativeString(R.string.start_time_unavailable)
     Text(time, style = MaterialTheme.typography.bodyMedium)
 }

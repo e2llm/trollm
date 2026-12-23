@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="library_models_count">
+        <item quantity="one">"%1$d model"</item>
+        <item quantity="other">"%1$d model"</item>
+    </plurals>
+    <plurals name="saved_prompts_count">
+        <item quantity="one">"%1$d kaydedilmiş istem"</item>
+        <item quantity="other">"%1$d kaydedilmiş istem"</item>
+    </plurals>
+    <plurals name="readings_count">
+        <item quantity="one">"%1$d okuma"</item>
+        <item quantity="other">"%1$d okuma"</item>
+    </plurals>
+    <plurals name="benchmark_storage_missing">
+        <item quantity="one">"Eksik doğrulanmış dosyalar: %1$s (%2$d bayt)"</item>
+        <item quantity="other">"Eksik doğrulanmış dosyalar: %1$s (%2$d bayt)"</item>
+    </plurals>
+    <plurals name="benchmark_deadline_seconds">
+        <item quantity="one">"%1$d saniye"</item>
+        <item quantity="other">"%1$d saniye"</item>
+    </plurals>
+    <plurals name="benchmark_time_budget">
+        <item quantity="one">"180 son tarih toplamda %1$d saate kadar sürer; kampanyanın hazırlanması, soğutma, şarj etme ve kurtarma ayrıca zaman alır."</item>
+        <item quantity="other">"180 son tarih toplamda %1$d saate kadar sürer; kampanyanın hazırlanması, soğutma, şarj etme ve kurtarma ayrıca zaman alır."</item>
+    </plurals>
+    <plurals name="benchmark_cleanup_removed">
+        <item quantity="one">"%1$d model dosyası kaldırıldı (%2$s)."</item>
+        <item quantity="other">"%1$d model dosyası kaldırıldı (%2$s)."</item>
+    </plurals>
+</resources>

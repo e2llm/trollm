@@ -56,9 +56,9 @@ object StructuredInput {
         fields.forEach { field ->
             val value = values[field.key].orEmpty().trim()
             val message = when {
-                field.required && value.isBlank() -> "${field.label} is required."
-                value.codePointCount(0, value.length) > field.maxLength -> "${field.label} must be at most ${field.maxLength} characters."
-                value.isNotEmpty() && field.kind == "url" && !validUrl(value) -> "${field.label} must be an HTTP or HTTPS URL with a host and no embedded credentials."
+                field.required && value.isBlank() -> nativeString(R.string.value_is_required, field.label, english = "%1\$s is required.")
+                value.codePointCount(0, value.length) > field.maxLength -> nativeString(R.string.value_must_be_at_most_value_characters, field.label, field.maxLength, english = "%1\$s must be at most %2\$s characters.")
+                value.isNotEmpty() && field.kind == "url" && !validUrl(value) -> nativeString(R.string.value_must_be_an_http_or_https, field.label, english = "%1\$s must be an HTTP or HTTPS URL with a host and no embedded credentials.")
                 else -> null
             }
             if (message != null) errors[field.key] = message
@@ -68,12 +68,12 @@ object StructuredInput {
 
     fun serialize(fields: List<StructuredInputField>, values: Map<String, String>, legacyText: String): String {
         if (fields.isEmpty()) return legacyText
-        require(errors(fields, values).isEmpty()) { "Check the input fields before starting." }
+        require(errors(fields, values).isEmpty()) { nativeString(R.string.check_the_input_fields_before_starting, english = "Check the input fields before starting.") }
         val json = JSONObject()
         fields.forEach { json.put(it.key, values[it.key].orEmpty().trim()) }
         val serialized = json.toString()
         require(serialized.toByteArray(Charsets.UTF_8).size <= MAX_JSON_BYTES) {
-            "Combined input is too large. Shorten the text and try again."
+            nativeString(R.string.combined_input_is_too_large_shorten_the, english = "Combined input is too large. Shorten the text and try again.")
         }
         return serialized
     }

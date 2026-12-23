@@ -17,6 +17,8 @@ internal class EmbeddedWebHost(context: Context) : FrameLayout(context) {
             try { removeView(view) } finally { close(view) }
         }
         val child = prepareEmbeddedResource(create, { view ->
+            // Embedded editor and Perfetto keep their own published direction.
+            view.layoutDirection = View.LAYOUT_DIRECTION_LTR
             addView(view, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             start(view)
         }, dispose, { if (!released) failed() })

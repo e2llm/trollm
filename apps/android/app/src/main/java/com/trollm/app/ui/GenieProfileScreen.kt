@@ -1,5 +1,10 @@
 package com.trollm.app.ui
 
+import com.trollm.app.R
+import com.trollm.app.NativeMessage
+import com.trollm.app.nativeMessage
+import com.trollm.app.nativeString
+
 import android.content.Context
 import android.util.AtomicFile
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -39,7 +44,7 @@ internal fun GenieProfileScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var profile by remember { mutableStateOf<GenieProfile?>(null) }
     var pending by remember { mutableStateOf<GenieProfile?>(null) }
-    var status by remember { mutableStateOf<String?>(null) }
+    var status by remember { mutableStateOf<NativeMessage?>(null) }
     var busy by remember { mutableStateOf(false) }
     var configureReceiver by remember { mutableStateOf(false) }
     var receiver by remember { mutableStateOf(DeviceDiagnostics.receiver(context)) }
@@ -66,8 +71,8 @@ internal fun GenieProfileScreen(onBack: () -> Unit) {
                     }
                 }.onSuccess {
                     pending = it
-                    status = "Choose the original Genie profile JSON to verify the recorded SHA-256."
-                }.onFailure { status = "The selected envelope is invalid or belongs to a different device configuration." }
+                    status = nativeMessage(R.string.choose_the_original_genie_profile_json_to)
+                }.onFailure { status = nativeMessage(R.string.the_selected_envelope_is_invalid_or_belongs) }
                 busy = false
             }
         }
@@ -96,8 +101,8 @@ internal fun GenieProfileScreen(onBack: () -> Unit) {
                     pending = null
                     profile = selected
                     uploadedSha = null
-                    status = "Verified and saved on this device."
-                }.onFailure { status = "The original profile could not be verified or saved." }
+                    status = nativeMessage(R.string.verified_and_saved_on_this_device)
+                }.onFailure { status = nativeMessage(R.string.the_original_profile_could_not_be_verified) }
                 busy = false
             }
         }
@@ -109,18 +114,18 @@ internal fun GenieProfileScreen(onBack: () -> Unit) {
                 withContext(Dispatchers.IO) {
                     checkNotNull(context.contentResolver.openOutputStream(uri, "w")).use { it.write(selected.bytes) }
                 }
-            }.fold({ "Profile saved." }, { "Profile could not be saved." })
+            }.fold({ nativeMessage(R.string.profile_saved) }, { nativeMessage(R.string.profile_could_not_be_saved) })
         }
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ScreenHeader("Genie device profile", onBack = onBack)
+        ScreenHeader(nativeString(R.string.genie_device_profile), onBack = onBack)
         ContentCard {
-            Text("Import the verified Genie/QAIRT envelope and original profiler JSON from this phone configuration.")
-            SecondaryAction("Choose verified envelope", enabled = !busy, onClick = { envelope.launch(arrayOf("*/*")) })
+            Text(nativeString(R.string.import_the_verified_genie_qairt_envelope_and))
+            SecondaryAction(nativeString(R.string.choose_verified_envelope), enabled = !busy, onClick = { envelope.launch(arrayOf("*/*")) })
             if (pending != null) PrimaryAction(
-                "Verify original profile", enabled = !busy, onClick = { original.launch(arrayOf("*/*")) },
+                nativeString(R.string.verify_original_profile), enabled = !busy, onClick = { original.launch(arrayOf("*/*")) },
             )
             profile?.let { saved ->
                 Text("Qualcomm Genie · HTP", style = MaterialTheme.typography.titleMedium)
@@ -131,21 +136,21 @@ internal fun GenieProfileScreen(onBack: () -> Unit) {
                     Text("${name.replace('-', ' ')} · ${metric.get("value")} ${metric.getString("unit")}")
                 }
                 TechnicalDetails(saved.document.toString(2))
-                SecondaryAction("Save file", enabled = !busy, onClick = { save.launch("trollm-genie-device-profile.json") })
-                SecondaryAction("Share profile", enabled = !busy, onClick = {
+                SecondaryAction(nativeString(R.string.save_file), enabled = !busy, onClick = { save.launch("trollm-genie-device-profile.json") })
+                SecondaryAction(nativeString(R.string.share_profile), enabled = !busy, onClick = {
                     scope.launch {
                         catchingOperation {
                             val share = withContext(Dispatchers.IO) { DeviceDiagnostics.shareIntent(context, saved.bytes) }
                             context.startActivity(share)
-                        }.onFailure { status = "Profile could not be shared." }
+                        }.onFailure { status = nativeMessage(R.string.profile_could_not_be_shared) }
                     }
                 })
-                SecondaryAction("Configure evidence receiver", enabled = !busy, onClick = { configureReceiver = true })
-                if (receiver.isNotBlank()) SecondaryAction("Send profile…", enabled = !busy, onClick = { confirm = "store" })
-                if (uploadedSha != null) SecondaryAction("Queue MLflow metrics…", enabled = !busy, onClick = { confirm = "mlflow" })
-                SecondaryAction("Delete saved profile", enabled = !busy, destructive = true, onClick = { confirm = "delete" })
+                SecondaryAction(nativeString(R.string.configure_evidence_receiver), enabled = !busy, onClick = { configureReceiver = true })
+                if (receiver.isNotBlank()) SecondaryAction(nativeString(R.string.send_profile), enabled = !busy, onClick = { confirm = "store" })
+                if (uploadedSha != null) SecondaryAction(nativeString(R.string.queue_mlflow_metrics), enabled = !busy, onClick = { confirm = "mlflow" })
+                SecondaryAction(nativeString(R.string.delete_saved_profile), enabled = !busy, destructive = true, onClick = { confirm = "delete" })
             }
-            status?.let { Text(it) }
+            status?.let { Text(it.text()) }
         }
     }
 
@@ -156,11 +161,11 @@ internal fun GenieProfileScreen(onBack: () -> Unit) {
         val destination = receiver
         AlertDialog(
             onDismissRequest = { confirm = null },
-            title = { Text(when (action) { "store" -> "Send profile?"; "mlflow" -> "Queue MLflow metrics?"; else -> "Delete profile?" }) },
+            title = { Text(when (action) { "store" -> nativeString(R.string.send_profile_61366); "mlflow" -> nativeString(R.string.queue_mlflow_metrics_3e884); else -> nativeString(R.string.delete_profile) }) },
             text = { Text(when (action) {
-                "store" -> "Send the reviewed Qualcomm profile to $destination."
-                "mlflow" -> "Ask $destination to publish the vendor metrics to its configured MLflow experiment."
-                else -> "Remove this device’s saved copy."
+                "store" -> nativeString(R.string.send_the_reviewed_qualcomm_profile_to_value, destination)
+                "mlflow" -> nativeString(R.string.ask_value_to_publish_the_vendor_metrics, destination)
+                else -> nativeString(R.string.remove_this_device_s_saved_copy)
             }) },
             confirmButton = {
                 TextButton(enabled = !busy, onClick = {
@@ -182,13 +187,13 @@ internal fun GenieProfileScreen(onBack: () -> Unit) {
                                 profile = null
                                 uploadedSha = null
                             }
-                            status = when (action) { "store" -> "Profile stored."; "mlflow" -> "Delivery queued."; else -> "Saved profile removed." }
-                        } else status = "The profile action could not be completed."
+                            status = when (action) { "store" -> nativeMessage(R.string.profile_stored); "mlflow" -> nativeMessage(R.string.delivery_queued); else -> nativeMessage(R.string.saved_profile_removed) }
+                        } else status = nativeMessage(R.string.the_profile_action_could_not_be_completed)
                         busy = false
                     }
-                }) { Text("Confirm") }
+                }) { Text(nativeString(R.string.confirm)) }
             },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text(nativeString(R.string.cancel)) } },
         )
     }
 }

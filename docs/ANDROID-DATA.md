@@ -22,6 +22,40 @@ to Android’s recipient grant. A later explicit run cleans up expired scratch.
 A saved file stays in the location you chose, and recipients control any
 copies they keep.
 
+## Report an answer
+
+In 2.5.0, choose **Report this answer** next to a generated result.
+Select the relevant passage, remove private details, pick a reason and
+add a note if useful. Review the exact excerpt, reason, note, receipt
+ID and recipient before choosing **Send report**. No account is required.
+Discarding a draft sends nothing. If delivery is uncertain, retry the
+same report explicitly. The app keeps the same receipt ID for that retry.
+
+The report goes to insitu support over HTTPS. The app never automatically
+attaches the prompt, full run, tool payloads, trace, model files or an
+account. Review the excerpt carefully because a generated answer can
+repeat private input. Save the receipt ID for a follow-up.
+[Android privacy policy](https://trollm.im/privacy/#android)
+
+## Compare a benchmark privately
+
+[Summary-30](SUMMARY-BENCHMARK-ANDROID.md) runs locally after the six
+model files have been prepared. Saving measurements creates a document
+where you choose. It includes a random campaign ID, software build,
+coarse device information, attempts and measurements. It omits prompt
+and answer text, their hashes, logs, credentials and hardware identifiers.
+
+Open **Compare runs** in Camp. You can compare privately without an
+account. The browser can fetch the public timing reference without
+sending your file. You can also compare two local files. A different
+test method or time limit can change what the figures mean.
+
+If invited to contribute, inspect the private submission separately.
+Publishing requires your approval of the public fields and a support
+review. A public measurement can be downloaded by anyone. Withdrawal
+can stop future access through Bench. Copies others already saved
+cannot be recalled.
+
 ## If background progress stops updating
 
 In 2.3.0 the foreground service retried failed progress reads with increasing

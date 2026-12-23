@@ -1234,12 +1234,19 @@ collections have independent hard limits. Missing/oversized values stop rather
 than truncate. [Child-return contracts](amazon-generalization/G2-CONTRACT.md)
 define the shape, persistence boundaries and exact caps.
 
-Android screen/service now use `observe_run(run_id, from_seq)`: a bounded
-disposable live view with batch cursor and omission indicator. Cold views
-strictly reconstruct once and are bounded/evictable; explicit inactive
-`invalidate_observation` requests revalidation. Existing `poll_status` and
-`tail_events` still strictly read the authoritative journal. Neither view nor
-metrics can authorize dispatch or change conservative recovery.
+The Android screen, foreground service and desktop API use
+`observe_run(run_id, from_seq)` to read a bounded batch of events, the next
+cursor and an indication of any gap in the retained events. A live reader
+can wait for events without blocking Resume or holding the worker’s phase
+lock. At shutdown the worker marks itself inactive and releases the phase
+lock before clearing its event buffer. If the worker stops while a reader
+waits, the reader checks for a replacement worker or reconstructs the
+saved events and final report. This preserves the caller’s cursor.
+
+Inactive views are rebuilt once and held in a bounded cache until eviction,
+new work or an explicit `invalidate_observation` request. The strict
+`poll_status` and `tail_events` paths still read the authoritative journal.
+Neither a view nor measurements can authorize dispatch or change recovery.
 
 Optional timing/correlation fields identify worker epoch, dispatch attempt and
 call across main/proxy observations. Failure observations do not masquerade as

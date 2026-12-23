@@ -11,8 +11,14 @@ class BundleInputTest {
         val bytes = "abc".toByteArray()
         val savedPin = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         BundleInput.verifySelection(bytes, savedPin)
-        assertThrows(IllegalArgumentException::class.java) { BundleInput.verifySelection(byteArrayOf(), savedPin) }
-        assertThrows(IllegalArgumentException::class.java) { BundleInput.verifySelection(bytes, null) }
+        val mismatch = assertThrows(NativeValidationException::class.java) {
+            BundleInput.verifySelection(byteArrayOf(), savedPin)
+        }
+        assertEquals(R.string.the_file_differs_from_the_reviewed_candidate, mismatch.presentation.id)
+        val missing = assertThrows(NativeValidationException::class.java) {
+            BundleInput.verifySelection(bytes, null)
+        }
+        assertEquals(R.string.choose_the_file_again_to_confirm_its, missing.presentation.id)
         BundleInput.verifySelection(bytes, "")
     }
 

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="library_models_count">
+        <item quantity="one">"%1$d modelo"</item>
+        <item quantity="many">"%1$d modelos"</item>
+        <item quantity="other">"%1$d modelos"</item>
+    </plurals>
+    <plurals name="saved_prompts_count">
+        <item quantity="one">"%1$d instrução salva"</item>
+        <item quantity="many">"%1$d prompts salvos"</item>
+        <item quantity="other">"%1$d instruções salvas"</item>
+    </plurals>
+    <plurals name="readings_count">
+        <item quantity="one">"%1$d leitura"</item>
+        <item quantity="many">"%1$d leituras"</item>
+        <item quantity="other">"%1$d leituras"</item>
+    </plurals>
+    <plurals name="benchmark_storage_missing">
+        <item quantity="one">"Arquivos verificados ausentes: %1$s (%2$d byte)"</item>
+        <item quantity="many">"Arquivos verificados ausentes: %1$s (%2$d bytes)"</item>
+        <item quantity="other">"Arquivos verificados ausentes: %1$s (%2$d bytes)"</item>
+    </plurals>
+    <plurals name="benchmark_deadline_seconds">
+        <item quantity="one">"%1$d segundo"</item>
+        <item quantity="many">"%1$d segundos"</item>
+        <item quantity="other">"%1$d segundos"</item>
+    </plurals>
+    <plurals name="benchmark_time_budget">
+        <item quantity="one">"180 prazos totalizam até %1$d hora, além do preparo da campanha, resfriamento, recarga e recuperação."</item>
+        <item quantity="many">"180 prazos totalizam até %1$d horas, além do preparo da campanha, resfriamento, recarga e recuperação."</item>
+        <item quantity="other">"180 tempos limite totalizam até %1$d horas, além da preparação da campanha, resfriamento, recarga e recuperação."</item>
+    </plurals>
+    <plurals name="benchmark_cleanup_removed">
+        <item quantity="one">"%1$d arquivo de modelo removido (%2$s)."</item>
+        <item quantity="many">"%1$d arquivos de modelo removidos (%2$s)."</item>
+        <item quantity="other">"%1$d arquivos de modelo removidos (%2$s)."</item>
+    </plurals>
+</resources>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="library_models_count">
+        <item quantity="one">"%1$d मॉडल"</item>
+        <item quantity="other">"%1$d मॉडल"</item>
+    </plurals>
+    <plurals name="saved_prompts_count">
+        <item quantity="one">"%1$d सेव किया गया मॉडल के लिए निर्देश"</item>
+        <item quantity="other">"%1$d सेव किए गए मॉडल के लिए निर्देश"</item>
+    </plurals>
+    <plurals name="readings_count">
+        <item quantity="one">"%1$d रीडिंग"</item>
+        <item quantity="other">"%1$d रीडिंग"</item>
+    </plurals>
+    <plurals name="benchmark_storage_missing">
+        <item quantity="one">"सत्यापित फ़ाइलें मौजूद नहीं हैं: %1$s (%2$d बाइट)"</item>
+        <item quantity="other">"सत्यापित फ़ाइलें मौजूद नहीं हैं: %1$s (%2$d बाइट)"</item>
+    </plurals>
+    <plurals name="benchmark_deadline_seconds">
+        <item quantity="one">"%1$d सेकंड"</item>
+        <item quantity="other">"%1$d सेकंड"</item>
+    </plurals>
+    <plurals name="benchmark_time_budget">
+        <item quantity="one">"180 डेडलाइन कुल %1$d घंटे तक, साथ ही कैंपेन की तैयारी, कूलिंग, रिचार्ज और रिकवरी।"</item>
+        <item quantity="other">"180 समय-सीमाएँ कुल मिलाकर %1$d घंटे तक, साथ ही कैंपेन की तैयारी, ठंडा होने, रीचार्ज और रिकवरी का समय।"</item>
+    </plurals>
+    <plurals name="benchmark_cleanup_removed">
+        <item quantity="one">"%1$d मॉडल फ़ाइल (%2$s) हटाई गई।"</item>
+        <item quantity="other">"%1$d मॉडल फ़ाइलें हटाई गईं (%2$s)।"</item>
+    </plurals>
+</resources>

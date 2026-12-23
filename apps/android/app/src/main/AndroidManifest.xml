@@ -11,7 +11,16 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- AndroidX uses this compatibility permission only below API 33.
+         On all supported devices the platform enforces receiver export flags.
+         Redeclaring the old signature permission would block signer rotation. -->
+    <permission android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" tools:node="remove" />
+    <uses-permission android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" tools:node="remove" />
+
     <application
+        android:name=".TrollmApplication"
+        android:localeConfig="@xml/locales_config"
+        android:supportsRtl="true"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
@@ -49,11 +58,12 @@
             </intent-filter>
         </activity>
 
-        <!-- Keep the live Perfetto session through rotation and resizing.
-             Compose and embedded views handle the new window dimensions. -->
+        <!-- Keep editor drafts and the live Perfetto session open through
+             resizing, language and text size changes. Compose receives the
+             new configuration and reflows the native controls. -->
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|locale|layoutDirection|fontScale"
             android:launchMode="singleTask"
             android:exported="true">
             <intent-filter>
@@ -103,6 +113,10 @@
              Rust-side threads inside trollm-core. -->
         <service
             android:name=".RunService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <service
+            android:name=".SummaryBenchmarkService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
     </application>

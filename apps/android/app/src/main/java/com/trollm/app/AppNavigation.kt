@@ -2,7 +2,7 @@ package com.trollm.app
 
 import uniffi.trollm_uniffi.FlowInfo
 
-enum class AppPage { LIBRARY, FLOW, CONNECTIONS, IMPORT, MORAY, GENIE_PROFILE, FROZEN_REPLAY, EDITOR, PERSONAL_WORKSPACE }
+enum class AppPage { LIBRARY, FLOW, CONNECTIONS, IMPORT, MORAY, GENIE_PROFILE, FROZEN_REPLAY, EDITOR, PERSONAL_WORKSPACE, BENCHMARK }
 
 /** Navigation is passive. A flow keeps its UI state while visiting Connections. */
 data class AppNavigation(

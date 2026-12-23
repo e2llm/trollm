@@ -3,9 +3,10 @@ package com.trollm.app
 import java.net.URI
 import org.json.JSONObject
 
-fun FlowSetup.modelDisplayLabel(slot: String, defaults: FlowSetup): String =
-    if (models.getValue(slot).sha256 != defaults.models.getValue(slot).sha256) "$slot (custom model)"
-    else defaults.models.getValue(slot).label
+fun FlowSetup.modelDisplayLabel(slot: String, defaults: FlowSetup, localize: Boolean = false): String =
+    if (models.getValue(slot).sha256 != defaults.models.getValue(slot).sha256) {
+        nativeString(R.string.review_custom_model, slot, english = "%1\$s (custom model)", englishOnly = !localize)
+    } else defaults.models.getValue(slot).label
 
 /** Safe, human-readable comparison of the reviewed bundle and saved model setup. */
 internal data class ModelSettingChange(val label: String, val reviewed: String, val effective: String)
@@ -21,11 +22,11 @@ internal data class ReviewedModelChange(
 )
 
 private fun modelSourceLabel(model: ModelRequirement): String {
-    if (model.requiresLocalFile) return "Local GGUF file"
+    if (model.requiresLocalFile) return nativeString(R.string.review_local_gguf_file, english = "Local GGUF file")
     // URLs may carry credentials in paths or query parameters. Show only
     // the validated scheme, hostname and port, never the complete URL.
     val uri = URI(model.url)
-    val host = uri.host ?: return "HTTPS model source"
+    val host = uri.host ?: return nativeString(R.string.https_model_source, english = "HTTPS model source")
     val port = if (uri.port != -1 && uri.port != 443) ":${uri.port}" else ""
     return "https://$host$port"
 }
@@ -38,27 +39,27 @@ internal fun reviewedModelChanges(pinned: FlowSetup, effective: FlowSetup): List
             if (reviewed.url != model.url) {
                 val before = modelSourceLabel(reviewed)
                 val after = modelSourceLabel(model)
-                add(ModelSettingChange("Model source", before,
-                    if (before == after) "$after (URL changed)" else after))
+                add(ModelSettingChange(nativeString(R.string.model_source, english = "Model source"), before,
+                    if (before == after) nativeString(R.string.value_url_changed, after, english = "%1\$s (URL changed)") else after))
             }
             if (reviewed.sizeBytes != model.sizeBytes) add(ModelSettingChange(
-                "File size", "${reviewed.sizeBytes} bytes", "${model.sizeBytes} bytes",
+                nativeString(R.string.file_size, english = "File size"), nativeString(R.string.value_bytes, reviewed.sizeBytes, english = "%1\$s bytes"), nativeString(R.string.value_bytes, model.sizeBytes, english = "%1\$s bytes"),
             ))
             if (reviewed.engine != model.engine) add(ModelSettingChange(
-                "Engine", reviewed.engine.displayName, model.engine.displayName,
+                nativeString(R.string.review_model_engine, english = "Engine"), reviewed.engine.displayName, model.engine.displayName,
             ))
             if (reviewed.ctx != model.ctx) add(ModelSettingChange(
-                "Context", "${reviewed.ctx} tokens", "${model.ctx} tokens",
+                nativeString(R.string.context_window_tokens, english = "Context window (tokens)"), reviewed.ctx.toString(), model.ctx.toString(),
             ))
             if (reviewed.temperature != model.temperature) add(ModelSettingChange(
-                "Temperature", reviewed.temperature.toString(), model.temperature.toString(),
+                nativeString(R.string.temperature, english = "Temperature"), reviewed.temperature.toString(), model.temperature.toString(),
             ))
             if (reviewed.topP != model.topP) add(ModelSettingChange(
-                "Top P", reviewed.topP.toString(), model.topP.toString(),
+                nativeString(R.string.top_p, english = "Top P"), reviewed.topP.toString(), model.topP.toString(),
             ))
         }
         ReviewedModelChange(
-            slot, reviewed.label, effective.modelDisplayLabel(slot, pinned),
+            slot, reviewed.label, effective.modelDisplayLabel(slot, pinned, localize = true),
             reviewed.sha256, model.sha256, modelSourceLabel(model), changes,
         )
     }
@@ -93,17 +94,17 @@ data class FlowSetupOverrides(
     val connections: Map<String, String> = emptyMap(),
 ) {
     fun applyTo(defaults: FlowSetup): FlowSetup {
-        require(models.keys.all { it in defaults.models } && connections.keys.all { it in defaults.connections }) {
-            "Saved settings refer to a model or connection no longer declared by this flow. Restore defaults."
-        }
+        requireNative(models.keys.all { it in defaults.models } && connections.keys.all { it in defaults.connections },
+            R.string.saved_settings_refer_to_a_model_or,
+            english = "Saved settings refer to a model or connection no longer declared by this flow. Restore defaults.")
         return defaults.copy(
             models = defaults.models.mapValues { (slot, model) -> models[slot]?.applyTo(model) ?: model },
             connections = defaults.connections.mapValues { (name, connection) ->
                 val override = connections[name] ?: return@mapValues connection
                 if (connection.isAnonymous) {
-                    require(ConnectionInput.canonicalEndpoint(override) == ConnectionInput.canonicalEndpoint(connection.url)) {
-                        "Use the endpoint declared by this flow for $name. Restore defaults."
-                    }
+                    requireNative(ConnectionInput.canonicalEndpoint(override) == ConnectionInput.canonicalEndpoint(connection.url),
+                        R.string.use_the_endpoint_declared_by_this_flow, name,
+                        english = "Use the endpoint declared by this flow for %1\$s. Restore defaults.")
                     connection
                 } else {
                     connection.copy(url = override.also(::validateSetupUrl))
@@ -195,10 +196,10 @@ class FlowSetupOverrideStore(
 
     fun save(flowSha: String, defaults: FlowSetup, effective: FlowSetup) {
         val overrides = FlowSetupOverrides.between(defaults, effective)
-        check(write(key(flowSha), overrides.toJson())) { "Could not save advanced settings." }
+        check(write(key(flowSha), overrides.toJson())) { nativeString(R.string.could_not_save_advanced_settings, english = "Could not save advanced settings.") }
     }
 
     fun restore(flowSha: String) {
-        check(write(key(flowSha), null)) { "Could not restore default settings." }
+        check(write(key(flowSha), null)) { nativeString(R.string.could_not_restore_default_settings, english = "Could not restore default settings.") }
     }
 }

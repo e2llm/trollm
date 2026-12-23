@@ -344,12 +344,25 @@ impl PhaseObserver {
     }
 }
 
-/// Optional numeric observations for a single invocation. A fresh value must
-/// be used per call. Uninstrumented adapters leave measurements absent.
+/// Optional local context parameters for explicitly pinned measurements.
+#[derive(Debug, Clone, Copy)]
+pub struct LocalContextOptions {
+    pub threads: i32,
+    pub batch_threads: i32,
+    pub batch_tokens: u32,
+    pub micro_batch_tokens: u32,
+}
+
+/// Optional numeric observations and host-owned controls for one invocation.
+/// A fresh value must be used per call. Uninstrumented adapters leave measurements absent.
 #[derive(Debug, Default)]
 #[non_exhaustive]
 pub struct ModelCallTiming {
     pub observer: PhaseObserver,
+    /// Optional worker stop signal, checked cooperatively around native work.
+    /// The caller determines whether the result is an interrupted attempt.
+    pub cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    pub local_context: Option<LocalContextOptions>,
     /// Native generate entry to the first sampled non-EOG token, excluding
     /// outer loading and holds. This overlaps the normal phase measurements.
     pub first_sampled_token_ms: Option<u64>,
@@ -359,6 +372,12 @@ pub trait ModelSlot: Send {
     /// Digest of the locally verified weights loaded by this slot, if known.
     fn verified_weight_sha256(&self) -> Option<&str> {
         None
+    }
+
+    /// The template used for a local call, for hosts that need to verify
+    /// an exact tokenizer configuration before generation.
+    fn local_chat_template(&self) -> Result<String> {
+        anyhow::bail!("local chat template unavailable")
     }
 
     /// A hosted service receives a bounded output allowance. It reports actual

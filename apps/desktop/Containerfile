@@ -40,6 +40,7 @@ COPY apps/desktop/server/ apps/desktop/server/
 COPY apps/flow-review/server/Cargo.toml apps/flow-review/server/Cargo.toml
 RUN mkdir -p apps/flow-review/server/src && touch apps/flow-review/server/src/main.rs
 COPY flows/starters/browser-summary/setup.json flows/starters/browser-summary/setup.json
+COPY flows/starters/text-summary/prompts/minimal-summary.md flows/starters/text-summary/prompts/minimal-summary.md
 COPY flows/diagnostics/hardware-model-check/hardware-model-check.tar flows/diagnostics/hardware-model-check/references.json flows/diagnostics/hardware-model-check/
 COPY scripts/make_flow_review_notices.py scripts/
 COPY scripts/android/make_apk_notices.py scripts/android/

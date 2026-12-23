@@ -59,11 +59,11 @@ internal object ShareDraftStore {
         val directory = directory(context, id)
         val root = root(context)
         require(Files.isDirectory(root.toPath(), NOFOLLOW_LINKS) &&
-            Files.isDirectory(directory.toPath(), NOFOLLOW_LINKS)) { "Shared files are no longer available." }
+            Files.isDirectory(directory.toPath(), NOFOLLOW_LINKS)) { nativeString(R.string.shared_files_are_no_longer_available, english = "Shared files are no longer available.") }
         val current = active[id]
         if (current == null) {
             active[id] = requireNotNull(acquireOsLock(File(directory, LEASE))) {
-                "Shared files could not be reserved."
+                nativeString(R.string.shared_files_could_not_be_reserved, english = "Shared files could not be reserved.")
             }
         } else current.references++
         return Closeable { release(id) }
@@ -87,7 +87,7 @@ internal object ShareDraftStore {
         val count = Files.newDirectoryStream(root.toPath()).use { stream ->
             stream.iterator().asSequence().take(MAX_DRAFTS).count()
         }
-        check(count < MAX_DRAFTS) { "Shared draft storage is full. Start a run to reclaim unused drafts." }
+        check(count < MAX_DRAFTS) { nativeString(R.string.shared_draft_storage_is_full_start_a, english = "Shared draft storage is full. Start a run to reclaim unused drafts.") }
         val id = UUID.randomUUID().toString()
         val directory = directory(context, id)
         check(directory.mkdir() && File(directory, LEASE).createNewFile())
@@ -134,14 +134,14 @@ internal object ShareDraftStore {
             var remaining = target.mapping.maxBytes
             val items = incoming.items.mapIndexed { index, item ->
                 val asset = requireNotNull(context.contentResolver.openAssetFileDescriptor(item.uri, "r")) {
-                    "The sending app no longer grants access to a shared file."
+                    nativeString(R.string.the_sending_app_no_longer_grants_access, english = "The sending app no longer grants access to a shared file.")
                 }
                 asset.use {
                     val expected = asset.declaredLength
-                    require(expected < 0 || expected in 1..remaining) { "A shared file exceeds the flow’s size limit." }
+                    require(expected < 0 || expected in 1..remaining) { nativeString(R.string.a_shared_file_exceeds_the_flow_s, english = "A shared file exceeds the flow’s size limit.") }
                     val targetFile = File(directory, "$index.bin")
                     val copied = asset.createInputStream().use { input -> copy(input, targetFile, item.mime, remaining) }
-                    require(expected < 0 || expected == copied.size) { "A shared file was incomplete." }
+                    require(expected < 0 || expected == copied.size) { nativeString(R.string.a_shared_file_was_incomplete, english = "A shared file was incomplete.") }
                     remaining -= copied.size
                     copied
                 }
@@ -158,7 +158,7 @@ internal object ShareDraftStore {
                 output.write(manifest)
                 output.fd.sync()
             }
-            check(temporary.renameTo(File(directory, MANIFEST))) { "Could not save the shared file receipt." }
+            check(temporary.renameTo(File(directory, MANIFEST))) { nativeString(R.string.could_not_save_the_shared_file_receipt, english = "Could not save the shared file receipt.") }
             val reference = MessageDigest.getInstance("SHA-256").digest(manifest).hex()
             return Staged(ShareDraft(target.mapping.input, reference, id, installation), lease)
         } catch (failure: Throwable) {
@@ -173,15 +173,15 @@ internal object ShareDraftStore {
         var total = 0L
         FileOutputStream(file).use { output ->
             while (true) {
-                if (Thread.currentThread().isInterrupted) throw InterruptedException("Shared file copy cancelled.")
+                if (Thread.currentThread().isInterrupted) throw InterruptedException(nativeString(R.string.shared_file_copy_cancelled, english = "Shared file copy cancelled."))
                 val read = input.read(buffer, 0, minOf(buffer.size.toLong(), limit - total + 1).toInt())
                 if (read < 0) break
-                require(read > 0 && total + read <= limit) { "A shared file exceeds the flow’s size limit." }
+                require(read > 0 && total + read <= limit) { nativeString(R.string.a_shared_file_exceeds_the_flow_s, english = "A shared file exceeds the flow’s size limit.") }
                 total += read
                 digest.update(buffer, 0, read)
                 output.write(buffer, 0, read)
             }
-            require(total > 0) { "A shared file was empty." }
+            require(total > 0) { nativeString(R.string.a_shared_file_was_empty, english = "A shared file was empty.") }
             output.fd.sync()
         }
         return Item(mime, total, digest.digest().hex())
@@ -192,7 +192,7 @@ internal object ShareDraftStore {
         val manifest = File(directory, MANIFEST)
         require(Files.isRegularFile(manifest.toPath(), NOFOLLOW_LINKS) && manifest.length() in 1L..16_384L)
         val bytes = manifest.readBytes()
-        require(MessageDigest.getInstance("SHA-256").digest(bytes).hex() == draft.value) { "Shared file information changed." }
+        require(MessageDigest.getInstance("SHA-256").digest(bytes).hex() == draft.value) { nativeString(R.string.shared_file_information_changed, english = "Shared file information changed.") }
         val items = JSONObject(bytes.toString(Charsets.UTF_8)).getJSONArray("items")
         require(items.length() in 1..FlowSharing.MAX_FILE_ITEMS)
         return (0 until items.length()).map { index ->

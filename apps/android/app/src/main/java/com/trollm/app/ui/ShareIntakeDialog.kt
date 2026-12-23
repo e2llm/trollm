@@ -1,5 +1,8 @@
 package com.trollm.app.ui
 
+import com.trollm.app.R
+import com.trollm.app.nativeString
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
@@ -26,7 +29,7 @@ internal fun ShareIntakeDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Open shared input") },
+        title = { Text(nativeString(R.string.open_shared_input)) },
         text = {
             Column(
                 Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
@@ -34,28 +37,28 @@ internal fun ShareIntakeDialog(
             ) {
                 when {
                     error != null -> Text(error)
-                    busy -> Text("Saving shared files…")
-                    incoming == null -> Text("This share could not be read.")
-                    matches == null -> Text("Checking installed flows…")
-                    matches.isEmpty() -> Text("No available flow accepts this share.")
+                    busy -> Text(nativeString(R.string.saving_shared_files))
+                    incoming == null -> Text(nativeString(R.string.this_share_could_not_be_read))
+                    matches == null -> Text(nativeString(R.string.checking_installed_flows))
+                    matches.isEmpty() -> Text(nativeString(R.string.no_available_flow_accepts_this_share))
                     else -> {
                         if (incoming is IncomingShare.Files) {
-                            Text("Choose a flow to copy the shared files into private storage for review.")
+                            Text(nativeString(R.string.choose_a_flow_to_copy_the_shared))
                         } else {
-                            Text("Choose a flow to review the input before starting a run.")
+                            Text(nativeString(R.string.choose_a_flow_to_review_the_input))
                         }
                         matches.forEach { target ->
                             TextButton(onClick = { onSelect(target) }) {
                                 Column {
                                     Text(target.setup.title)
                                     if (matches.count { it.setup.title == target.setup.title } > 1) {
-                                        Text("Version ${target.flow.version} · ${target.flow.sha256.take(12)}",
+                                        Text(nativeString(R.string.version_value_value, target.flow.version, target.flow.sha256.take(12)),
                                             style = MaterialTheme.typography.bodySmall)
                                     }
                                     if (target.usesRemote) {
                                         val connections = target.setup.connections.keys.joinToString()
-                                            .ifEmpty { "configured remote tools" }
-                                        Text("Uses $connections after Start run.", style = MaterialTheme.typography.bodySmall)
+                                            .ifEmpty { nativeString(R.string.configured_remote_tools) }
+                                        Text(nativeString(R.string.uses_value_after_start_run, connections), style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
                             }
@@ -65,7 +68,7 @@ internal fun ShareIntakeDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(nativeString(R.string.cancel)) }
         },
     )
 }

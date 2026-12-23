@@ -1,5 +1,9 @@
 package com.trollm.app.ui
 
+import com.trollm.app.R
+import com.trollm.app.nativeQuantity
+import com.trollm.app.nativeString
+
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
@@ -26,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -58,6 +63,7 @@ private object OpenLocalReplayPack : ActivityResultContracts.OpenDocument() {
 
 @Composable
 internal fun FrozenReplayScreen(viewModel: FrozenReplayViewModel, onBack: () -> Unit) {
+    val withModelWarning = rememberModelWarning()
     val state by viewModel.ui.collectAsStateWithLifecycle()
     val launchState by FrozenReplayLaunch.state.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -105,23 +111,34 @@ internal fun FrozenReplayScreen(viewModel: FrozenReplayViewModel, onBack: () -> 
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (report != null) {
-            ScreenHeader("Rerun report", onBack = back)
-            if (report.capturedSource) Text("From one saved prompt. No score was assigned.")
-            Text(if (report.includeContent) "Measurements and new replies" else "Measurements only")
-            Text("${report.byteCount} bytes · ${report.hardwareSampleCount} hardware samples")
-            if (report.includesFirmwareBuild) Text("This report includes the device’s firmware build identifier.")
-            if (report.includeContent) Text("New replies may contain private information.")
-            state.message?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+            ScreenHeader(nativeString(R.string.rerun_report), onBack = back)
+            if (report.capturedSource) Text(nativeString(R.string.from_one_saved_prompt_no_score_was))
+            Text(if (report.includeContent) nativeString(R.string.measurements_and_new_replies) else nativeString(R.string.measurements_only))
+            Text(nativeString(R.string.value_bytes_value_hardware_samples, report.byteCount, report.hardwareSampleCount))
+            if (report.includesFirmwareBuild) Text(nativeString(R.string.this_report_includes_the_device_s_firmware))
+            if (report.includeContent) Text(nativeString(R.string.new_replies_may_contain_private_information))
+            if (report.replies.isNotEmpty()) {
+                var selected by rememberSaveable(report.runId, report.includeContent) { mutableIntStateOf(0) }
+                if (report.replies.size > 1) {
+                    Text(nativeString(R.string.page_value_of_value, selected + 1, report.replies.size))
+                    Row {
+                        TextButton(onClick = { selected-- }, enabled = selected > 0) { Text(nativeString(R.string.previous_page)) }
+                        TextButton(onClick = { selected++ }, enabled = selected < report.replies.lastIndex) { Text(nativeString(R.string.next_page)) }
+                    }
+                }
+                ReportAnswerAction(report.replies[selected])
+            }
+            state.message?.let { Text(it.text(), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
             PrimaryAction(
-                if (report.includeContent) "Save with replies" else "Save measurements",
+                if (report.includeContent) nativeString(R.string.save_with_replies) else nativeString(R.string.save_measurements),
                 enabled = !state.busy && !state.exportPending,
                 onClick = { viewModel.prepareSave()?.let(save::launch) },
             )
             if (report.pageCount > 1) {
-                Text("Page ${reportPage + 1} of ${report.pageCount}")
+                Text(nativeString(R.string.page_value_of_value, reportPage + 1, report.pageCount))
                 Row {
-                    TextButton(onClick = { reportPage-- }, enabled = reportPage > 0) { Text("Previous page") }
-                    TextButton(onClick = { reportPage++ }, enabled = reportPage + 1 < report.pageCount) { Text("Next page") }
+                    TextButton(onClick = { reportPage-- }, enabled = reportPage > 0) { Text(nativeString(R.string.previous_page)) }
+                    TextButton(onClick = { reportPage++ }, enabled = reportPage + 1 < report.pageCount) { Text(nativeString(R.string.next_page)) }
                 }
             }
             SelectionContainer {
@@ -133,9 +150,9 @@ internal fun FrozenReplayScreen(viewModel: FrozenReplayViewModel, onBack: () -> 
         val settingUpRerun = state.selection != null || state.capturedEventSeq != null
         ScreenHeader(
             when {
-                state.capturedEventSeq != null -> "Run this prompt again?"
-                state.selection != null -> "Run prompts from a file"
-                else -> "Prompt reruns"
+                state.capturedEventSeq != null -> nativeString(R.string.run_this_prompt_again)
+                state.selection != null -> nativeString(R.string.run_prompts_from_a_file_f0e45)
+                else -> nativeString(R.string.prompt_reruns)
             },
             onBack = onBack,
         )
@@ -143,11 +160,11 @@ internal fun FrozenReplayScreen(viewModel: FrozenReplayViewModel, onBack: () -> 
             ContentCard {
                 val pending = launchState is FrozenReplayLaunchState.Pending || FrozenReplayLaunch.startInFlight
                 state.selection?.let { selection ->
-                    SectionHeading(selection.label)
+                    SectionHeading(selection.displayLabel)
                     Text(selection.model.engine.displayName)
-                    Text("Choose a file of saved prompts to run on this device. Tool actions stay off.")
+                    Text(nativeString(R.string.choose_a_file_of_saved_prompts_to))
                     SecondaryAction(
-                        "Choose file",
+                        nativeString(R.string.choose_file),
                         enabled = !state.busy && !pending,
                         onClick = {
                             viewModel.clearPack()
@@ -156,59 +173,59 @@ internal fun FrozenReplayScreen(viewModel: FrozenReplayViewModel, onBack: () -> 
                     )
                 }
                 if (state.capturedEventSeq != null) {
-                    Text("Uses the saved prompt, model and settings to generate a new answer. Tool actions stay off.")
-                    if (state.busy && state.draft == null) Text("Checking the saved prompt and model…")
+                    Text(nativeString(R.string.uses_the_saved_prompt_model_and_settings))
+                    if (state.busy && state.draft == null) Text(nativeString(R.string.checking_the_saved_prompt_and_model))
                 }
                 state.draft?.let { draft ->
                     val preview = draft.preview
                     if (state.capturedEventSeq == null) {
-                        Text(if (preview.caseCount == 1) "1 saved prompt" else "${preview.caseCount} saved prompts")
+                        Text(nativeQuantity(R.plurals.saved_prompts_count, preview.caseCount, "%1\$d saved prompt", "%1\$d saved prompts"))
                     }
-                    var showDetails by remember(preview.packSha256) { mutableStateOf(false) }
+                    var showDetails by rememberSaveable(preview.packSha256) { mutableStateOf(false) }
                     TextButton(onClick = { showDetails = !showDetails }) {
-                        Text(if (showDetails) "Hide technical details" else "Show technical details")
+                        Text(if (showDetails) nativeString(R.string.hide_technical_details) else nativeString(R.string.show_technical_details))
                     }
                     if (showDetails) {
-                        Text("Context ${preview.contextTokens} tokens · Temperature ${preview.temperature} · Top-p ${preview.topP} · Seed ${preview.seed}")
+                        Text(nativeString(R.string.context_value_tokens_temperature_value_top_p, preview.contextTokens, preview.temperature, preview.topP, preview.seed))
                         SelectionContainer {
                             Text(
-                                "Run setup SHA-256\n${preview.packSha256}\nModel SHA-256\n${preview.modelSha256}",
+                                nativeString(R.string.run_setup_sha_256_value_model_sha, preview.packSha256, preview.modelSha256),
                                 fontFamily = FontFamily.Monospace,
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
                     }
-                    SectionHeading("Save on this device")
+                    SectionHeading(nativeString(R.string.save_on_this_device))
                     Text(
-                        "Measurements include a Perfetto trace of model phases and available device readings. Choose whether to keep the new replies too.",
+                        nativeString(R.string.measurements_include_a_perfetto_trace_of_model),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     if (BuildConfig.DIAGNOSTIC) Text(SYSTEM_TRACE_DISCLOSURE, style = MaterialTheme.typography.bodySmall)
                     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        ReplayPrivacyChoice("Measurements only", !draft.includeContent) { viewModel.includeReplies(false) }
-                        ReplayPrivacyChoice("Measurements and new replies", draft.includeContent) {
+                        ReplayPrivacyChoice(nativeString(R.string.measurements_only), !draft.includeContent) { viewModel.includeReplies(false) }
+                        ReplayPrivacyChoice(nativeString(R.string.measurements_and_new_replies), draft.includeContent) {
                             viewModel.includeReplies(true)
                         }
                     }
                     PrimaryAction(
                         when {
-                            state.capturedEventSeq != null -> "Run again"
-                            preview.caseCount == 1 -> "Run saved prompt"
-                            else -> "Run saved prompts"
+                            state.capturedEventSeq != null -> nativeString(R.string.run_again)
+                            preview.caseCount == 1 -> nativeString(R.string.run_saved_prompt)
+                            else -> nativeString(R.string.run_saved_prompts)
                         },
                         enabled = state.startAvailable && !pending,
-                        onClick = { if (viewModel.start()) prepareNotifications() },
+                        onClick = { withModelWarning { if (viewModel.start()) prepareNotifications() } },
                     )
                 }
             }
         }
         when (val phase = launchState) {
-            is FrozenReplayLaunchState.Pending -> StatusPanel("Starting…", tone = StatusTone.INFO)
+            is FrozenReplayLaunchState.Pending -> StatusPanel(nativeString(R.string.starting), tone = StatusTone.INFO)
             FrozenReplayLaunchState.Unconfirmed -> StatusPanel(
-                "Start could not be confirmed. Check Prompt reruns before trying again.", tone = StatusTone.WARNING,
+                nativeString(R.string.start_could_not_be_confirmed_check_prompt), tone = StatusTone.WARNING,
             )
             is FrozenReplayLaunchState.Rejected -> StatusPanel(
-                "The run did not start",
+                nativeString(R.string.the_run_did_not_start),
                 phase.reason.nextStep,
                 tone = StatusTone.WARNING,
             )
@@ -218,35 +235,35 @@ internal fun FrozenReplayScreen(viewModel: FrozenReplayViewModel, onBack: () -> 
                 state.saved.any { it.status?.workerActive == true })) {
             NotificationNotice()
         }
-        state.message?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
-        if (settingUpRerun) SectionHeading("Prompt reruns")
+        state.message?.let { Text(it.text(), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+        if (settingUpRerun) SectionHeading(nativeString(R.string.prompt_reruns))
         when {
-            state.readingHistory -> Text("Checking prompt reruns…")
-            state.historyUnavailable -> StatusPanel("Prompt reruns are unavailable. Checking again…", tone = StatusTone.WARNING)
+            state.readingHistory -> Text(nativeString(R.string.checking_prompt_reruns))
+            state.historyUnavailable -> StatusPanel(nativeString(R.string.prompt_reruns_are_unavailable_checking_again), tone = StatusTone.WARNING)
             state.saved.isEmpty() -> Text(
-                if (!settingUpRerun) "No reruns yet. Open a saved prompt in History or choose a model in Setup to run prompts from a file."
-                else "No reruns yet.",
+                if (!settingUpRerun) nativeString(R.string.no_reruns_yet_open_a_saved_prompt)
+                else nativeString(R.string.no_reruns_yet),
             )
         }
         state.saved.forEach { entry ->
             val status = entry.status
             ContentCard {
-                SectionHeading(status?.state?.label ?: "Status unknown")
-                if (entry.stale) Text("Last known status. Checking again…")
+                SectionHeading(status?.state?.label ?: nativeString(R.string.status_unknown))
+                if (entry.stale) Text(nativeString(R.string.last_known_status_checking_again))
                 Text(entry.id, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                 status?.let {
-                    if (it.capturedSource) Text("From one saved prompt")
+                    if (it.capturedSource) Text(nativeString(R.string.from_one_saved_prompt))
                     Text(
                         when {
-                            it.planned > 1 -> "${it.completed} of ${it.planned} results recorded"
-                            it.completed == 1 -> "Result available"
-                            it.workerActive -> "Prompt pending"
-                            else -> "No result recorded"
+                            it.planned > 1 -> nativeString(R.string.value_of_value_results_recorded, it.completed, it.planned)
+                            it.completed == 1 -> nativeString(R.string.result_available)
+                            it.workerActive -> nativeString(R.string.prompt_pending)
+                            else -> nativeString(R.string.no_result_recorded)
                         },
                     )
-                    if (it.state == FrozenReplayState.INTERRUPTED) Text("The run was interrupted.")
+                    if (it.state == FrozenReplayState.INTERRUPTED) Text(nativeString(R.string.the_run_was_interrupted))
                     if (it.canCancel) SecondaryAction(
-                        "Cancel run", enabled = !state.busy, destructive = true,
+                        nativeString(R.string.cancel_run), enabled = !state.busy, destructive = true,
                         onClick = { viewModel.cancel(entry.id) },
                     )
                     if (it.canInspect) {
@@ -257,20 +274,20 @@ internal fun FrozenReplayScreen(viewModel: FrozenReplayViewModel, onBack: () -> 
                         if (it.canExportTrace) PerfettoViewerButton(entry.id, !state.busy && !entry.stale && pendingTrace == null,
                             it.perfetto?.let(::traceCoverageMessage)) { viewModel.openPerfetto(entry.id) }
                         if (it.canExportTrace) SecondaryAction(
-                            "Save Perfetto trace…", enabled = !state.busy && !entry.stale && pendingTrace == null,
+                            nativeString(R.string.save_perfetto_trace), enabled = !state.busy && !entry.stale && pendingTrace == null,
                             onClick = {
                                 pendingTrace = entry.id
                                 saveTrace.launch("trollm-rerun-${entry.id}.pftrace")
                             },
                         )
-                        SecondaryAction("Review measurements", enabled = !state.busy,
+                        SecondaryAction(nativeString(R.string.review_measurements), enabled = !state.busy,
                             onClick = { viewModel.review(entry.id, includeContent = false) })
-                        if (it.contentCaptured) SecondaryAction("Review with replies", enabled = !state.busy,
+                        if (it.contentCaptured) SecondaryAction(nativeString(R.string.review_with_replies), enabled = !state.busy,
                             onClick = { viewModel.review(entry.id, includeContent = true) })
                     }
                 }
                 if (status == null || status.canInspect) SecondaryAction(
-                    "Delete rerun", enabled = !state.busy, destructive = true,
+                    nativeString(R.string.delete_rerun), enabled = !state.busy, destructive = true,
                     onClick = { deleteTarget = entry },
                 )
             }
@@ -279,15 +296,15 @@ internal fun FrozenReplayScreen(viewModel: FrozenReplayViewModel, onBack: () -> 
     deleteTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
-            title = { Text("Delete this rerun?") },
-            text = { Text("This removes the saved measurements and any new replies from this device.") },
+            title = { Text(nativeString(R.string.delete_this_rerun)) },
+            text = { Text(nativeString(R.string.this_removes_the_saved_measurements_and_any)) },
             confirmButton = {
                 TextButton(onClick = {
                     deleteTarget = null
                     viewModel.delete(target.id)
-                }) { Text("Delete") }
+                }) { Text(nativeString(R.string.delete)) }
             },
-            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Keep rerun") } },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text(nativeString(R.string.keep_rerun)) } },
         )
     }
 }

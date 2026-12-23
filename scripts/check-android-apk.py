@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the two native bridge libraries for each supported APK ABI."""
+"""Validate Android APK packaging, release identity and explicit signing rotation policy."""
 import argparse
 import hashlib
 import json
@@ -26,7 +26,10 @@ DIAGNOSTIC_APPLICATION_ID = 'com.trollm.app.diagnostic.rc'
 DIAGNOSTIC_APPLICATION_LABEL = 'trollm Diagnostics RC'
 ORDINARY_APPLICATION_ID = 'com.trollm.app'
 # Public production certificate, independently pinned in the ordinary CI lane.
-ORDINARY_CERTIFICATE_SHA256 = 'e34115258267beec63ff83eaf2b8cb51767a3f3b71f42cfcd3570c99ce2dc7a8'
+# The original anchor remains fixed when a successor is authorized. A changed
+# active pin must be accompanied by an independently approved exact history.
+ORDINARY_ORIGINAL_CERTIFICATE_SHA256 = 'e34115258267beec63ff83eaf2b8cb51767a3f3b71f42cfcd3570c99ce2dc7a8'
+ORDINARY_CERTIFICATE_SHA256 = '7e18b102c917baffc27293813c2759e9eb48f69c25b8ef3d7297ca0afd2ea97b'
 HANDSET_PREVIEW_CERTIFICATE_SHA256 = '9876bcaaee2ed2cf792f15f2b7f98dd45277fbddd9e1bc07eea9b5a32669e233'
 DIAGNOSTIC_ABI = 'arm64-v8a'
 DIAGNOSTIC_LIBRARY = f'lib/{DIAGNOSTIC_ABI}/libtrollm_uniffi.so'
@@ -135,10 +138,296 @@ def validate_release_manifest(apk, aapt, identity, diagnostic, *, tool_env=None,
         raise ValueError('Release APK must not be debuggable')
     xmltree = run_tool([aapt, 'dump', 'xmltree', apk, 'AndroidManifest.xml'],
                        'Release binary manifest validation', base_env=tool_env)
+    # The legacy AndroidX fallback is unused at minSdk 33. Re-declaring it
+    # with the successor certificate blocks an otherwise valid in-place
+    # upgrade when the old signer retains installed data only.
+    if identity['versionCode'] >= 94 and application_id + '.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION' in xmltree:
+        raise ValueError('Obsolete AndroidX receiver permission in the packaged manifest blocks signing rotation')
     shell_profileable = validate_release_profileability(xmltree, diagnostic)
     return {'applicationId': attributes['name'], 'versionCode': int(attributes['versionCode']),
             'versionName': attributes['versionName'],
             'debuggable': False, 'shellProfileable': shell_profileable}
+
+
+SIGNING_CAPABILITIES = {
+    'installed data': 'installedData',
+    'shared UID': 'sharedUid',
+    'permission': 'permission',
+    'rollback': 'rollback',
+    'auth': 'auth',
+}
+MAX_ANDROID_SDK = 2**31 - 1
+ORDINARY_MIN_SDK = 33
+ROTATION_PROBE_SDKS = (24, 28, 32, 33, 34, 35, 36)
+
+# The 2.5.0 successor signs for every supported Android release. The older
+# interval exercises compatibility signatures, not a lower installation floor.
+ORDINARY_ROTATION_POLICY = {
+    'schemaVersion': 1,
+    'history': [
+        {'certificateSha256': ORDINARY_ORIGINAL_CERTIFICATE_SHA256,
+         'capabilities': dict(installedData=True, sharedUid=False, permission=False, rollback=False, auth=False)},
+        {'certificateSha256': ORDINARY_CERTIFICATE_SHA256,
+         'capabilities': dict(installedData=True, sharedUid=True, permission=True, rollback=False, auth=True)},
+    ],
+    'sdkSigners': [
+        {'minSdk': 24, 'maxSdk': 32, 'certificateSha256': ORDINARY_ORIGINAL_CERTIFICATE_SHA256},
+        {'minSdk': 33, 'maxSdk': MAX_ANDROID_SDK, 'certificateSha256': ORDINARY_CERTIFICATE_SHA256},
+    ],
+}
+
+
+def _sha256(value):
+    return isinstance(value, str) and re.fullmatch(r'[0-9a-f]{64}', value) is not None
+
+
+def _require_keys(value, keys, location):
+    if not isinstance(value, dict) or set(value) != set(keys):
+        raise ValueError(f'Invalid rotation policy fields in {location}')
+
+
+def validate_rotation_policy(policy, expected_signer):
+    """Validate an explicit certificate history and a contiguous signer SDK schedule."""
+    _require_keys(policy, ('schemaVersion', 'history', 'sdkSigners'), 'root')
+    if type(policy['schemaVersion']) is not int or policy['schemaVersion'] != 1:
+        raise ValueError('Unsupported signing rotation policy version')
+    history = policy['history']
+    if not isinstance(history, list) or not 2 <= len(history) <= 16:
+        raise ValueError('Rotation policy requires an ordered certificate history')
+    digests = []
+    for entry in history:
+        _require_keys(entry, ('certificateSha256', 'capabilities'), 'history')
+        digest = entry['certificateSha256']
+        if not _sha256(digest) or digest in digests:
+            raise ValueError('Rotation policy contains an invalid or repeated certificate')
+        digests.append(digest)
+        capabilities = entry['capabilities']
+        _require_keys(capabilities, SIGNING_CAPABILITIES.values(), 'capabilities')
+        if any(type(value) is not bool for value in capabilities.values()):
+            raise ValueError('Signing history capabilities must be explicit booleans')
+    if digests[-1] != expected_signer:
+        raise ValueError('Rotation policy current signer differs from the expected certificate')
+    if any(not entry['capabilities']['installedData'] or entry['capabilities']['rollback']
+           for entry in history[:-1]):
+        raise ValueError('Previous signing certificates require installed-data continuity and no rollback')
+    schedule = policy['sdkSigners']
+    if not isinstance(schedule, list) or not 1 <= len(schedule) <= 16:
+        raise ValueError('Rotation policy requires a signer SDK schedule')
+    previous_max = 23
+    previous_index = -1
+    for entry in schedule:
+        _require_keys(entry, ('minSdk', 'maxSdk', 'certificateSha256'), 'SDK signer')
+        first, last, digest = entry['minSdk'], entry['maxSdk'], entry['certificateSha256']
+        if (type(first) is not int or type(last) is not int or first != previous_max + 1
+                or not first <= last <= MAX_ANDROID_SDK or digest not in digests):
+            raise ValueError('Rotation signer SDK schedule is not contiguous or contains an unknown signer')
+        index = digests.index(digest)
+        if index <= previous_index:
+            raise ValueError('Rotation signer SDK schedule must follow the ordered history')
+        if last >= ORDINARY_MIN_SDK and digest != expected_signer:
+            raise ValueError('Every supported Android SDK must use the intended current signer')
+        previous_max, previous_index = last, index
+    if previous_max != MAX_ANDROID_SDK or schedule[-1]['certificateSha256'] != expected_signer:
+        raise ValueError('Rotation signer SDK schedule must cover the full verification range')
+    return policy
+
+
+def load_rotation_policy(path, expected_signer):
+    """Read the exact reviewed policy, rejecting duplicate JSON keys."""
+    def unique(items):
+        result = {}
+        for key, value in items:
+            if key in result:
+                raise ValueError(f'Duplicate rotation policy key {key}')
+            result[key] = value
+        return result
+    if not path.is_file():
+        raise ValueError('Rotation policy must be a regular file')
+    with path.open('rb') as stream:
+        data = stream.read(16 * 1024 + 1)
+    if not 0 < len(data) <= 16 * 1024:
+        raise ValueError('Rotation policy is missing or exceeds the size bound')
+    return validate_rotation_policy(json.loads(data, object_pairs_hook=unique), expected_signer)
+
+
+def ordinary_certificates():
+    """Exclude all project signers, including retired identities, from other variants."""
+    pins = {ORDINARY_ORIGINAL_CERTIFICATE_SHA256, ORDINARY_CERTIFICATE_SHA256}
+    if ORDINARY_ROTATION_POLICY is not None:
+        policy = validate_rotation_policy(ORDINARY_ROTATION_POLICY, ORDINARY_CERTIFICATE_SHA256)
+        pins.update(entry['certificateSha256'] for entry in policy['history'])
+    return pins
+
+
+def _verified_scheme(report, scheme):
+    rows = [line for line in report.splitlines()
+            if line.startswith(f'Verified using v{scheme} scheme (')]
+    return len(rows) == 1 and rows[0].endswith(': true')
+
+
+def _signer_records(report):
+    """Accept numbered or SDK-range signer labels from the pinned SDK tool."""
+    numbered = []
+    ranged = []
+    for line in report.splitlines():
+        if not line.startswith('Signer ') or 'certificate SHA-256 digest:' not in line:
+            continue
+        plain = re.fullmatch(r'Signer #(\d+) certificate SHA-256 digest: ([a-fA-F0-9]{64})', line)
+        interval = re.fullmatch(
+            r'Signer \(minSdkVersion=(\d+), maxSdkVersion=(\d+)\) certificate SHA-256 digest: ([a-fA-F0-9]{64})',
+            line)
+        if plain:
+            numbered.append((int(plain[1]), plain[2].lower()))
+        elif interval:
+            ranged.append({'minSdk': int(interval[1]), 'maxSdk': int(interval[2]),
+                           'certificateSha256': interval[3].lower()})
+        else:
+            raise ValueError('Unrecognized APK certificate signer label')
+    counts = re.findall(r'^Number of signers: (\d+)$', report, re.MULTILINE)
+    if counts != ['1'] or (numbered and ranged):
+        raise ValueError('Rotation verification requires a single active signer per Android SDK')
+    if numbered:
+        if len(numbered) != 1 or numbered[0][0] != 1:
+            raise ValueError('Unexpected numbered APK signer set')
+        return numbered[0][1], []
+    if not ranged:
+        raise ValueError('No APK signing certificates reported')
+    ranged.sort(key=lambda entry: entry['minSdk'])
+    if (any(not 24 <= entry['minSdk'] <= entry['maxSdk'] <= MAX_ANDROID_SDK for entry in ranged)
+            or len({entry['certificateSha256'] for entry in ranged}) != len(ranged)
+            or any(left['maxSdk'] >= right['minSdk'] for left, right in zip(ranged, ranged[1:]))):
+        raise ValueError('APK has duplicate or overlapping SDK signer labels')
+    return None, ranged
+
+
+def _validate_signer_report(report, schedule, expected_signer, first, last, *, full=False):
+    single, ranged = _signer_records(report)
+    if single is not None:
+        if single != expected_signer:
+            raise ValueError(f'APK signing certificate does not match the intended signer for API {first}-{last}')
+        return
+    # The SDK may print other signer intervals even during a single-API check.
+    # Every reported interval must match the explicit policy, and one expected
+    # signer must cover the range being checked.
+    if any(entry not in schedule for entry in ranged) or (full and ranged != schedule):
+        raise ValueError('APK SDK signer labels do not match the expected rotation schedule')
+    if full:
+        if ranged[-1]['certificateSha256'] != expected_signer:
+            raise ValueError('APK current SDK signer differs from the rotation policy')
+    elif not any(entry['minSdk'] <= first <= last <= entry['maxSdk']
+                 and entry['certificateSha256'] == expected_signer for entry in ranged):
+        raise ValueError(f'APK signing certificate does not cover the intended API range {first}-{last}')
+
+
+def _parse_lineage(report):
+    history = []
+    current = None
+    for line in report.splitlines():
+        if line.startswith('Signer ') and 'certificate SHA-256 digest:' in line:
+            match = re.fullmatch(r'Signer #(\d+) in lineage certificate SHA-256 digest: ([a-fA-F0-9]{64})', line)
+            if not match or int(match[1]) != len(history) + 1:
+                raise ValueError('Invalid ordered signing lineage certificate label')
+            current = {'certificateSha256': match[2].lower(), 'capabilities': {}}
+            history.append(current)
+        elif line.startswith('Has '):
+            match = re.fullmatch(r'Has (installed data|shared UID|permission|rollback|auth) capability *: (true|false)', line)
+            if not match or current is None:
+                raise ValueError('Unknown or misplaced signing lineage capability')
+            name = SIGNING_CAPABILITIES[match[1]]
+            if name in current['capabilities']:
+                raise ValueError('Duplicate signing lineage capability')
+            current['capabilities'][name] = match[2] == 'true'
+    if not history or any(set(entry['capabilities']) != set(SIGNING_CAPABILITIES.values()) for entry in history):
+        raise ValueError('Signing lineage or exact capabilities are missing')
+    return history
+
+
+def validate_rotated_release_signature(apk, apksigner, expected_signer, policy, *, tool_env=None):
+    """Verify APK signatures, the ordered proof of rotation and all expected SDK identities."""
+    if not apksigner or not _sha256(expected_signer):
+        raise ValueError('Rotation verification requires apksigner and the current signing certificate')
+    policy = validate_rotation_policy(policy, expected_signer)
+
+    def verify(first, last=None):
+        bounds = ['--min-sdk-version', str(first)]
+        if last is not None:
+            bounds += ['--max-sdk-version', str(last)]
+        return run_tool([apksigner, 'verify', '--verbose', '--print-certs', *bounds, apk],
+                        'Rotated APK signature validation', JAVA_TOOL_OPTIONS='-Xmx256m', base_env=tool_env)
+
+    # Force an exercised v2 and v3 range. Restricting verification to the actual
+    # API 33 install floor would allow a v3-only APK to pass silently.
+    full = verify(24)
+    if not (_verified_scheme(full, '2') and _verified_scheme(full, '3')):
+        raise ValueError('Rotated release APK requires verified v2 and v3 signatures')
+    schedule = policy['sdkSigners']
+    if schedule[-1]['minSdk'] >= 33 and not _verified_scheme(full, '3.1'):
+        raise ValueError('Rotation at API 33 or later requires a verified v3.1 signature')
+    _validate_signer_report(full, schedule, expected_signer, 24, MAX_ANDROID_SDK, full=True)
+    for entry in schedule:
+        first, last = entry['minSdk'], entry['maxSdk']
+        report = verify(first, last)
+        if ((first <= 27 and not _verified_scheme(report, '2'))
+                or (last >= 28 and not _verified_scheme(report, '3'))):
+            raise ValueError(f'Rotated APK signature scheme missing for API {first}-{last}')
+        _validate_signer_report(report, schedule, entry['certificateSha256'], first, last)
+    platform_signers = {}
+    for sdk in ROTATION_PROBE_SDKS:
+        report = verify(sdk, sdk)
+        if not _verified_scheme(report, '2' if sdk < 28 else '3'):
+            raise ValueError(f'Rotated APK signature scheme missing for API {sdk}')
+        expected = next(entry['certificateSha256'] for entry in schedule
+                        if entry['minSdk'] <= sdk <= entry['maxSdk'])
+        _validate_signer_report(report, schedule, expected, sdk, sdk)
+        platform_signers[str(sdk)] = expected
+
+    # apksigner verified the signed data and proof-of-rotation before we inspect
+    # the independently expected certificate order and capability attributes.
+    history = run_tool([apksigner, 'lineage', '--in', apk, '--print-certs'],
+                       'Rotated APK proof-of-rotation inspection',
+                       JAVA_TOOL_OPTIONS='-Xmx256m', base_env=tool_env)
+    actual = _parse_lineage(history)
+    if actual != policy['history']:
+        raise ValueError('APK signing lineage or capabilities differ from the expected rotation history')
+    return {'certificateSha256': expected_signer, 'signingHistory': actual,
+            'sdkSigners': schedule, 'verifiedPlatformSigners': platform_signers,
+            'verifiedSignatureSchemes': {'v2': True, 'v3': True, 'v3.1': _verified_scheme(full, '3.1')}}
+
+
+def _require_no_signing_lineage(apk, apksigner, *, tool_env=None):
+    """The current unrotated project identity has no expected proof of rotation."""
+    try:
+        result = subprocess.run([str(apksigner), 'lineage', '--in', str(apk), '--print-certs'],
+                                capture_output=True, text=True, timeout=60,
+                                env=dict(os.environ if tool_env is None else tool_env,
+                                         LC_ALL='C', JAVA_TOOL_OPTIONS='-Xmx256m'))
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ValueError('Could not establish absence of signing lineage') from error
+    # The pinned Build Tools 36 command reports this exact absence result for an
+    # already signature-verified plain APK. Successful inspection means a chain
+    # exists and must be explicitly authorized; any other failure is ambiguous.
+    messages = [line for line in (result.stdout + result.stderr).splitlines()
+                if line != 'Picked up JAVA_TOOL_OPTIONS: -Xmx256m']
+    if (result.returncode != 1 or
+            messages != ['The provided APK does not contain a valid lineage.']):
+        raise ValueError('Unexpected signing lineage or unconfirmed absence of lineage')
+
+
+def validate_project_ordinary_signature(apk, apksigner, expected_signer, *, tool_env=None):
+    """The project release lane uses maintained public pins, never operator-selected new identities."""
+    if expected_signer != ORDINARY_CERTIFICATE_SHA256:
+        raise ValueError('Ordinary APK requires the independently pinned project signing certificate')
+    if ORDINARY_ROTATION_POLICY is None:
+        if ORDINARY_CERTIFICATE_SHA256 != ORDINARY_ORIGINAL_CERTIFICATE_SHA256:
+            raise ValueError('Changed ordinary signer requires an approved exact rotation history')
+        signer = validate_release_signature(apk, apksigner, expected_signer, require_v2_v3=True, tool_env=tool_env)
+        _require_no_signing_lineage(apk, apksigner, tool_env=tool_env)
+        return {'certificateSha256': signer, 'signingHistory': [],
+                'verifiedSignatureSchemes': {'v2': True, 'v3': True}}
+    policy = validate_rotation_policy(ORDINARY_ROTATION_POLICY, expected_signer)
+    if policy['history'][0]['certificateSha256'] != ORDINARY_ORIGINAL_CERTIFICATE_SHA256:
+        raise ValueError('Approved ordinary signing history must begin with the original project certificate')
+    return validate_rotated_release_signature(apk, apksigner, expected_signer, policy, tool_env=tool_env)
 
 
 def validate_release_signature(apk, apksigner, expected_signer, *, require_v2_v3=False, tool_env=None):
@@ -150,15 +439,15 @@ def validate_release_signature(apk, apksigner, expected_signer, *, require_v2_v3
     schemes = ['--min-sdk-version', '24'] if require_v2_v3 else []
     certificates = run_tool([apksigner, 'verify', '--verbose', '--print-certs', *schemes, apk],
                             'Release signature validation', JAVA_TOOL_OPTIONS='-Xmx256m', base_env=tool_env)
-    signers = re.findall(r'^Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]{64})$',
+    signers = re.findall(r'^Signer #(\d+) certificate SHA-256 digest: ([a-fA-F0-9]{64})$',
                          certificates, re.MULTILINE)
-    if len(signers) != 1 or signers[0].lower() != expected_signer:
+    counts = re.findall(r'^Number of signers: (\d+)$', certificates, re.MULTILINE)
+    if (len(signers) != 1 or signers[0][0] != '1' or signers[0][1].lower() != expected_signer
+            or (counts and counts != ['1'])):
         raise ValueError('Release APK signing certificate does not match the project identity')
-    if require_v2_v3 and not all(
-            any(line.startswith(f'Verified using v{scheme} scheme (') and line.endswith(': true')
-                for line in certificates.splitlines()) for scheme in (2, 3)):
+    if require_v2_v3 and not all(_verified_scheme(certificates, str(scheme)) for scheme in (2, 3)):
         raise ValueError('Rehearsal APK requires verified v2 and v3 signatures')
-    return signers[0].lower()
+    return signers[0][1].lower()
 
 
 def validate_handset_preview(apk, aapt, apksigner, signer, iteration, target_sdk):
@@ -187,11 +476,16 @@ def validate_unsigned_apk(apk):
 
 
 def validate_release(apk, aapt, apksigner, expected_signer, diagnostic_signing=None, *,
-                     ordinary_unsigned=False, expected_target_sdk=None):
-    if diagnostic_signing and expected_signer == ORDINARY_CERTIFICATE_SHA256:
+                     ordinary_unsigned=False, expected_target_sdk=None,
+                     project_ordinary_signed=False, rotation_policy=None):
+    if (project_ordinary_signed or rotation_policy is not None) and (diagnostic_signing or ordinary_unsigned):
+        raise ValueError('Ordinary signed rotation validation requires a signed ordinary APK')
+    if project_ordinary_signed and rotation_policy is not None:
+        raise ValueError('Project signing uses the maintained policy, not a supplied rehearsal policy')
+    if diagnostic_signing and expected_signer in ordinary_certificates():
         raise ValueError('Diagnostic APK requires an independent signing identity')
     result = validate_release_manifest(apk, aapt, read_version(), bool(diagnostic_signing),
-                                       ordinary_product=ordinary_unsigned,
+                                       ordinary_product=ordinary_unsigned or project_ordinary_signed or rotation_policy is not None,
                                        expected_target_sdk=expected_target_sdk)
     if expected_target_sdk is not None:
         result['targetSdk'] = expected_target_sdk
@@ -208,7 +502,14 @@ def validate_release(apk, aapt, apksigner, expected_signer, diagnostic_signing=N
         validate_unsigned_apk(apk)
         result.update(applicationVariant='diagnostic', signingIdentity='unsigned-diagnostic')
         return result
-    result['certificateSha256'] = validate_release_signature(apk, apksigner, expected_signer)
+    if project_ordinary_signed:
+        result.update(validate_project_ordinary_signature(apk, apksigner, expected_signer))
+        result.update(applicationVariant='ordinary', signingIdentity='pinned-ordinary')
+    elif rotation_policy is not None:
+        result.update(validate_rotated_release_signature(apk, apksigner, expected_signer, rotation_policy))
+        result.update(applicationVariant='ordinary', signingIdentity='rotation-rehearsal')
+    else:
+        result['certificateSha256'] = validate_release_signature(apk, apksigner, expected_signer)
     if diagnostic_signing:
         result.update(applicationVariant='diagnostic',
                       signingIdentity='per-job-test-only' if diagnostic_signing == 'test'
@@ -462,6 +763,12 @@ if __name__ == '__main__':
     parser.add_argument('--expected-signer-sha256')
     parser.add_argument('--diagnostic-signing', choices=('test', 'dedicated', 'unsigned'))
     parser.add_argument('--ordinary-unsigned', action='store_true')
+    parser.add_argument('--test-fixture-signed', action='store_true',
+                        help='Verify the independently pinned non-production x86_64 debug fixture signer')
+    parser.add_argument('--project-ordinary-signed', action='store_true',
+                        help='Require the maintained ordinary production signer and approved history')
+    parser.add_argument('--rotation-policy', type=Path,
+                        help='Verify a signed ordinary rehearsal APK against an explicit expected rotation policy')
     parser.add_argument('--handset-preview-iteration', type=int,
                         help='Verify a signed, non-debuggable native design preview for direct installation')
     parser.add_argument('--native-symbols-from', type=Path, help='Unstripped diagnostic JNI library')
@@ -489,6 +796,17 @@ if __name__ == '__main__':
     if args.ordinary_unsigned and (args.diagnostic_signing or args.build_type != 'release'
                                    or args.backend != 'llama' or args.abi):
         raise ValueError('Unsigned ordinary release requires the full ordinary llama ABI set')
+    if (args.project_ordinary_signed or args.rotation_policy) and (args.build_type != 'release'
+            or args.backend != 'llama' or args.diagnostic_signing or args.ordinary_unsigned or args.abi):
+        raise ValueError('Project-signed and rotation rehearsal validation require a signed full ordinary release APK')
+    if args.project_ordinary_signed and args.rotation_policy:
+        raise ValueError('A rehearsal policy cannot override the maintained project signing identity')
+    if args.test_fixture_signed and (args.build_type != 'debug' or args.backend != 'llama'
+            or args.abi != ['x86_64'] or args.diagnostic_signing or args.ordinary_unsigned
+            or args.handset_preview_iteration is not None or args.project_ordinary_signed or args.rotation_policy
+            or not _sha256(args.expected_signer_sha256)
+            or args.expected_signer_sha256 in ordinary_certificates() | {HANDSET_PREVIEW_CERTIFICATE_SHA256}):
+        raise ValueError('Test fixture APK requires its distinct pinned x86_64 debug signing identity')
     if args.build_type == 'release' and not args.notices:
         raise ValueError('Release APK requires packaged third-party notices')
     if args.handset_preview_iteration is not None and (
@@ -503,11 +821,23 @@ if __name__ == '__main__':
     notices_sha256 = validate_notices(args.apk, args.notices) if args.notices else None
     release = (validate_release(args.apk, args.aapt, args.apksigner, args.expected_signer_sha256,
                                 args.diagnostic_signing, ordinary_unsigned=args.ordinary_unsigned,
-                                expected_target_sdk=args.expected_target_sdk)
+                                expected_target_sdk=args.expected_target_sdk,
+                                project_ordinary_signed=args.project_ordinary_signed,
+                                rotation_policy=load_rotation_policy(args.rotation_policy, args.expected_signer_sha256)
+                                if args.rotation_policy else None)
                if args.build_type == 'release' else {})
     if args.handset_preview_iteration is not None:
         release = validate_handset_preview(args.apk, args.aapt, args.apksigner, args.expected_signer_sha256,
                                           args.handset_preview_iteration, args.expected_target_sdk)
+    if args.test_fixture_signed:
+        release = {'certificateSha256': validate_release_signature(args.apk, args.apksigner,
+                                                                  args.expected_signer_sha256),
+                   'applicationVariant': 'ordinary', 'signingIdentity': 'test-fixture'}
+    if args.ordinary_unsigned or args.project_ordinary_signed or args.rotation_policy:
+        from android.check_apk_locales import verify_packaged_locales
+        locales = verify_packaged_locales(args.apk, args.aapt)
+        if locales:
+            release['verifiedNativeLocales'] = locales
     if args.expected_source_revision is not None:
         release['embeddedSourceRevision'] = verify_source_revision(args.apk, args.expected_source_revision)
     if args.build_info:

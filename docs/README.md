@@ -20,6 +20,7 @@ in your browser.
 | Compare two versions of a flow on the same tool results | [Record a run and replay its tools](RECORDED-TOOL-REPLAY.md) |
 | Hand someone a phone prepared for a single task | [Set up single-flow mode](ANDROID-FLOW-SHARING.md#prepare-one-flow-for-an-operator) |
 | Decide what to keep or share from a run | [Your data on Android](ANDROID-DATA.md) |
+| Compare local model performance on a phone | [Run Summary-30 and save measurements](SUMMARY-BENCHMARK-ANDROID.md) |
 
 ## Reading tracks
 

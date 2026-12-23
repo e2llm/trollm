@@ -1375,6 +1375,7 @@ impl TrollmRuntime {
             .has_active_frozen_replay()
             .map_err(|error| TrollmError::run(error.into()))?
             || self.runs.has_overlapping_model_check_worker(true)
+            || self.has_active_summary_benchmark()
         {
             return Err(TrollmError::Run(
                 "finish the active worker before starting frozen replay".into(),

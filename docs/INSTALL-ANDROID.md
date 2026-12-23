@@ -26,6 +26,19 @@ build type and source revision. Use **Copy build details** when reporting
 an issue with that installed build. Older APKs also show their version in
 Android's **App info**.
 
+## Choose a language
+
+In 2.5.0, open **Settings → Language** from the flow library. Choose
+**Follow system** or select a language by its own name. The Android
+interface has 29 language choices, including Japanese. You can also
+change the app language in Android's settings. The choice is available
+offline and applies to this Android profile.
+
+Your instructions, imported files, previous results and downloaded models
+stay the same. Flow Editor and the full Perfetto viewer have their own
+interfaces in English. Some models handle a language better than others.
+Try a short note with a known answer before relying on a result.
+
 ## First run
 
 1. Open **trollm**. In **Flow library**, tap **Open flow**
@@ -42,6 +55,12 @@ Android's **App info**.
    workshop note, check that the summary kept the time and the new room.
    **Copy answer** puts the result on your clipboard. Open **Run history**
    from the library whenever you want to read it again.
+
+On first model use in 2.5.0, review the model warning. You can cancel
+without starting a run. A workflow made entirely of direct tools can
+run without downloading a model. To check performance instead, choose
+**Benchmark this phone**. The [Summary-30 guide](SUMMARY-BENCHMARK-ANDROID.md)
+explains the separate downloads, battery checks and local export.
 
 <p>
   <a href="screenshots/android/02-prepare-flow.png"><img src="screenshots/android/02-prepare-flow.png" width="185" alt="The workshop note on the setup screen"></a>
@@ -130,8 +149,9 @@ tool results, turn on **Save tool calls and results** before the source run.
 
 **Android says “App not installed.”** Check the file you opened. A handset
 needs a signed APK. An AAB or a file ending in `-unsigned.apk` is a publisher
-input. For an update, use the same app channel and signing certificate as the
-installed copy. The public Android package is `com.trollm.app`. Keep any
+input. For an update, Android checks the package and signing identity,
+including a verified signing history if the key changed. The public
+Android package is `com.trollm.app`. Keep any
 installation that holds runs or models you still need while you check the
 download and its signing certificate.
 
@@ -169,8 +189,22 @@ certificate as well.
 apksigner verify --verbose --print-certs app-release.apk
 ```
 
-The public release certificate SHA-256 is
+For the direct 2.5.0 upgrade, check the new signing certificate and its link to the previous one. Android 13 and later use this SHA-256 fingerprint.
+
+```text
+7e18b102c917baffc27293813c2759e9eb48f69c25b8ef3d7297ca0afd2ea97b
+```
+
+```sh
+apksigner lineage --in app-release.apk --print-certs
+```
+
+The certificate SHA-256 for the public releases from 1.0.0 through 2.4.1 is
 `e34115258267beec63ff83eaf2b8cb51767a3f3b71f42cfcd3570c99ce2dc7a8`.
+Compare the active certificate with the verification information for the
+exact release you downloaded. If an update is refused, keep the installed
+app while you check the upgrade path. Uninstalling removes local history,
+connections and downloaded models.
 The checksum identifies the bytes you downloaded. The certificate identifies
 the key that signed them. [Android app signing](https://developer.android.com/studio/publish/app-signing)
 

@@ -52,6 +52,10 @@ impl BitNetSlot {
 }
 
 impl ModelSlot for BitNetSlot {
+    fn local_chat_template(&self) -> Result<String> {
+        self.inner.local_chat_template()
+    }
+
     fn generate(&mut self, req: GenerateRequest) -> Result<GenerateResponse> {
         self.generate_with_timing(req, None)
     }

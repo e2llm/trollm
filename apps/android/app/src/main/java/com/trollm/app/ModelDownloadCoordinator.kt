@@ -5,6 +5,8 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import java.io.File
+import org.json.JSONObject
+import uniffi.trollm_uniffi.SummaryBenchmarkCleanup
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -17,7 +19,7 @@ import kotlinx.coroutines.withContext
 class ModelDownloadCoordinator private constructor(context: Context) {
     private val app = context.applicationContext
     private val downloads = requireNotNull(app.getSystemService(DownloadManager::class.java)) {
-        "Android DownloadManager is unavailable."
+        nativeString(R.string.android_downloadmanager_is_unavailable, english = "Android DownloadManager is unavailable.")
     }
     private val preferences = app.getSharedPreferences("model-downloads-v1", Context.MODE_PRIVATE)
     private val lock = Mutex()
@@ -29,9 +31,11 @@ class ModelDownloadCoordinator private constructor(context: Context) {
         val downloaded: Long = 0,
         val total: Long = 0,
         val downloading: Boolean = false,
-        val message: String? = null,
+        private val originalMessage: String? = null,
         val transferPhase: ModelTransferPhase? = null,
-    )
+    ) {
+        val message: String? get() = originalMessage?.let(::modelDownloadErrorText)
+    }
 
     private data class Transfer(val status: Int, val bytes: Long, val reason: Int)
 
@@ -46,6 +50,8 @@ class ModelDownloadCoordinator private constructor(context: Context) {
     private fun error(hash: String, message: String) {
         preferences.edit().putString("error.$hash", message).commit()
     }
+
+    private fun downloadError(hash: String): String? = preferences.getString("error.$hash", null)
 
     private fun removeOrphanedPartials() {
         val tracked = preferences.all.filterKeys { it.startsWith("download.") }.values.filterIsInstance<Long>().toSet()
@@ -77,7 +83,8 @@ class ModelDownloadCoordinator private constructor(context: Context) {
     private fun forgetTransfer(hash: String) {
         val id = preferences.getLong("download.$hash", -1)
         if (id >= 0) downloads.remove(id)
-        preferences.edit().remove("download.$hash").remove("size.$hash").remove("metered.$hash").commit()
+        preferences.edit().remove("download.$hash").remove("size.$hash").remove("metered.$hash")
+            .remove("benchmark-transfer.$hash").commit()
     }
 
     private fun receiptMatches(model: ModelRequirement): File? {
@@ -95,10 +102,23 @@ class ModelDownloadCoordinator private constructor(context: Context) {
     private fun receipt(model: ModelRequirement, file: File) = receipt(model.sha256, file)
 
     private fun receipt(hash: String, file: File) {
-        preferences.edit().putString("verified.$hash.path", file.canonicalPath)
+        val edit = preferences.edit().putString("verified.$hash.path", file.canonicalPath)
             .putLong("verified.$hash.size", file.length())
             .putLong("verified.$hash.mtime", file.lastModified())
-            .remove("error.$hash").commit()
+            .remove("error.$hash")
+        if (benchmarkOwnsVerifiedTransfer(
+                preferences.getLong("benchmark-transfer.$hash", -1), preferences.getLong("download.$hash", -1),
+                file.canonicalFile == File(root.canonicalFile, "$hash.gguf"),
+            )) edit.putBoolean("benchmark-exclusive.$hash", true)
+        edit.commit()
+    }
+
+    // Any ordinary flow's model inspection relinquishes exclusivity, even
+    // when the owner only reviewed setup and did not start inference.
+    private fun protectSharedModels(hashes: Iterable<String>) {
+        val edit = preferences.edit()
+        hashes.forEach { hash -> edit.remove("benchmark-transfer.$hash").remove("benchmark-exclusive.$hash") }
+        edit.commit()
     }
 
     // Reconcile transfers started on a different setup screen as well. The ID,
@@ -126,7 +146,8 @@ class ModelDownloadCoordinator private constructor(context: Context) {
                 error(hash, "Previous model download failed verification or transfer. Retry from its setup screen.")
             }
             downloads.remove(id)
-            preferences.edit().remove(key).remove("size.$hash").remove("metered.$hash").commit()
+            preferences.edit().remove(key).remove("size.$hash").remove("metered.$hash")
+                .remove("benchmark-transfer.$hash").commit()
         }
     }
 
@@ -136,10 +157,14 @@ class ModelDownloadCoordinator private constructor(context: Context) {
     }
 
     suspend fun inspect(setup: FlowSetup, onVerifying: suspend (String) -> Unit = {}): Map<String, State> =
-        setup.inspectModelStorage(BuildConfig.BITNET_I2S) { inspectAvailable(setup, onVerifying) }
+        setup.inspectModelStorage(BuildConfig.BITNET_I2S) { inspectAvailable(setup, false, onVerifying) }
 
-    private suspend fun inspectAvailable(setup: FlowSetup, onVerifying: suspend (String) -> Unit): Map<String, State> = withContext(Dispatchers.IO) {
+    internal suspend fun inspectBenchmark(setup: FlowSetup, onVerifying: suspend (String) -> Unit = {}): Map<String, State> =
+        setup.inspectModelStorage(BuildConfig.BITNET_I2S) { inspectAvailable(setup, true, onVerifying) }
+
+    private suspend fun inspectAvailable(setup: FlowSetup, benchmark: Boolean, onVerifying: suspend (String) -> Unit): Map<String, State> = withContext(Dispatchers.IO) {
         lock.withLock {
+            if (!benchmark) protectSharedModels(setup.models.values.map { it.sha256 })
             removeOrphanedPartials()
             reconcileOtherTransfers(setup)
             val states = linkedMapOf<String, State>()
@@ -172,7 +197,7 @@ class ModelDownloadCoordinator private constructor(context: Context) {
                             }
                         }
                         forgetTransfer(model.sha256)
-                        states[slot] = State(total = model.sizeBytes, message = "The downloaded model failed verification. Retry replaces the corrupt download.")
+                        states[slot] = State(total = model.sizeBytes, originalMessage = "The downloaded model failed verification. Retry replaces the corrupt download.")
                         continue
                     }
                     // Existing legacy weights are only adopted on an exact match.
@@ -207,7 +232,7 @@ class ModelDownloadCoordinator private constructor(context: Context) {
                         } catch (_: Exception) {
                             forgetTransfer(model.sha256)
                             error(model.sha256, "Downloaded model failed size/checksum verification or installation. Retry the download.")
-                            states[slot] = State(total = model.sizeBytes, message = preferences.getString("error.${model.sha256}", null))
+                            states[slot] = State(total = model.sizeBytes, originalMessage = downloadError(model.sha256))
                         }
                     } else if (transfer != null && transfer.status != DownloadManager.STATUS_FAILED) {
                         val policy = if (preferences.contains("metered.${model.sha256}"))
@@ -222,29 +247,29 @@ class ModelDownloadCoordinator private constructor(context: Context) {
                                 }
                                 else -> ModelTransferPhase.TRANSFERRING
                             },
-                            message = when {
+                            originalMessage = when {
                                 root.usableSpace < MODEL_SPACE_HEADROOM || (model.sizeBytes - transfer.bytes).coerceAtLeast(0) > root.usableSpace - MODEL_SPACE_HEADROOM -> "Low free space for the remaining download."
                                 policy == null -> "Existing download has no recorded network policy. Cancel and retry to apply this screen's network choice."
-                                transfer.status == DownloadManager.STATUS_PENDING -> policy.description
+                                transfer.status == DownloadManager.STATUS_PENDING -> policy.descriptionEnglish
                                 transfer.status == DownloadManager.STATUS_PAUSED -> when (transfer.reason) {
-                                    DownloadManager.PAUSED_WAITING_FOR_NETWORK -> policy.waitingMessage()
+                                    DownloadManager.PAUSED_WAITING_FOR_NETWORK -> policy.waitingMessageEnglish()
                                     DownloadManager.PAUSED_QUEUED_FOR_WIFI -> "Waiting for Wi-Fi or another unmetered network."
                                     else -> "Download paused; Android will retry."
                                 }
-                                else -> "Downloading. ${policy.description}"
+                                else -> "Downloading. ${policy.descriptionEnglish}"
                             })
                     } else {
                         if (id >= 0) {
                             error(model.sha256, if (transfer == null) "Download is no longer available. Retry." else "Download failed (Android code ${transfer.reason}). Retry.")
                             forgetTransfer(model.sha256)
                         }
-                        states[slot] = State(total = model.sizeBytes, message = preferences.getString("error.${model.sha256}", null))
+                        states[slot] = State(total = model.sizeBytes, originalMessage = downloadError(model.sha256))
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
                     error(model.sha256, "Could not verify or access this model. Check available storage and retry.")
-                    states[slot] = State(total = model.sizeBytes, message = preferences.getString("error.${model.sha256}", null))
+                    states[slot] = State(total = model.sizeBytes, originalMessage = downloadError(model.sha256))
                 }
             }
             states
@@ -252,14 +277,21 @@ class ModelDownloadCoordinator private constructor(context: Context) {
     }
 
     /** Admit one transfer globally, including one started for a different flow. */
-    suspend fun download(model: ModelRequirement, policy: ModelDownloadPolicy = ModelDownloadPolicy()) = withContext(Dispatchers.IO) {
+    suspend fun download(model: ModelRequirement, policy: ModelDownloadPolicy = ModelDownloadPolicy()) {
+        downloadOwned(model, policy)
+    }
+
+    /** Return the exact transfer ID to callers which own a queued batch. A
+     * verified model needs no transfer. Existing callers keep the same API. */
+    internal suspend fun downloadOwned(model: ModelRequirement, policy: ModelDownloadPolicy, benchmark: Boolean = false): Long? = withContext(Dispatchers.IO) {
         try {
             lock.withLock {
                 model.validate()
+                if (!benchmark) protectSharedModels(listOf(model.sha256))
                 ready(!model.requiresLocalFile, "This model requires a local GGUF file.")
                 model.engine.unavailableReason(BuildConfig.BITNET_I2S)?.let { throw ModelPreparationException(it) }
                 removeOrphanedPartials()
-                if (receiptMatches(model) != null) return@withLock
+                if (receiptMatches(model) != null) return@withLock null
                 val blocked = preferences.all.any { (key, value) ->
                     key.startsWith("download.") && transferBlocksNewDownload(key.removePrefix("download."), BuildConfig.BITNET_I2S) {
                         // Query only the retained ID. Completed pilot records and files
@@ -278,7 +310,7 @@ class ModelDownloadCoordinator private constructor(context: Context) {
                     preferences.getLong("rejected.${model.sha256}.mtime", -1)) { coroutine.ensureActive() }
                 if (validFinal != null) {
                     receipt(model, validFinal)
-                    return@withLock
+                    return@withLock null
                 }
                 preferences.edit().remove("rejected.${model.sha256}.size").remove("rejected.${model.sha256}.mtime").commit()
                 val partial = File(directory, "${model.sha256}.download")
@@ -289,15 +321,18 @@ class ModelDownloadCoordinator private constructor(context: Context) {
                 val request = DownloadManager.Request(Uri.parse(model.url))
                     .setAllowedOverMetered(policy.allowMetered)
                     .setAllowedOverRoaming(policy.allowRoaming)
-                    .setTitle("trollm model: ${model.label}")
+                    .setTitle(nativeString(R.string.trollm_model_value, model.label, english = "trollm model: %1\$s"))
                     .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                     .setDestinationInExternalFilesDir(app, "models", partial.name)
                 val id = downloads.enqueue(request)
-                if (!preferences.edit().putLong("download.${model.sha256}", id).putLong("size.${model.sha256}", model.sizeBytes)
-                        .putBoolean("metered.${model.sha256}", policy.allowMetered).remove("error.${model.sha256}").commit()) {
+                val edit = preferences.edit().putLong("download.${model.sha256}", id).putLong("size.${model.sha256}", model.sizeBytes)
+                    .putBoolean("metered.${model.sha256}", policy.allowMetered).remove("error.${model.sha256}")
+                if (benchmark) edit.putLong("benchmark-transfer.${model.sha256}", id)
+                if (!edit.commit()) {
                     downloads.remove(id)
                     throw ModelPreparationException("Could not persist the model download.")
                 }
+                id
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -314,6 +349,7 @@ class ModelDownloadCoordinator private constructor(context: Context) {
         lock.withLock {
             ready(BuildConfig.DIAGNOSTIC && uri.scheme == "content", "Choose a GGUF with the diagnostic file picker.")
             model.validate()
+            protectSharedModels(listOf(model.sha256))
             ready(model.engine.unavailableReason(BuildConfig.BITNET_I2S) == null, "The required model engine is unavailable.")
             ready(preferences.all.keys.none { it.startsWith("download.") }, "Finish or cancel the active download first.")
             val directory = root
@@ -326,7 +362,7 @@ class ModelDownloadCoordinator private constructor(context: Context) {
             val coroutine = currentCoroutineContext()
             val file = app.contentResolver.openInputStream(uri)?.use { input ->
                 ModelFiles.importVerified(directory, input, model.sizeBytes, model.sha256) { coroutine.ensureActive() }
-            } ?: throw ModelPreparationException("Cannot open the selected GGUF.")
+            } ?: throw ModelPreparationException(nativeString(R.string.cannot_open_the_selected_gguf, english = "Cannot open the selected GGUF."))
             receipt(model, file)
             preferences.edit().remove("error.${model.sha256}").remove("rejected.${model.sha256}.size")
                 .remove("rejected.${model.sha256}.mtime").commit()
@@ -335,12 +371,73 @@ class ModelDownloadCoordinator private constructor(context: Context) {
     }
 
     suspend fun cancel(model: ModelRequirement) = withContext(Dispatchers.IO) {
+        lock.withLock { cancelTransfer(model) }
+    }
+
+    internal suspend fun benchmarkTransferId(model: ModelRequirement): Long? = withContext(Dispatchers.IO) {
         lock.withLock {
-            val id = preferences.getLong("download.${model.sha256}", -1)
-            if (id >= 0) downloads.remove(id)
-            File(root, "${model.sha256}.download").delete()
-            preferences.edit().remove("download.${model.sha256}").remove("size.${model.sha256}")
-                .remove("metered.${model.sha256}").putString("error.${model.sha256}", "Download cancelled. You can retry.").commit()
+            val current = preferences.getLong("download.${model.sha256}", -1)
+            current.takeIf { it >= 0 && preferences.getLong("benchmark-transfer.${model.sha256}", -1) == it }
+        }
+    }
+
+    /** A flow may share the transfer while the batch is awaiting a download.
+     * Re-read both claims under the lock, even for the original transfer ID. */
+    internal suspend fun cancelOwned(model: ModelRequirement, id: Long) = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val marker = preferences.getLong("benchmark-transfer.${model.sha256}", -1)
+            val current = preferences.getLong("download.${model.sha256}", -1)
+            if (benchmarkCanCancelTransfer(id, marker, current)) cancelTransfer(model)
+        }
+    }
+
+    private fun cancelTransfer(model: ModelRequirement): Boolean {
+        val id = preferences.getLong("download.${model.sha256}", -1)
+        if (id >= 0) downloads.remove(id)
+        File(root, "${model.sha256}.download").delete()
+        return preferences.edit().remove("download.${model.sha256}").remove("size.${model.sha256}")
+            .remove("metered.${model.sha256}").remove("benchmark-transfer.${model.sha256}")
+            .putString("error.${model.sha256}", "Download cancelled. You can retry.").commit()
+    }
+
+    /** Both preview and confirmed eviction run under the shared transfer lock.
+     * The native runtime independently protects installed/run/replay references
+     * and restricts deletion to the fixed benchmark's external cache paths. */
+    internal suspend fun benchmarkCleanup(profile: SummaryBenchmarkProfile, remove: Set<String>? = null): SummaryBenchmarkCleanup = withContext(Dispatchers.IO) {
+        lock.withLock {
+            check(!SummaryBenchmarkLauncher.active)
+            val owned = profile.models.filter { (id, model) ->
+                (remove == null || id in remove) && preferences.getBoolean("benchmark-exclusive.${model.sha256}", false) &&
+                    !preferences.contains("download.${model.sha256}") &&
+                    receiptMatches(model)?.canonicalFile == File(root.canonicalFile, "${model.sha256}.gguf")
+            }
+            // Chromium's editor IndexedDB is opaque to Android's model store.
+            // Preserve all affected models when its private storage exists.
+            val editorUncertain = app.dataDir.listFiles()?.any { it.name.startsWith("app_webview") } ?: true
+            val replayUncertain = FrozenReplayLaunch.startInFlight || UnconfirmedForeground.ids.value.isNotEmpty() ||
+                app.getSharedPreferences("frozen-replay-start", Context.MODE_PRIVATE).contains("id")
+            val overrides = runCatching {
+                val settings = app.getSharedPreferences("flow-setup-overrides-v1", Context.MODE_PRIVATE)
+                settings.all.values.flatMap { value ->
+                    val models = JSONObject(value as String).getJSONObject("models")
+                    models.keys().asSequence().map { slot ->
+                        models.getJSONObject(slot).getString("sha256").also { require(Regex("[a-f0-9]{64}").matches(it)) }
+                    }.toList()
+                }.distinct()
+            }.getOrNull()
+            val result = RuntimeHolder.get(app).summaryBenchmarkCleanup(
+                owned.values.map { it.sha256 }, overrides.orEmpty(), editorUncertain || replayUncertain || overrides == null, remove != null,
+            )
+            if (result.removedConfigIds.isNotEmpty()) {
+                val edit = preferences.edit()
+                result.removedConfigIds.forEach { id ->
+                    val hash = owned.getValue(id).sha256
+                    edit.remove("benchmark-exclusive.$hash").remove("verified.$hash.path")
+                        .remove("verified.$hash.size").remove("verified.$hash.mtime")
+                }
+                edit.commit()
+            }
+            result
         }
     }
 
@@ -355,3 +452,10 @@ class ModelDownloadCoordinator private constructor(context: Context) {
         }
     }
 }
+
+/** Only the exact benchmark-owned DownloadManager receipt can mark a newly verified file exclusive. */
+internal fun benchmarkOwnsVerifiedTransfer(benchmarkId: Long, currentId: Long, exactExternalFinal: Boolean): Boolean =
+    benchmarkId >= 0 && benchmarkId == currentId && exactExternalFinal
+
+internal fun benchmarkCanCancelTransfer(batchId: Long, benchmarkId: Long, currentId: Long): Boolean =
+    batchId >= 0 && batchId == benchmarkId && batchId == currentId

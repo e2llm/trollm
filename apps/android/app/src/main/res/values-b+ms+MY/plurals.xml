@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="library_models_count">
+        <item quantity="other">"%1$d model"</item>
+    </plurals>
+    <plurals name="saved_prompts_count">
+        <item quantity="other">"%1$d arahan untuk model yang disimpan"</item>
+    </plurals>
+    <plurals name="readings_count">
+        <item quantity="other">"%1$d bacaan"</item>
+    </plurals>
+    <plurals name="benchmark_storage_missing">
+        <item quantity="other">"Fail yang disahkan tiada: %1$s (%2$d bait)"</item>
+    </plurals>
+    <plurals name="benchmark_deadline_seconds">
+        <item quantity="other">"%1$d saat"</item>
+    </plurals>
+    <plurals name="benchmark_time_budget">
+        <item quantity="other">"180 tarikh akhir berjumlah sehingga %1$d jam, ditambah penyediaan kempen, penyejukan, pengecasan semula dan pemulihan."</item>
+    </plurals>
+    <plurals name="benchmark_cleanup_removed">
+        <item quantity="other">"%1$d fail model dibuang (%2$s)."</item>
+    </plurals>
+</resources>

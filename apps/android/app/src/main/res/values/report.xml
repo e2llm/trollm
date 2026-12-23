@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="report_benchmark">"Benchmark this phone"</string>
+    <string name="report_warning_title">"Before you use a model"</string>
+    <string name="report_warning_body">"A model can sound convincing even when it is wrong. It can also produce offensive text. Check answers before acting on them or sharing them. Never use trollm to deceive, harass or harm people."</string>
+    <string name="report_warning_help">"If something goes wrong, you can report an answer from the result screen. You choose what to send."</string>
+    <string name="report_continue">"Continue"</string>
+    <string name="report_cancel">"Cancel"</string>
+    <string name="report_title">"Report this answer"</string>
+    <string name="report_select">"Select a passage"</string>
+    <string name="report_select_help">"Press and hold the answer to select the part you want support to review. Choose up to 1,024 characters. Leave out private details."</string>
+    <string name="report_too_long">"Select a shorter passage."</string>
+    <string name="report_use">"Use selected passage"</string>
+    <string name="report_excerpt">"Selected passage"</string>
+    <string name="report_redact">"You can delete sensitive details from the passage before sending."</string>
+    <string name="report_choose_again">"Choose another passage"</string>
+    <string name="report_kind">"Reason"</string>
+    <string name="report_unsafe">"Harmful or offensive"</string>
+    <string name="report_misleading">"Misleading"</string>
+    <string name="report_private">"Privacy concern"</string>
+    <string name="report_other">"Other"</string>
+    <string name="report_note">"Note for support (optional)"</string>
+    <string name="report_preview">"Review report"</string>
+    <string name="report_recipient">"Only the following report will be sent to insitu support at camp.trollm.im. No account is required."</string>
+    <string name="report_send">"Send report"</string>
+    <string name="report_edit">"Edit report"</string>
+    <string name="report_invalid">"Use a non-empty passage without control characters and a note of up to 500 characters."</string>
+    <string name="report_sent">"Report received"</string>
+    <string name="report_unsure">"Delivery could not be confirmed. Check your connection and try again. Nothing will be sent automatically."</string>
+    <string name="report_retry">"Retry this report"</string>
+    <string name="report_sending">"Sending report…"</string>
+    <string name="report_about_data">"Benchmark results stay on this device unless you export them. Sending a report is separate. If you send one, insitu support receives the passage you select, the reason, your optional note and a random receipt ID. The report does not include your run, connections, traces or account."</string>
+    <string name="report_policy">"Android privacy policy"</string>
+    <string name="report_receipt">"Receipt ID"</string>
+    <string name="report_page">"Answer page %1$d of %2$d"</string>
+</resources>

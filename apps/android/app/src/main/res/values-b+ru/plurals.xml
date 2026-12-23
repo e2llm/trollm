@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="library_models_count">
+        <item quantity="one">"%1$d модель"</item>
+        <item quantity="few">"%1$d модели"</item>
+        <item quantity="many">"%1$d моделей"</item>
+        <item quantity="other">"%1$d моделей"</item>
+    </plurals>
+    <plurals name="saved_prompts_count">
+        <item quantity="one">"%1$d сохранённый промпт"</item>
+        <item quantity="few">"%1$d сохранённых промпта"</item>
+        <item quantity="many">"%1$d сохранённых промптов"</item>
+        <item quantity="other">"%1$d сохранённых промптов"</item>
+    </plurals>
+    <plurals name="readings_count">
+        <item quantity="one">"%1$d показание"</item>
+        <item quantity="few">"%1$d показания"</item>
+        <item quantity="many">"%1$d показаний"</item>
+        <item quantity="other">"%1$d показаний"</item>
+    </plurals>
+    <plurals name="benchmark_storage_missing">
+        <item quantity="one">"Отсутствуют проверенные файлы: %1$s (%2$d байт)"</item>
+        <item quantity="few">"Отсутствуют проверенные файлы: %1$s (%2$d байта)"</item>
+        <item quantity="many">"Отсутствуют проверенные файлы: %1$s (%2$d байт)"</item>
+        <item quantity="other">"Отсутствуют проверенные файлы: %1$s (%2$d байт)"</item>
+    </plurals>
+    <plurals name="benchmark_deadline_seconds">
+        <item quantity="one">"%1$d секунда"</item>
+        <item quantity="few">"%1$d секунды"</item>
+        <item quantity="many">"%1$d секунд"</item>
+        <item quantity="other">"%1$d секунд"</item>
+    </plurals>
+    <plurals name="benchmark_time_budget">
+        <item quantity="one">"180 контрольных сроков общей длительностью до %1$d часа, плюс подготовка кампании, охлаждение, перезарядка и восстановление."</item>
+        <item quantity="few">"180 контрольных сроков общей длительностью до %1$d часов, плюс подготовка кампании, охлаждение, перезарядка и восстановление."</item>
+        <item quantity="many">"180 контрольных сроков общей длительностью до %1$d часов, плюс подготовка кампании, охлаждение, перезарядка и восстановление."</item>
+        <item quantity="other">"Суммарная длительность 180 дедлайнов — до %1$d ч, плюс подготовка кампании, охлаждение, зарядка и восстановление."</item>
+    </plurals>
+    <plurals name="benchmark_cleanup_removed">
+        <item quantity="one">"Удалён %1$d файл модели (%2$s)."</item>
+        <item quantity="few">"Удалено %1$d файла модели (%2$s)."</item>
+        <item quantity="many">"Удалено %1$d файлов модели (%2$s)."</item>
+        <item quantity="other">"Удалено файлов моделей: %1$d (%2$s)."</item>
+    </plurals>
+</resources>

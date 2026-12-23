@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="library_models_count">
+        <item quantity="other">"%1$d 個のモデル"</item>
+    </plurals>
+    <plurals name="saved_prompts_count">
+        <item quantity="other">"%1$d 件の保存済みプロンプト"</item>
+    </plurals>
+    <plurals name="readings_count">
+        <item quantity="other">"%1$d 件の読み取り値"</item>
+    </plurals>
+    <plurals name="benchmark_storage_missing">
+        <item quantity="other">"検証済みファイルが不足しています: %1$s（%2$d バイト）"</item>
+    </plurals>
+    <plurals name="benchmark_deadline_seconds">
+        <item quantity="other">"%1$d 秒"</item>
+    </plurals>
+    <plurals name="benchmark_time_budget">
+        <item quantity="other">"180 回の呼び出し期限は合計で最大 %1$d 時間となり、これにキャンペーンの準備、冷却、充電、リカバリーの時間が加わります。"</item>
+    </plurals>
+    <plurals name="benchmark_cleanup_removed">
+        <item quantity="other">"モデルファイルを %1$d 件削除しました (%2$s)。"</item>
+    </plurals>
+</resources>

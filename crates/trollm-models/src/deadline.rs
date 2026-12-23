@@ -1,10 +1,15 @@
 use anyhow::{bail, Result};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use std::time::{Duration, Instant};
 
 /// A cooperative deadline, checked around native work rather than an interrupt.
 pub(crate) struct GenerationDeadline {
     started: Instant,
     limit: Option<Duration>,
+    cancel: Option<Arc<AtomicBool>>,
 }
 
 impl GenerationDeadline {
@@ -12,7 +17,13 @@ impl GenerationDeadline {
         Self {
             started: Instant::now(),
             limit,
+            cancel: None,
         }
+    }
+
+    pub(crate) fn with_cancel(mut self, cancel: Option<Arc<AtomicBool>>) -> Self {
+        self.cancel = cancel;
+        self
     }
 
     pub(crate) fn check(&self) -> Result<()> {
@@ -20,6 +31,13 @@ impl GenerationDeadline {
     }
 
     fn check_at(&self, now: Instant) -> Result<()> {
+        if self
+            .cancel
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Acquire))
+        {
+            bail!("model generation interrupted");
+        }
         if self
             .limit
             .is_some_and(|limit| now.duration_since(self.started) >= limit)
@@ -55,6 +73,15 @@ mod tests {
                 .unwrap_err();
             assert!(error.to_string().contains("generation deadline exceeded"));
         }
+    }
+
+    #[test]
+    fn stop_signal_is_checked_even_without_a_time_limit() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let deadline = GenerationDeadline::new(None).with_cancel(Some(stop.clone()));
+        deadline.check().unwrap();
+        stop.store(true, Ordering::Release);
+        assert!(deadline.check().is_err());
     }
 
     #[test]

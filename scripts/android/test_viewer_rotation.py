@@ -13,7 +13,8 @@ class PerfettoRotation(unittest.TestCase):
         activities = ElementTree.parse(manifest).findall("./application/activity")
         main, = [a for a in activities if a.get(android + "name") == ".MainActivity"]
         handled = set(main.get(android + "configChanges", "").split("|"))
-        self.assertLessEqual({"orientation", "screenSize", "smallestScreenSize", "screenLayout"}, handled)
+        self.assertLessEqual({"orientation", "screenSize", "smallestScreenSize", "screenLayout",
+                              "locale", "layoutDirection", "fontScale"}, handled)
         self.assertIsNone(main.get(android + "screenOrientation"))
 
 

@@ -158,6 +158,19 @@ impl LlamaCppSlot {
 }
 
 impl ModelSlot for LlamaCppSlot {
+    fn local_chat_template(&self) -> Result<String> {
+        if self.engine == crate::ModelEngine::BitNet {
+            return Ok(crate::BITNET_CHAT_TEMPLATE.to_owned());
+        }
+        let embedded = self.model.chat_template(None)
+            .context("GGUF model has no usable chat template; provide an instruction model with a supported template")?;
+        Ok(embedded
+            .as_c_str()
+            .to_str()
+            .context("GGUF chat template is not UTF-8")?
+            .to_owned())
+    }
+
     fn generate(&mut self, req: GenerateRequest) -> Result<GenerateResponse> {
         self.generate_with_timing(req, None)
     }
@@ -173,7 +186,8 @@ impl ModelSlot for LlamaCppSlot {
             .unwrap_or_default();
         let mut timer = crate::GenerationTimer::observed(self.trace_consent, observer.clone());
         let result = (|| -> Result<GenerateResponse> {
-            let deadline = crate::deadline::GenerationDeadline::new(req.max_duration);
+            let deadline = crate::deadline::GenerationDeadline::new(req.max_duration)
+                .with_cancel(timing.as_deref().and_then(|timing| timing.cancel.clone()));
             timer.checked(deadline.check())?;
             let vocab = self.model.vocab();
             // Raw ledger/MCP content is one user message. Reserved vocabulary
@@ -193,7 +207,14 @@ impl ModelSlot for LlamaCppSlot {
             let ctx_size = timer.checked(
                 NonZeroU32::new(self.ctx_size).context("llama context size must be positive"),
             )?;
-            let ctx_params = LlamaContextParams::default().with_n_ctx(Some(ctx_size));
+            let mut ctx_params = LlamaContextParams::default().with_n_ctx(Some(ctx_size));
+            if let Some(options) = timing.as_deref().and_then(|timing| timing.local_context) {
+                ctx_params = ctx_params
+                    .with_n_threads(options.threads)
+                    .with_n_threads_batch(options.batch_threads)
+                    .with_n_batch(options.batch_tokens)
+                    .with_n_ubatch(options.micro_batch_tokens);
+            }
             timer.diagnostics.settings = crate::GenerationSettings {
                 engine: Some(
                     match self.engine {
@@ -217,20 +238,7 @@ impl ModelSlot for LlamaCppSlot {
             timer.diagnostics.settings.batch_tokens = Some(ctx.n_batch());
             timer.diagnostics.settings.micro_batch_tokens = Some(ctx.n_ubatch());
 
-            let template = if self.engine == crate::ModelEngine::BitNet {
-                crate::BITNET_CHAT_TEMPLATE.to_owned()
-            } else {
-                let embedded = timer.checked(self.model.chat_template(None)
-                .context("GGUF model has no usable chat template; provide an instruction model with a supported template"))?;
-                timer
-                    .checked(
-                        embedded
-                            .as_c_str()
-                            .to_str()
-                            .context("GGUF chat template is not UTF-8"),
-                    )?
-                    .to_owned()
-            };
+            let template = timer.checked(self.local_chat_template())?;
             let bos = timer.checked(
                 String::from_utf8(if vocab.bos().0 >= 0 {
                     vocab.token_to_piece(vocab.bos(), true, None)

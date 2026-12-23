@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="library_models_count">
+        <item quantity="one">%1$d model</item>
+        <item quantity="other">%1$d models</item>
+    </plurals>
+    <plurals name="saved_prompts_count">
+        <item quantity="one">%1$d saved prompt</item>
+        <item quantity="other">%1$d saved prompts</item>
+    </plurals>
+    <plurals name="readings_count">
+        <item quantity="one">%1$d reading</item>
+        <item quantity="other">%1$d readings</item>
+    </plurals>
+</resources>

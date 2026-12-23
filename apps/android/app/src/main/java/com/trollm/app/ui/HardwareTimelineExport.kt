@@ -1,5 +1,10 @@
 package com.trollm.app.ui
 
+import com.trollm.app.R
+import com.trollm.app.NativeMessage
+import com.trollm.app.nativeMessage
+import com.trollm.app.nativeString
+
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -32,9 +37,9 @@ internal fun traceCoverageMessage(info: JSONObject): String? {
     val dropped = info.getLong("droppedBoundaries")
     val polls = info.getLong("droppedPolls")
     val messages = mutableListOf<String>()
-    if (info.getBoolean("unavailable")) messages.add("Some trace data could not be recorded or read.")
+    if (info.getBoolean("unavailable")) messages.add(nativeString(R.string.some_trace_data_could_not_be_recorded, english = "Some trace data could not be recorded or read."))
     if (incomplete > 0 || dropped > 0 || polls > 0) {
-        messages.add("Partial trace · Incomplete workers $incomplete · Known dropped events $dropped · Missed polls $polls")
+        messages.add(nativeString(R.string.partial_trace_incomplete_workers_value_known_dropped, incomplete, dropped, polls, english = "Partial trace · Incomplete workers %1\$s · Known dropped events %2\$s · Missed polls %3\$s"))
     }
     return messages.takeIf { it.isNotEmpty() }?.joinToString("\n")
 }
@@ -70,10 +75,13 @@ internal fun HardwareTimelineExport(runtime: TrollmRuntime, runId: String, activ
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     var workers by remember(runId, active, refresh) { mutableStateOf(emptyList<String>()) }
-    var coverage by remember(runId, active, refresh) { mutableStateOf<String?>(null) }
+    var coverageInfo by remember(runId, active, refresh) { mutableStateOf<JSONObject?>(null) }
+    var coverageFailed by remember(runId, active, refresh) { mutableStateOf(false) }
+    val coverage = if (coverageFailed) nativeString(R.string.trace_information_could_not_be_read)
+        else coverageInfo?.let(::traceCoverageMessage)
     var pendingRun by rememberSaveable(runId) { mutableStateOf<String?>(null) }
     var pendingWorker by rememberSaveable(runId) { mutableStateOf<String?>(null) }
-    var message by remember(runId, refresh) { mutableStateOf<String?>(null) }
+    var message by remember(runId, refresh) { mutableStateOf<NativeMessage?>(null) }
     var saving by remember(runId) { mutableStateOf(false) }
     var expanded by rememberSaveable(runId) { mutableStateOf(false) }
 
@@ -82,12 +90,13 @@ internal fun HardwareTimelineExport(runtime: TrollmRuntime, runId: String, activ
         catchingOperation {
             withContext(Dispatchers.IO) {
                 val info = JSONObject(runtime.runPerfettoInfo(runId))
-                runtime.listRunHardwareTimelines(runId) to traceCoverageMessage(info)
+                runtime.listRunHardwareTimelines(runId) to info
             }
-        }.onSuccess { (files, warning) ->
+        }.onSuccess { (files, info) ->
             workers = files
-            coverage = warning
-        }.onFailure { coverage = "Trace information could not be read." }
+            coverageInfo = info
+            coverageFailed = false
+        }.onFailure { coverageFailed = true }
     }
 
     fun save(uri: Uri?, worker: String?) {
@@ -107,8 +116,8 @@ internal fun HardwareTimelineExport(runtime: TrollmRuntime, runId: String, activ
                         }
                     }
                 }.fold(
-                    { if (worker == null) "Perfetto trace saved." else "Raw timeline saved." },
-                    { "Export did not finish. Choose a new file and try again." },
+                    { if (worker == null) nativeMessage(R.string.perfetto_trace_saved) else nativeMessage(R.string.raw_timeline_saved) },
+                    { nativeMessage(R.string.export_did_not_finish_choose_a_new) },
                 )
             } finally {
                 saving = false
@@ -126,26 +135,26 @@ internal fun HardwareTimelineExport(runtime: TrollmRuntime, runId: String, activ
     if (workers.isEmpty() && coverage == null && message == null) return
     val enabled = active == false && !saving && pendingRun == null
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionHeading("Perfetto trace")
+        SectionHeading(nativeString(R.string.perfetto_trace))
         coverage?.let { Text(it) }
         if (workers.isNotEmpty()) {
-            Text("Includes run and step IDs, tool names, model digests, timings and device readings from all recorded workers.")
+            Text(nativeString(R.string.includes_run_and_step_ids_tool_names))
             TimelineButton(runId, enabled) { runtime.runTimelineSummary(runId) }
             PerfettoViewerButton(runId, enabled, coverage) { runtime.openRunPerfetto(runId) }
-            SecondaryAction("Save Perfetto trace…", enabled = enabled, onClick = {
+            SecondaryAction(nativeString(R.string.save_perfetto_trace), enabled = enabled, onClick = {
                 pendingRun = runId
                 saveTrace.launch("trollm-$runId.pftrace")
             })
-            DisclosureRow("Raw timelines", expanded) { expanded = !expanded }
+            DisclosureRow(nativeString(R.string.raw_timelines), expanded) { expanded = !expanded }
             if (expanded) workers.forEach { worker ->
-                SecondaryAction("Save JSONL for worker ${worker.take(8)}…", enabled = enabled, onClick = {
+                SecondaryAction(nativeString(R.string.save_jsonl_for_worker_value, worker.take(8)), enabled = enabled, onClick = {
                     pendingRun = runId
                     pendingWorker = worker
                     saveRaw.launch("trollm-hardware-${worker.take(8)}.jsonl")
                 })
             }
         }
-        if (saving) Text("Saving…")
-        message?.let { Text(it) }
+        if (saving) Text(nativeString(R.string.saving))
+        message?.let { Text(it.text()) }
     }
 }

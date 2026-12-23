@@ -454,15 +454,17 @@ impl Drop for WorkerGuard {
             preparer.stop_clock_maintenance();
         }
         self.0.set_activity(None);
-        // Readers capture phase then projection in this same order. Release
-        // event/report storage even for retained volatile-failure handles; only
-        // their irreplaceable diagnostic must survive the inactive cache bound.
-        let _phase = self
-            .0
-            .status
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        self.0.worker_active.store(false, Ordering::SeqCst);
+        // Publish inactivity with the phase, then release the phase lock.
+        // A live reader may already hold the projection while sampling phase.
+        {
+            let _phase = self
+                .0
+                .status
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            self.0.worker_active.store(false, Ordering::SeqCst);
+        }
+        // Release event and report storage even for retained failure handles.
         let mut view = self
             .0
             .observation
@@ -4250,6 +4252,133 @@ mod regression_tests {
         let guard = registry.state.lock().unwrap();
         assert!(registry.try_get("worker").is_err());
         drop(guard);
+    }
+
+    #[test]
+    fn teardown_releases_phase_before_waiting_for_an_observation() {
+        let (handle, _) = handle();
+        *handle.status.lock().unwrap() = RunPhase::Succeeded;
+        let mut view = handle.control.observation.lock().unwrap();
+        view.final_report = Some("retained until cleanup".into());
+        let guard = WorkerGuard(handle.control.clone());
+        let worker = std::thread::spawn(move || drop(guard));
+
+        // Hold the reader's first lock until teardown has announced inactivity.
+        // Taking the second lock must still be possible. Use a bounded probe
+        // so an inverted order produces a test failure instead of a hung suite.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while handle.control.worker_active() || handle.status.try_lock().is_err() {
+            assert!(
+                Instant::now() < deadline,
+                "worker held the phase lock while waiting for the reader's projection"
+            );
+            std::thread::yield_now();
+        }
+        assert_eq!(*handle.status.lock().unwrap(), RunPhase::Succeeded);
+        drop(view);
+        worker.join().unwrap();
+        assert!(handle
+            .control
+            .observation
+            .lock()
+            .unwrap()
+            .final_report
+            .is_none());
+    }
+
+    fn observe_across_teardown(
+        rt: &Arc<crate::TrollmRuntime>,
+        id: &'static str,
+        after_retirement: impl FnOnce(),
+    ) -> crate::RunObservation {
+        let (original, _) = handle();
+        rt.runs.insert(id.into(), original.clone());
+        let mut view = original.control.observation.lock().unwrap();
+        let references = Arc::strong_count(&original);
+        let reader = rt.clone();
+        let thread = std::thread::spawn(move || reader.observe_run(id.into(), 1));
+        // The reader now retains this handle but has released admission.
+        // It cannot sample the projection until the test lets it proceed.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Arc::strong_count(&original) == references || rt.resume_lock.try_lock().is_err() {
+            assert!(
+                Instant::now() < deadline,
+                "reader did not select the live worker"
+            );
+            std::thread::yield_now();
+        }
+        // Simulate the precise instant after cleanup has reset the old view.
+        original
+            .control
+            .worker_active
+            .store(false, Ordering::SeqCst);
+        *view = crate::observation::Projection::default();
+        after_retirement();
+        drop(view);
+        thread.join().unwrap().unwrap()
+    }
+
+    #[test]
+    fn waiting_observation_reselects_after_worker_teardown() {
+        const ID: &str = "00000000-0000-0000-0000-000000000081";
+        let base = TrustTestDir::new("retired-live-projection");
+        let rt = crate::TrollmRuntime::new(base.0.to_string_lossy().into_owned(), None).unwrap();
+        let observed = observe_across_teardown(&rt, ID, || {
+            let (next, _) = handle();
+            let started = json!({"seq": 7, "type": "run_started"});
+            next.control
+                .observation
+                .lock()
+                .unwrap()
+                .committed(&started, &started.to_string());
+            rt.runs.insert(ID.into(), next);
+        });
+        assert!(observed.status.worker_active);
+        assert_eq!(observed.status.last_seq, 7);
+        assert_eq!(observed.next_seq, 7);
+    }
+
+    #[test]
+    fn waiting_observation_reads_saved_report_after_worker_teardown() {
+        const ID: &str = "00000000-0000-0000-0000-000000000082";
+        let base = TrustTestDir::new("retired-saved-report");
+        let rt = crate::TrollmRuntime::new(base.0.to_string_lossy().into_owned(), None).unwrap();
+        let dir = rt.base.join("runs").join(ID);
+        fs::create_dir_all(&dir).unwrap();
+        let mut state = trollm_core::RunState::fresh(ID, "flow@sha256:absent", "report");
+        state.status = trollm_core::state::StateStatus::Succeeded;
+        state.stack[0].node_outputs.insert(
+            "report".into(),
+            [("text".into(), json!("saved result"))].into(),
+        );
+        fs::write(
+            dir.join("state.snapshot.json"),
+            serde_json::to_vec(&state).unwrap(),
+        )
+        .unwrap();
+        let mut log = trollm_core::EventLog::open(&dir.join("events.jsonl"), ID).unwrap();
+        log.append(
+            EventType::Transition,
+            json!({"key":"onVerified", "from":"report"}),
+        )
+        .unwrap();
+        log.append(EventType::RunEnded, json!({"outcome": "succeeded"}))
+            .unwrap();
+        drop(log);
+        let observed = observe_across_teardown(&rt, ID, || {});
+        assert!(!observed.status.worker_active);
+        assert!(matches!(
+            observed.status.phase,
+            crate::RunPhaseApi::Succeeded
+        ));
+        assert_eq!(
+            observed.status.final_report.as_deref(),
+            Some("saved result")
+        );
+        assert_eq!(observed.status.last_seq, 2);
+        assert_eq!(observed.next_seq, 2);
+        assert_eq!(observed.events.len(), 1);
+        assert_eq!(observed.events[0].seq, 2);
     }
 
     #[test]

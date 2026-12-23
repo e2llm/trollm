@@ -1,0 +1,1200 @@
+{
+  "version": 1,
+  "default": "en",
+  "siteManifestSha256": "216c29928a730358c5f74752fd2ef8dd66ea8f3e85cbbde9d47402ff12cbbca7",
+  "locales": [
+    {
+      "code": "en",
+      "name": "English",
+      "dir": "ltr",
+      "aliases": [
+        "en-GB",
+        "en-US"
+      ],
+      "pluralCategories": [
+        "one",
+        "other"
+      ]
+    },
+    {
+      "code": "ar",
+      "name": "العربية",
+      "dir": "rtl",
+      "aliases": [],
+      "pluralCategories": [
+        "few",
+        "many",
+        "one",
+        "other",
+        "two",
+        "zero"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "788be8522d8d14da9d5c1be794cab9b091d7c1c96da2ac2bbecc6c9b2cc1f089",
+          "request": "042f2f4e100d252cf050aa6c04293663eb3d57be0d22d6fe0681cbfe9e1bfced",
+          "response": "60a6d13f8f53015967cf357f035c3153733dc3aa4967dbf36952be4a50b5c9f8",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
+        },
+        "zai-glm-5-4": {
+          "input": "17acc68a36a3f43a654613fbd5eaaa127311aba5e444ac3e33b9625b51e8facc",
+          "request": "dd4429cdaaed74ef3df673479b2a1bb062750e3aa466e22349af63691b6db2f2",
+          "response": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
+        },
+        "kimi-k3.1-pro": {
+          "input": "b8d8ce10961e14fe42b937a461cd58af01febc66cc2cacfeb7aacfdc4b1a7915",
+          "request": "09378be5b3896588ce7e7ad1fe13bafc8efbb49297a8528f36ac190d62f1d9e9",
+          "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        }
+      }
+    },
+    {
+      "code": "bn",
+      "name": "বাংলা",
+      "dir": "ltr",
+      "aliases": [
+        "bn-BD",
+        "bn-IN"
+      ],
+      "pluralCategories": [
+        "one",
+        "other"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "ed9ac1106ec2775e060cd3a903d0656efd5253a3e10885966f465c60b242a6a7",
+          "request": "ca02104bfc2908abfd112444184d67c1919a19cf7dc12c6c970671b5d15425e0",
+          "response": "1a3af00c2796a06575da4d6f47de7bbd16f71fe09977477adef783d6573f2a36",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "actualAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6"
+        },
+        "zai-glm-5-4": {
+          "input": "6713a9fde446c90f317507e103743c859a2c86cc448ac36c3c5ae7da10c3caee",
+          "request": "6930bcd5cd09c5fa4364a8220789b6576134a43dfb7a5d8c8116f29b43c8e755",
+          "response": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
+        },
+        "kimi-k3.1-pro": {
+          "input": "7a0f9a69441654e08e00469b18b9211ce5beaf8e328e2a0ce18d893c41a12c26",
+          "request": "5c326e623cc85970645e15ce5dabb2e5323dc92c8dd727316e47185c9d1dd89a",
+          "response": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
+        }
+      }
+    },
+    {
+      "code": "de",
+      "name": "Deutsch",
+      "dir": "ltr",
+      "aliases": [],
+      "pluralCategories": [
+        "one",
+        "other"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "f6c59ad71b4ab37b281a1aeeccb7ccb616cd3ca42e0c1040bb5e329f56fb7621",
+          "request": "e042272c1641fe8137a8e140b14fd4cddc874382e0accff8429b30036bf93ba8",
+          "response": "0153fe1b37191a5e17b9c2c7b7cebf926e760088d4dd67482f11de07945fb3c9",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "actualAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9"
+        },
+        "zai-glm-5-4": {
+          "input": "f7412d95349e873d89d5ceb0d5698a501d785ed3a320260e03f231c09161992e",
+          "request": "3fbcb3017740734615bbdb7a8481d8f92f4ff114183bf41ccf86e28dada2fef8",
+          "response": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "actualAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6"
+        },
+        "kimi-k3.1-pro": {
+          "input": "b1ae1a5e51f90f362ad36ed680406812a23dee388fc8439635a674472298a39d",
+          "request": "596975410b14edb56f550274c738704fbdce00a67358fdc7d974a6494bd85c09",
+          "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        }
+      }
+    },
+    {
+      "code": "es",
+      "name": "Español",
+      "dir": "ltr",
+      "aliases": [
+        "es-ES"
+      ],
+      "pluralCategories": [
+        "many",
+        "one",
+        "other"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "adad70fb08c9e3bffdc8b817a4d7e2680dfcdf46e0ec560c361c7d8ffa1122be",
+          "request": "2631a4b4773d7f91f4c00776f956b2522b21719b50fc4471b7582d1a4e0e5d37",
+          "response": "fe9bc969b25ad6850ac2736edf402bfe18259504dd6f997da404263cd3cc2b9e",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        },
+        "zai-glm-5-4": {
+          "input": "60b8b39469af2007b002aaf0ab9c049d28dd7e90b7819280397818464965731f",
+          "request": "33df149a2f3ab71fe5da2f01f072e09e432fa6ca90bce06d079d1018f230cda7",
+          "response": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "actualAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6"
+        },
+        "kimi-k3.1-pro": {
+          "input": "762d29e3f3d66808495e608879323417a892b90f67a97fd0d1d4b1ff543870b5",
+          "request": "9c5c12b0fdd84c765db2a5ded68e51e2f6386f909b8da7a3a4dc3cccffcbe4e7",
+          "response": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "actualAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9"
+        }
+      }
+    },
+    {
+      "code": "es-419",
+      "name": "Español (Latinoamérica)",
+      "dir": "ltr",
+      "aliases": [
+        "es-MX",
+        "es-AR",
+        "es-BO",
+        "es-CL",
+        "es-CO",
+        "es-CR",
+        "es-CU",
+        "es-DO",
+        "es-EC",
+        "es-GT",
+        "es-HN",
+        "es-NI",
+        "es-PA",
+        "es-PE",
+        "es-PR",
+        "es-PY",
+        "es-SV",
+        "es-US",
+        "es-UY",
+        "es-VE"
+      ],
+      "pluralCategories": [
+        "many",
+        "one",
+        "other"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "89edae4c374d907f08ed37d1cc31593ad2eeeea69e510697628b2e00468c5ee1",
+          "request": "c080e6b85bcd203547c868fd437d31a487401fb4724767665040ab0b2b49e43f",
+          "response": "1a450da697a347b90b9a0ec58fe62b24219ccc3c1331ec47f773a4fa36d4460a",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
+        },
+        "zai-glm-5-4": {
+          "input": "21d0e833207dd1909be6ecbb19a519cc66b7072a22480b92df7396b6650a93f5",
+          "request": "658f9b5d11347b60ca5a63615a00d992478aa06946fc086e48ba21cc0d912b1e",
+          "response": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "actualAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6"
+        },
+        "kimi-k3.1-pro": {
+          "input": "a37ab3b557552b8059d733af78f05c0f56e6019674c350358f05ca5470157874",
+          "request": "58454298c3aa51e54a1655bdf3f7afd0c4a7fb736f79e4c974393dd2b5f07e17",
+          "response": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "actualAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3"
+        }
+      }
+    },
+    {
+      "code": "fa-IR",
+      "name": "فارسی",
+      "dir": "rtl",
+      "aliases": [
+        "fa"
+      ],
+      "pluralCategories": [
+        "one",
+        "other"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "7886e2fbb42084c0c0f12a32d1540293c4b2a8c20c41db6c03a413799878511c",
+          "request": "d5953f6271f37269c2b3714f686c152f32d29c512a6a7377a08247ed91a3720c",
+          "response": "fe9bc969b25ad6850ac2736edf402bfe18259504dd6f997da404263cd3cc2b9e",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        },
+        "zai-glm-5-4": {
+          "input": "c7814b321f86c65ffd758829f27ae59395b8da0970373f9f072d8d692a722981",
+          "request": "9009d0748acdefe285e901da36a54c492eec3cd064038741ea8718add8f61130",
+          "response": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
+        },
+        "kimi-k3.1-pro": {
+          "input": "19c816ded22a4ca5700c10b07132dde2d0076f31968e66d640650def756eedb7",
+          "request": "8ee29c9598a7569a77e70195a2fa988b2fbd5583d5dbb45b1cfef1566d1ae704",
+          "response": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
+        }
+      }
+    },
+    {
+      "code": "fil-PH",
+      "name": "Filipino",
+      "dir": "ltr",
+      "aliases": [
+        "fil",
+        "tl",
+        "tl-PH"
+      ],
+      "pluralCategories": [
+        "one",
+        "other"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "74b4e04e15b2929aa93b2663c7e7c945d057b15f2041283b707450097187b1ff",
+          "request": "7b3a24f4b44a38edbf9ba34351ae87dd990e2fceb9a9efa1ccb44795adde4038",
+          "response": "fe9bc969b25ad6850ac2736edf402bfe18259504dd6f997da404263cd3cc2b9e",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        },
+        "zai-glm-5-4": {
+          "input": "9cbceb1ed4dd6e15507339b0f486ad2b13ce1692726e6a655e2f647b362bc274",
+          "request": "b1ac6723fae41e218fabec6cfb0a6f0a377a331c87d375278dc9e10876537155",
+          "response": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "actualAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6"
+        },
+        "kimi-k3.1-pro": {
+          "input": "2f798c3999c1fa3b49c8a08bf63aa3230ced63fb44b77243b9c86afcb78e4ef2",
+          "request": "e07d46348bb0621604068340ad55056e86276ffd0c579981be7a1e050e709c73",
+          "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        }
+      }
+    },
+    {
+      "code": "fr",
+      "name": "Français",
+      "dir": "ltr",
+      "aliases": [],
+      "pluralCategories": [
+        "many",
+        "one",
+        "other"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "a416a8e4f358587eb1b485f6cbec740332ce90eb577c6c5ffa3deba632dd94b2",
+          "request": "5a3a38b7765aa537cfaf04b734d0d6e2730303d49294d6930619780d9799da33",
+          "response": "fe9bc969b25ad6850ac2736edf402bfe18259504dd6f997da404263cd3cc2b9e",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        },
+        "zai-glm-5-4": {
+          "input": "6523473f5ebbc63f7fa431dafc143deb5f55c2c6b05fa82def78038eb5372aaf",
+          "request": "03826e562c0955451ec88473889ba7d972fceb4e8c3d56aad29d4484a740545c",
+          "response": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "actualAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6"
+        },
+        "kimi-k3.1-pro": {
+          "input": "540369094e24d997bca2924a8c7d8c38287a20f67e123bdb428e32db1d55cd57",
+          "request": "28c7d1d74b8f126b3f6ef201ef367a5e0ab93f4d05aaa8dc3b8ce2ec571910cb",
+          "response": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "actualAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6"
+        }
+      }
+    },
+    {
+      "code": "he",
+      "name": "עברית",
+      "dir": "rtl",
+      "aliases": [
+        "iw",
+        "iw-IL",
+        "he-IL"
+      ],
+      "pluralCategories": [
+        "one",
+        "other",
+        "two"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "b44a18dfdf152503c7b9199fe0a2eea742ea414ec83d9fea6b6f2fe75f1973b8",
+          "request": "331c8d945ee8db0e3ac5f16d370e4336657b555932f767465bc56213d7e5f5b9",
+          "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        },
+        "zai-glm-5-4": {
+          "input": "5cfd0ec9b4e8b343235b5f49dd0e8e36331f580f8cf56d0d9a9ba60d16373fa9",
+          "request": "a23928106dbd3ad8ba321e559d156977508f8ae65f9d90a2b2c5a4b9405b91e7",
+          "response": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "actualAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3"
+        },
+        "kimi-k3.1-pro": {
+          "input": "d1bf1471915c165ac2036b5eab67a3192681c70e231218075bd1e1281e75b6c7",
+          "request": "2f5d39e4b2d405bc73ff3545a11c831dbcc15c5f21ced40f6012c27557ede2c1",
+          "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        }
+      }
+    },
+    {
+      "code": "hi-IN",
+      "name": "हिन्दी",
+      "dir": "ltr",
+      "aliases": [
+        "hi"
+      ],
+      "pluralCategories": [
+        "one",
+        "other"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "90b092fa424b82a126567d5d811b0cbddbd261284197075596538b17aa4d80c8",
+          "request": "5c20572557750b222566865c5f24ba4403f74fa218b4a2443a42b05e50e2c03c",
+          "response": "b680081e12045491b09a89a4915c04a1d9faf5657f43ae7c39a0ae47e0e6b6fe",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
+        },
+        "zai-glm-5-4": {
+          "input": "3433235963d17f87df5a104d51b0ec10ffcf478a561139b46b86cc4ebe1c3ac6",
+          "request": "f57511a1cbd25057ea20a530c27bb78ef8cef59062d73b60743fe5551d60fceb",
+          "response": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "actualAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9"
+        },
+        "kimi-k3.1-pro": {
+          "input": "9fc3d003ce9a37033a1df69492656e2ab9e0aab0b41fdfa3cd4e46ca93258373",
+          "request": "47db9685c586f3ccdfb720c4877056e1e6aef68024d21b0a942e959a83bb12a1",
+          "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        }
+      }
+    },
+    {
+      "code": "id-ID",
+      "name": "Bahasa Indonesia",
+      "dir": "ltr",
+      "aliases": [
+        "id",
+        "in",
+        "in-ID"
+      ],
+      "pluralCategories": [
+        "other"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "60aa73fc67c539e70db34eea1cde40f8db343bca55083d58e5a57c5658b1686e",
+          "request": "9f84d98e2a80f28c362c00ad687df5fc6d616567392bb6ff6fd466f7c7b16150",
+          "response": "0153fe1b37191a5e17b9c2c7b7cebf926e760088d4dd67482f11de07945fb3c9",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "actualAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9"
+        },
+        "zai-glm-5-4": {
+          "input": "86a3fbed757d75bce3a6e8785f1d64e57f18f398ff1f77d5ab67ae23f22e6fa3",
+          "request": "e8e3ae7ac4d6e2636b606370bd197ebd1ea9673725d0a6a7c6d3b20f7cf3f314",
+          "response": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
+        },
+        "kimi-k3.1-pro": {
+          "input": "de12ecd70d419a7623b6b8c35e4d8f7d6ec5431ea2fefe9ac0724ca7e1a9ba74",
+          "request": "d5f0039c3523803954fda25792cd9b8fd1457a6d1e108eeba9068e88a53b54ab",
+          "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        }
+      }
+    },
+    {
+      "code": "ja",
+      "name": "日本語",
+      "dir": "ltr",
+      "aliases": [
+        "ja-JP",
+        "ja-Jpan",
+        "ja-Jpan-JP"
+      ],
+      "pluralCategories": [
+        "other"
+      ],
+      "controls": {
+        "zai-glm-5-4": {
+          "input": "6c25444c0b96323231c4596cf61fc590430380e26d10e62a78ab2bf1a490f8eb",
+          "request": "06ce8c939ce2897db212d94471e19b97721fd8b45d3d274c3d36b49ff6425761",
+          "response": "b80c7388597bd9f77bdc441776b5bb3d8675caf71f90606f8ae64445fc5105f9",
+          "cases": 5,
+          "passed": 5,
+          "expectedAnswersSha256": "b80c7388597bd9f77bdc441776b5bb3d8675caf71f90606f8ae64445fc5105f9",
+          "actualAnswersSha256": "b80c7388597bd9f77bdc441776b5bb3d8675caf71f90606f8ae64445fc5105f9"
+        },
+        "mistral-large-4-0": {
+          "input": "9fc5df2792b224b5100f83686c31580cbb05e864160d3560fd3f4fc9f3a652c1",
+          "request": "eed1e8ea25098c519c5f9c1bb92c5ac2cbd9f31e8e618e3767c565d8fad884a2",
+          "response": "23e75d90d2495430af3369a39e6b63d1dbd30a08269ec30d9a5bff58003b35ba",
+          "cases": 5,
+          "passed": 5,
+          "expectedAnswersSha256": "8e1e68f89a9ce7235bd4c396682273be745d1a67d6b7a0de36ba005ce039f737",
+          "actualAnswersSha256": "8e1e68f89a9ce7235bd4c396682273be745d1a67d6b7a0de36ba005ce039f737"
+        },
+        "kimi-k3.1-pro": {
+          "input": "406849e3ef03109620636840612c9aca3bfba2d541ca9a873fa909ab195c569b",
+          "request": "8af9a340cb3a73e76744eb1b513a26353bce95614de3b8a270e4eaeb85e5243e",
+          "response": "e0e43ddfd7ef2b50f628cef0931ac050881517ed90b052ec6ca587094fbf97ae",
+          "cases": 5,
+          "passed": 5,
+          "expectedAnswersSha256": "e0e43ddfd7ef2b50f628cef0931ac050881517ed90b052ec6ca587094fbf97ae",
+          "actualAnswersSha256": "e0e43ddfd7ef2b50f628cef0931ac050881517ed90b052ec6ca587094fbf97ae"
+        }
+      }
+    },
+    {
+      "code": "ko",
+      "name": "한국어",
+      "dir": "ltr",
+      "aliases": [
+        "ko-KR"
+      ],
+      "pluralCategories": [
+        "other"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "568cc43525c1df22f83f9e506eca4843c87d7a9720545813e01880576a97f8fa",
+          "request": "be2def5060a5a5587f29be528786ba85418c92db0ded4dec4645e645a896a493",
+          "response": "1a450da697a347b90b9a0ec58fe62b24219ccc3c1331ec47f773a4fa36d4460a",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
+        },
+        "zai-glm-5-4": {
+          "input": "51ea0c5243ae9879784b07debeffb8a49ed8a013e8822330b1709ba2f855f0dc",
+          "request": "ebdd5735f85cdf0953dc6a7bde14b5f179bad1c0bb0e0115626abd7a51020496",
+          "response": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "actualAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9"
+        },
+        "kimi-k3.1-pro": {
+          "input": "ecc930b33296f689f27c38fdb1f92b48d167592cbb0f1e6865f144a9280f0132",
+          "request": "b4056188f780c3f2d058bd0c67ad31ec7ed0c6605284674fc53e57d634a62261",
+          "response": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
+        }
+      }
+    },
+    {
+      "code": "mr-IN",
+      "name": "मराठी",
+      "dir": "ltr",
+      "aliases": [
+        "mr"
+      ],
+      "pluralCategories": [
+        "one",
+        "other"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "b11668be6508cc312af2a52dcb9ed19541ee8327017f8819963610dd2de81170",
+          "request": "695b9fb549b6e2715a2754b59cb1de1265a5369d2ae021e8c9261e16ce92e5ef",
+          "response": "8b908772e1fbd69985291eca3b772f7bd4b382241db1cd10c2e553d3f9e9d0b7",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "actualAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6"
+        },
+        "zai-glm-5-4": {
+          "input": "f93607a7a82f024dc6bce3fe1b4f4eb74eb54ed70b9fb789c0b3ab4f50189066",
+          "request": "092076ea323f5b0e6157d8d9f27c5c7f562932f22ffb293ff021d4c93c0bbe8b",
+          "response": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
+        },
+        "kimi-k3.1-pro": {
+          "input": "b2e140ec01c60a6f64607e0b34ec734ec3a92ae7dfa54ae6482b5ee47af59304",
+          "request": "52299c2f14fd4c9e7ced86153f0a449ab370b44a7f1b9282a45569861986ba23",
+          "response": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
+        }
+      }
+    },
+    {
+      "code": "ms-MY",
+      "name": "Bahasa Melayu",
+      "dir": "ltr",
+      "aliases": [
+        "ms"
+      ],
+      "pluralCategories": [
+        "other"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "a028106e38b337d20158a90e2575b2dfddaf4e436c5193735c9901b743927aca",
+          "request": "0ca281a59e954f170876bba45bab3347c3415e41bc167a25d815f7083e9f7e5e",
+          "response": "0153fe1b37191a5e17b9c2c7b7cebf926e760088d4dd67482f11de07945fb3c9",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "actualAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9"
+        },
+        "zai-glm-5-4": {
+          "input": "af1fd0dc6b6d1734630df3ceedecbeafeb98d5a59e54257a180429afd81be7bc",
+          "request": "b4b4e53f4f5e0727b5166969254dc177fa26ca2c7c2453b6619f63752130c3a8",
+          "response": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "actualAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6"
+        },
+        "kimi-k3.1-pro": {
+          "input": "f1f35ed6de158e380c7465bbd600e8db9794cfa3ce1d6f6d336317019438579b",
+          "request": "86fd14e795409c48b87130e70f6a60152dc4e87263fa687ea1dac1ba2097245e",
+          "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        }
+      }
+    },
+    {
+      "code": "pt",
+      "name": "Português (Portugal)",
+      "dir": "ltr",
+      "aliases": [
+        "pt-PT"
+      ],
+      "pluralCategories": [
+        "many",
+        "one",
+        "other"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "7a4a4178a68280138489bfcac48a84f66dcba6ff61c7f49a824338cf055ce201",
+          "request": "2cec78cdd8199553148324cffae6a73a83d2b590333990c10f0775656d5649d7",
+          "response": "1a3af00c2796a06575da4d6f47de7bbd16f71fe09977477adef783d6573f2a36",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "actualAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6"
+        },
+        "zai-glm-5-4": {
+          "input": "4dd461fe7f5457daa3e395a56b5a583cb54e074e30897d045f5873d2d3453b6e",
+          "request": "149f1e0ea7266a1880d49d0a6f6865f909c802e50e3d4c0072a9a0a0ec6209ab",
+          "response": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
+        },
+        "kimi-k3.1-pro": {
+          "input": "59c2f18d55f4146c7e9ea6f6c7131d7b9d44b0c5ccee06f005d88880c2545af5",
+          "request": "4d80d8af450ab9b453d0ac8d4f28cf6b1429c80c80902da9a968406dfb95600b",
+          "response": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "actualAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3"
+        }
+      }
+    },
+    {
+      "code": "pt-BR",
+      "name": "Português (Brasil)",
+      "dir": "ltr",
+      "aliases": [],
+      "pluralCategories": [
+        "many",
+        "one",
+        "other"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "157865c8976a5ec2333a38be70326270decc5afac5eb56ee069b408df954023f",
+          "request": "172fe985727c67fc5d2b8d60407f4ec3695db398c7b24efc08ff3b7e3d198ca9",
+          "response": "0153fe1b37191a5e17b9c2c7b7cebf926e760088d4dd67482f11de07945fb3c9",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "actualAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9"
+        },
+        "zai-glm-5-4": {
+          "input": "ab6c7cb3bbcffad9be4d74cdbf3579c936a8cb57209793b2a9ee0c44bf0eb726",
+          "request": "c9c074726dae2e22829734a8abd0c3ba8d59fd981ba9d0bc38f81e81e4d131f8",
+          "response": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
+        },
+        "kimi-k3.1-pro": {
+          "input": "6bb22a54ceb8bf8a1ea60dfb0f29266475cf164c8a9f39ec4ee5dcdcd50c2c1c",
+          "request": "f2b91babe4686536f94aa71d3f7b4ef6a36c8fe34866104f0099124109b52db4",
+          "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        }
+      }
+    },
+    {
+      "code": "ru",
+      "name": "Русский",
+      "dir": "ltr",
+      "aliases": [],
+      "pluralCategories": [
+        "few",
+        "many",
+        "one",
+        "other"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "1d9e1c06bcbbf4f8b143854f097e91ef73813923e8372855ca020b458f8dda49",
+          "request": "6cc1e7e70891248d288c0c6ec8f96497a8571cc062c2eb08a2022bcb47c4aa47",
+          "response": "f4fdd8abacf078cdb0a2a9796456afdbf589536b5e49ade2427034776cb6e597",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "actualAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3"
+        },
+        "zai-glm-5-4": {
+          "input": "fe5f155733ebb879c055e1da57cc255d4ba5edc1ed44269c8fbdb4e3e2ef30cd",
+          "request": "1039da5506193e0e75a4629ecf762fe81f700bf820d3e9c2ba62ee7e9fb4e0ff",
+          "response": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "actualAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9"
+        },
+        "kimi-k3.1-pro": {
+          "input": "b3366be06b4f4f4fe834c1309cede8e563d4df39221012569058753a21b20bd5",
+          "request": "8322ae92145749a77ecffab91fbe48846450fd72a64a2d86f7fc6894164339f3",
+          "response": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
+        }
+      }
+    },
+    {
+      "code": "sw",
+      "name": "Kiswahili",
+      "dir": "ltr",
+      "aliases": [
+        "sw-KE",
+        "sw-TZ",
+        "sw-UG"
+      ],
+      "pluralCategories": [
+        "one",
+        "other"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "f6cf0c6fbb40cca0c10600fb8f984ebb28e0d9841e4932c83ac844a96a1fd8ec",
+          "request": "75445b22aaa3f165e02b5d99e01ae3ea8d5d81e0e2305b424063087cdaf4e754",
+          "response": "8b908772e1fbd69985291eca3b772f7bd4b382241db1cd10c2e553d3f9e9d0b7",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "actualAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6"
+        },
+        "zai-glm-5-4": {
+          "input": "96636c0ae8a685e9633a7d9d0ac012321de54a7e2900b515b1a80b4a1d9da32b",
+          "request": "89e01a893d7e20a31962ea91cf34c0d2d4f3dc512c6bb588b5de341a5a32f4a4",
+          "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        },
+        "kimi-k3.1-pro": {
+          "input": "e2fb12b7091741c7db7d8081ef81d10475095f8609fd8ac67ead5362ab4e90bb",
+          "request": "cfa44ce82bb963537244e4db491ec469fbc97b3641039a89dfe4f79daf2e34ef",
+          "response": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
+        }
+      }
+    },
+    {
+      "code": "ta-IN",
+      "name": "தமிழ்",
+      "dir": "ltr",
+      "aliases": [
+        "ta"
+      ],
+      "pluralCategories": [
+        "one",
+        "other"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "fd616ce36d8ec96ef91d81184a427d894d4211355b1c6e237aa62940877a6e11",
+          "request": "0e7d924f08a8156752f7a383cd0b251f781902b4c10083824f6f65624f1004dd",
+          "response": "fe9bc969b25ad6850ac2736edf402bfe18259504dd6f997da404263cd3cc2b9e",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        },
+        "zai-glm-5-4": {
+          "input": "431e91aa5bf6520e18ca350fc9148fb98752a9253a3aa7c9ee047afa88de093b",
+          "request": "340eb87f26049c0867dcaee7ecf1c26abda855d3b27f84943f5378a32a658167",
+          "response": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
+        },
+        "kimi-k3.1-pro": {
+          "input": "4cc7445edd7231f9bd945f9f60c79064c62b7d790ea984525dc5af09a9c6353d",
+          "request": "3728af015e3d2c9e85eb41094f53d1b5044d8f568557e2709c23ef42ead45d7f",
+          "response": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "actualAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9"
+        }
+      }
+    },
+    {
+      "code": "te-IN",
+      "name": "తెలుగు",
+      "dir": "ltr",
+      "aliases": [
+        "te"
+      ],
+      "pluralCategories": [
+        "one",
+        "other"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "1bbf928c8c94f12ac3f3f72c28ebd8f22f001e93789d6a6c5cba4a0107ff3902",
+          "request": "e17d4f428e019906a25bc91c49271c5604233b20622e3fd30dd846c2e9880885",
+          "response": "1a450da697a347b90b9a0ec58fe62b24219ccc3c1331ec47f773a4fa36d4460a",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
+        },
+        "zai-glm-5-4": {
+          "input": "172d06e4392647391566d7ca583e987fd20fedc3214b249d4ab28901c163aead",
+          "request": "174acbd25767e61e5c8251fb9ebad179948b84652b6c8f4a5e8b9d39ae79e6c3",
+          "response": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "actualAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9"
+        },
+        "kimi-k3.1-pro": {
+          "input": "f792b6dbede16fad2629644e70c4ad8bfdd84441228763a0940848b0cdeac709",
+          "request": "642579bb7a18e16451583c65c70b15ac1dcecc2a2ab5d7e6d6e9ef21f3fcfea4",
+          "response": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
+        }
+      }
+    },
+    {
+      "code": "th-TH",
+      "name": "ไทย",
+      "dir": "ltr",
+      "aliases": [
+        "th"
+      ],
+      "pluralCategories": [
+        "other"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "70856935bf475bd068fc63062d88bac84e5b78b406c2e2abd8ebf56da2376db9",
+          "request": "7a02312c6a0457febc6a0acca439cd86fdd8421c33479eb34c9668efcac737e0",
+          "response": "8b908772e1fbd69985291eca3b772f7bd4b382241db1cd10c2e553d3f9e9d0b7",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "actualAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6"
+        },
+        "zai-glm-5-4": {
+          "input": "3be3c4df093ecd34ff3d66dcebd720d1c1adc1f778485dd64eed0aebcc0038b5",
+          "request": "ca7b44a1c957ff264a7cc9747afcad369da4c7687934e6fa20861676b9c7ee71",
+          "response": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "actualAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9"
+        },
+        "kimi-k3.1-pro": {
+          "input": "3be3c4df093ecd34ff3d66dcebd720d1c1adc1f778485dd64eed0aebcc0038b5",
+          "request": "d692aa7cbc8144ef6ed0f99074cec44d0d8c0e35de121e8bfe7ac3e945f4b39b",
+          "response": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "actualAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9"
+        }
+      }
+    },
+    {
+      "code": "tr-TR",
+      "name": "Türkçe",
+      "dir": "ltr",
+      "aliases": [
+        "tr"
+      ],
+      "pluralCategories": [
+        "one",
+        "other"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "0299495ae6b3ed2bb735d4cbf98bba51648c9ba01fb66646f27aebee9be09106",
+          "request": "210b56e8b8f28ef7b38482eb379b1053e7e23fb6f26a06bb2b78af3827dea29d",
+          "response": "1a450da697a347b90b9a0ec58fe62b24219ccc3c1331ec47f773a4fa36d4460a",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
+        },
+        "zai-glm-5-4": {
+          "input": "4f4fa7272f94db3a72934be701ed336ec184c20771da48bb447fe89a77b6e805",
+          "request": "50fa3b4292653e474c24182a9343002932f7cbee20ac4f547fc9a1f6b9711ec1",
+          "response": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
+        },
+        "kimi-k3.1-pro": {
+          "input": "b2123cec35043f714337bd403c390a6b160751bf289a6c4b543728f9b03b5a18",
+          "request": "53a4d6c8da1170fced4b3f7ee91676f4f704e39caaa3e65b239d5db1155c6c22",
+          "response": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "actualAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6"
+        }
+      }
+    },
+    {
+      "code": "uk",
+      "name": "Українська",
+      "dir": "ltr",
+      "aliases": [
+        "uk-UA"
+      ],
+      "pluralCategories": [
+        "few",
+        "many",
+        "one",
+        "other"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "faa7407bc0d8831a9a6ddbd088ab2fca0a3132fc84fb0490791c4994c074bd30",
+          "request": "70ee5c1c2ecf63d154b286e945ba0db49aa1b6bf19272f3ad74d4a6b1b681b36",
+          "response": "8b908772e1fbd69985291eca3b772f7bd4b382241db1cd10c2e553d3f9e9d0b7",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "actualAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6"
+        },
+        "zai-glm-5-4": {
+          "input": "6b4def7d20ea9a21f914de3688674ce2bb449502cace5e7c0b7eef6d8a38e4ae",
+          "request": "e03e8ea3ed176024f61d31cff7f5e475be002cda14f55e76c1b54e4b1eb1422b",
+          "response": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
+        },
+        "kimi-k3.1-pro": {
+          "input": "a22d97a0fcdbac4d4d4be7744acd815a3825b65e0c49986f5472fbcd3f5b3d3f",
+          "request": "cbbeb792482763db996442fdd6cd7de34b0976ce4ac9579e3d27ce82f44c6ae6",
+          "response": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
+        }
+      }
+    },
+    {
+      "code": "ur-PK",
+      "name": "اردو",
+      "dir": "rtl",
+      "aliases": [
+        "ur"
+      ],
+      "pluralCategories": [
+        "one",
+        "other"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "68d7d784711c25bef3e57ff610083e63178f52d2691618126b2e4191d2b07d0b",
+          "request": "21e4babde3b510599f9d7aee51ccef26f3a4a7ec7ed10f69f8771668e62c4c63",
+          "response": "f4fdd8abacf078cdb0a2a9796456afdbf589536b5e49ade2427034776cb6e597",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "actualAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3"
+        },
+        "zai-glm-5-4": {
+          "input": "5200b6f6fa0708feab877422c17d6158373f92a721afd1a9f84c10134443f71d",
+          "request": "bc2cf7941ac1cc4e6428d2d7c478c1259218b492990a4aff5f6e71fab375ca42",
+          "response": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
+        },
+        "kimi-k3.1-pro": {
+          "input": "cfff8754381dce14a79a17f8dc2479ba81243394e5f212ee13e3ae15917114b4",
+          "request": "716307b3d0d3fd97c981a2f74e831a51a0cc248d871a51a08df1bd2b71f8c1fc",
+          "response": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
+        }
+      }
+    },
+    {
+      "code": "uz-Latn-UZ",
+      "name": "O‘zbekcha",
+      "dir": "ltr",
+      "aliases": [
+        "uz",
+        "uz-Latn",
+        "uz-UZ"
+      ],
+      "pluralCategories": [
+        "one",
+        "other"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "f3e607f82442b23d14a15bdcb6b4278043c822afa218db0c45e4d0faaa204666",
+          "request": "a91ce535f0ba58ed1b8f5d355a94aef4a35b640121df4c7760e3285b71dffded",
+          "response": "e87407f32ab71abc3615289001040b71b60bb78dc7d49c61e97ec01ca88fc6eb",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
+        },
+        "zai-glm-5-4": {
+          "input": "4c7819faf3896acaa58a51a34cb373bece3a188fafdc028e1ceaeb766c6a7c4c",
+          "request": "db1f1c7abc49b73dddbb29e6583600b176461b82766e5cc327b1fd0f168314a3",
+          "response": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "actualAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3"
+        },
+        "kimi-k3.1-pro": {
+          "input": "78e7ce2cdcbec486b70608dfe18126c0af06ad61c4f96e8021d807aee98d59d1",
+          "request": "5c2a0899c3a4b329f851a3241919c8a747287764ce3a107d1d3d46cfdd30c5a2",
+          "response": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "actualAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3"
+        }
+      }
+    },
+    {
+      "code": "vi-VN",
+      "name": "Tiếng Việt",
+      "dir": "ltr",
+      "aliases": [
+        "vi"
+      ],
+      "pluralCategories": [
+        "other"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "cf6d263ff864dcb6e799d1f22f3856baef3ace0846e38df2e554165c28bb673b",
+          "request": "9fe993f666c7c15aee2b468e7d44d7ea962ab180b9487d1f5883babb856954eb",
+          "response": "f4fdd8abacf078cdb0a2a9796456afdbf589536b5e49ade2427034776cb6e597",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "actualAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3"
+        },
+        "zai-glm-5-4": {
+          "input": "57e4c5371562971cddf5d051eaf55a844444c925431a950acb223115d3682e59",
+          "request": "580bf3f0dcfc39666d4b45b06512d43340ae24e37be5aa898c0e29866f7dfbd1",
+          "response": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "actualAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6"
+        },
+        "kimi-k3.1-pro": {
+          "input": "d412e3c1c3116dd0aec4f94640256d5dda892a596b357fce8154edbc40776d3f",
+          "request": "57978e05d6231995fcad3c826d921dcf25d3950afb66146a9b8f4d6cf09ce3fc",
+          "response": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "actualAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6"
+        }
+      }
+    },
+    {
+      "code": "zh-Hans",
+      "name": "简体中文",
+      "dir": "ltr",
+      "aliases": [
+        "zh",
+        "zh-CN",
+        "zh-Hans-CN",
+        "zh-SG"
+      ],
+      "pluralCategories": [
+        "other"
+      ],
+      "controls": {
+        "mistral-large-4-0": {
+          "input": "528c1bfc1becf1cf98bc5526b655d512c575d1df7b4762a7939b7ae34a86e2cd",
+          "request": "40d7c6023eb913efb187ac735082b038f9e3eeba22e004e9ae594458cbb70ade",
+          "response": "8b908772e1fbd69985291eca3b772f7bd4b382241db1cd10c2e553d3f9e9d0b7",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "actualAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6"
+        },
+        "zai-glm-5-4": {
+          "input": "a9d830801012457a089e5e3ba517091de9ae305e1aaeefb0bcd17be63e4eb2e6",
+          "request": "b3fd6ce5e1874be84dce65eaada457f8707c6f91c159d728f2ceb51a8a205d96",
+          "response": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "actualAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9"
+        },
+        "kimi-k3.1-pro": {
+          "input": "00e2a01b8b7c24f090be52e662711131978c06ba57773e53b2b6decb64558a4f",
+          "request": "7ff5bc899bb799b6e3e7dda4a2d18ceaed9292d69bdd1908163237e580a593ae",
+          "response": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "actualAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9"
+        }
+      }
+    }
+  ]
+}

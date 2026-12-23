@@ -12,10 +12,12 @@ object BundleInput {
 
     /** Empty records a deliberately unpinned selection. Missing picker state requires a new selection. */
     internal fun verifySelection(bytes: ByteArray, selectedPin: String?) {
-        requireNotNull(selectedPin) { "Choose the file again to confirm its checksum setting." }
+        if (selectedPin == null) throw NativeValidationException(nativeMessage(
+            R.string.choose_the_file_again_to_confirm_its, english = "Choose the file again to confirm its checksum setting."))
         if (selectedPin.isEmpty()) return
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-        require(digest == selectedPin) { "The file differs from the reviewed candidate SHA-256." }
+        requireNative(digest == selectedPin, R.string.the_file_differs_from_the_reviewed_candidate,
+            english = "The file differs from the reviewed candidate SHA-256.")
     }
 
     internal fun verifyPublication(bytes: ByteArray, expectedSize: Long, sha256: String, maximum: Int = MAX_BYTES) {

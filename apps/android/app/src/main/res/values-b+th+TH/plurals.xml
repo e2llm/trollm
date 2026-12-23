@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="library_models_count">
+        <item quantity="other">"%1$d โมเดล"</item>
+    </plurals>
+    <plurals name="saved_prompts_count">
+        <item quantity="other">"%1$d พรอมต์ที่บันทึกไว้"</item>
+    </plurals>
+    <plurals name="readings_count">
+        <item quantity="other">"%1$d ค่าที่อ่านได้"</item>
+    </plurals>
+    <plurals name="benchmark_storage_missing">
+        <item quantity="other">"ไฟล์ที่ยืนยันแล้วหายไป: %1$s (%2$d ไบต์)"</item>
+    </plurals>
+    <plurals name="benchmark_deadline_seconds">
+        <item quantity="other">"%1$d วินาที"</item>
+    </plurals>
+    <plurals name="benchmark_time_budget">
+        <item quantity="other">"กำหนดเวลา 180 รายการรวมกันได้ถึง %1$d ชั่วโมง ทั้งนี้ยังไม่รวมการเตรียมแคมเปญ การระบายความร้อน การชาร์จ และการกู้คืน"</item>
+    </plurals>
+    <plurals name="benchmark_cleanup_removed">
+        <item quantity="other">"ลบไฟล์โมเดลแล้ว %1$d ไฟล์ (%2$s)"</item>
+    </plurals>
+</resources>

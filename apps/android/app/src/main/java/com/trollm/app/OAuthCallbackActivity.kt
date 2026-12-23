@@ -15,14 +15,14 @@ import kotlinx.coroutines.withContext
 class OAuthCallbackActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(TextView(this).apply { text = "Completing sign-in…" })
+        setContentView(TextView(this).apply { text = getString(R.string.oauth_completing) })
         lifecycleScope.launch {
             val message = try {
                 val oauth = withContext(Dispatchers.IO) { if (intent.getBooleanExtra(OAuthConnections.EXTRA_SOURCE, false))
                     OAuthConnections.moray(applicationContext) else OAuthConnections.get(applicationContext) }
-                if (oauth.complete(intent)) "Signed in." else OAuthProblem.FAILED.message
+                if (oauth.complete(intent)) getString(R.string.oauth_signed_in) else OAuthProblem.FAILED.displayMessage
             } catch (error: CancellationException) { throw error }
-            catch (error: Exception) { classifyOAuthProblem(error).message }
+            catch (error: Exception) { classifyOAuthProblem(error).displayMessage }
             Toast.makeText(this@OAuthCallbackActivity, message,
                 Toast.LENGTH_LONG).show()
             startActivity(Intent(this@OAuthCallbackActivity, MainActivity::class.java)

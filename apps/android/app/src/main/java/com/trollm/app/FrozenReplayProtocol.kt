@@ -56,12 +56,14 @@ internal data class FrozenReplayPreview(
     }
 }
 
-internal enum class FrozenReplayState(val wire: String, val label: String) {
-    RUNNING("running", "Running"),
-    SUCCEEDED("succeeded", "Completed"),
-    FAILED("failed", "Failed"),
-    CANCELLED("cancelled", "Cancelled"),
-    INTERRUPTED("interrupted", "Interrupted"),
+internal enum class FrozenReplayState(val wire: String, @androidx.annotation.StringRes private val labelId: Int, private val english: String) {
+    RUNNING("running", R.string.running, "Running"),
+    SUCCEEDED("succeeded", R.string.completed, "Completed"),
+    FAILED("failed", R.string.failed, "Failed"),
+    CANCELLED("cancelled", R.string.cancelled, "Cancelled"),
+    INTERRUPTED("interrupted", R.string.interrupted, "Interrupted");
+
+    val label: String get() = nativeString(labelId, english = english)
 }
 
 internal data class FrozenReplayStatus(
@@ -183,6 +185,16 @@ internal class FrozenReplayExport private constructor(
     val byteCount: Int get() = bytes.size
     val pageCount: Int get() = pageEnds.size
 
+    /** Restrict reporting to a chosen reply. The surrounding evidence stays private. */
+    val replies: List<String> by lazy {
+        if (!includeContent) emptyList() else {
+            val cases = JSONObject(json).getJSONArray("cases")
+            (0 until cases.length()).mapNotNull { index ->
+                (cases.getJSONObject(index).opt("responseText") as? String)?.takeIf { it.isNotBlank() }
+            }
+        }
+    }
+
     fun page(index: Int): String = json.substring(
         if (index == 0) 0 else pageEnds[index - 1],
         pageEnds[index],
@@ -220,15 +232,17 @@ internal class FrozenReplayExport private constructor(
     }
 }
 
-internal enum class FrozenReplayStartRejection(val nextStep: String) {
-    SERVICE_DELIVERY("Keep the app open and try again."),
-    START_NOT_RETAINED("No saved rerun was found for this start. Check the verified model and try again."),
-    PREPARATION("Reopen the app and try again."),
-    ACTIVE_WORKER("Finish or cancel the current run first."),
-    SAVED_SESSIONS_FULL("Delete a rerun before starting another."),
-    MODEL_UNAVAILABLE("Check that the required model is installed and supported."),
-    LOCAL_STORAGE("Check app storage and the verified model before trying again."),
-    REPLAY_PREFLIGHT("Check the saved prompt and its model before trying again."),
+internal enum class FrozenReplayStartRejection(@androidx.annotation.StringRes private val labelId: Int, private val english: String) {
+    SERVICE_DELIVERY(R.string.keep_the_app_open_and_try_again, "Keep the app open and try again."),
+    START_NOT_RETAINED(R.string.no_saved_rerun_was_found_for_this, "No saved rerun was found for this start. Check the verified model and try again."),
+    PREPARATION(R.string.reopen_the_app_and_try_again, "Reopen the app and try again."),
+    ACTIVE_WORKER(R.string.finish_or_cancel_the_current_run_first, "Finish or cancel the current run first."),
+    SAVED_SESSIONS_FULL(R.string.delete_a_rerun_before_starting_another, "Delete a rerun before starting another."),
+    MODEL_UNAVAILABLE(R.string.check_that_the_required_model_is_installed, "Check that the required model is installed and supported."),
+    LOCAL_STORAGE(R.string.check_app_storage_and_the_verified_model, "Check app storage and the verified model before trying again."),
+    REPLAY_PREFLIGHT(R.string.check_the_saved_prompt_and_its_model, "Check the saved prompt and its model before trying again.");
+
+    val nextStep: String get() = nativeString(labelId, english = english)
 }
 
 internal fun frozenReplayNativeRejection(error: Throwable): FrozenReplayLaunchState {

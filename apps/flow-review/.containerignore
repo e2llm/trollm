@@ -36,6 +36,11 @@ flows/starters/*
 !flows/starters/browser-summary
 flows/starters/browser-summary/*
 !flows/starters/browser-summary/setup.json
+!flows/starters/text-summary
+flows/starters/text-summary/*
+!flows/starters/text-summary/prompts
+flows/starters/text-summary/prompts/*
+!flows/starters/text-summary/prompts/minimal-summary.md
 !flows/diagnostics
 flows/diagnostics/*
 !flows/diagnostics/hardware-model-check

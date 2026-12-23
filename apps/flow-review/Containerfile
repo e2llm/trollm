@@ -11,6 +11,7 @@ COPY licenses/upstream/ licenses/upstream/
 COPY crates/ crates/
 COPY schemas/ schemas/
 COPY flows/starters/browser-summary/setup.json flows/starters/browser-summary/setup.json
+COPY flows/starters/text-summary/prompts/minimal-summary.md flows/starters/text-summary/prompts/minimal-summary.md
 COPY flows/diagnostics/hardware-model-check/hardware-model-check.tar flows/diagnostics/hardware-model-check/references.json flows/diagnostics/hardware-model-check/
 COPY apps/flow-review/server/ apps/flow-review/server/
 # Keep the workspace member and locked resolution loadable for Cargo.

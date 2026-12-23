@@ -1,5 +1,10 @@
 package com.trollm.app.ui
 
+import com.trollm.app.R
+import com.trollm.app.NativeMessage
+import com.trollm.app.nativeMessage
+import com.trollm.app.nativeString
+
 import android.content.Context
 import android.net.Uri
 import android.os.Handler
@@ -32,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -82,15 +88,15 @@ internal fun EmbeddedEditorScreen(
     } }
     var base by remember(flowSha, installation) { mutableStateOf<JSONObject?>(null) }
     var loading by remember(flowSha, installation) { mutableStateOf(flowSha != null) }
-    var failure by remember { mutableStateOf<String?>(null) }
+    var failure by remember { mutableStateOf<NativeMessage?>(null) }
     var state by remember { mutableStateOf("clean") }
-    var confirmClose by remember { mutableStateOf(false) }
+    var confirmClose by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var review by remember { mutableStateOf<ReviewRequest?>(null) }
     var export by remember { mutableStateOf<ExportRequest?>(null) }
     var approved by remember { mutableStateOf<InstallResult?>(null) }
-    var reviewError by remember { mutableStateOf<String?>(null) }
-    var saveNotice by remember { mutableStateOf<String?>(null) }
+    var reviewError by remember { mutableStateOf<NativeMessage?>(null) }
+    var saveNotice by remember { mutableStateOf<NativeMessage?>(null) }
 
     DisposableEffect(approvals) { onDispose { approvals.close() } }
     fun rendererFailed() {
@@ -98,7 +104,7 @@ internal fun EmbeddedEditorScreen(
         approvals.close()
         review = null
         busy = false
-        failure = "The editor closed or could not load."
+        failure = nativeMessage(R.string.the_editor_closed_or_could_not_load)
     }
     LaunchedEffect(flowSha, installation) {
         if (flowSha == null) return@LaunchedEffect
@@ -109,7 +115,7 @@ internal fun EmbeddedEditorScreen(
                 require(bytes.size in 1..MAX_EDITOR_ARCHIVE_BYTES)
                 JSONObject().put("archive", Base64.getEncoder().encodeToString(bytes)).put("installation", pin)
             }
-        }.onSuccess { base = it }.onFailure { failure = "This exact revision could not be reopened in the editor." }
+        }.onSuccess { base = it }.onFailure { failure = nativeMessage(R.string.this_exact_revision_could_not_be_reopened) }
         loading = false
     }
     val saver = rememberLauncherForActivityResult(remember { CreateLocalEvidenceDocument("application/x-tar") }) { uri ->
@@ -118,7 +124,7 @@ internal fun EmbeddedEditorScreen(
         if (request == null || !approvals.active) {
             if (uri != null) {
                 Dispatchers.IO.dispatch(EmptyCoroutineContext, Runnable { ToolRecordingZip.removeIncompleteDestination(context, uri) })
-                saveNotice = "The bundle save could not continue after reopening. Choose Save bundle again."
+                saveNotice = nativeMessage(R.string.the_bundle_save_could_not_continue_after)
             }
             return@rememberLauncherForActivityResult
         }
@@ -188,7 +194,7 @@ internal fun EmbeddedEditorScreen(
         }
     }
     review?.let { request ->
-        PersonalCandidateReviewDialog(request.review, busy, reviewError, onApprove = {
+        PersonalCandidateReviewDialog(request.review, busy, reviewError?.text(), onApprove = {
             if (!busy && approvals.active) {
                 busy = true
                 scope.launch {
@@ -211,7 +217,7 @@ internal fun EmbeddedEditorScreen(
                         review = null
                         request.reply(true, null, JSONObject().put("installation", installed.installationSha256))
                     }.onFailure {
-                        reviewError = "The approval could not be committed. Return to the draft and review again."
+                        reviewError = nativeMessage(R.string.the_approval_could_not_be_committed_return)
                     }
                 }
             }
@@ -229,18 +235,19 @@ internal fun EmbeddedEditorScreen(
     BackHandler { close() }
     if (confirmClose) AlertDialog(
         onDismissRequest = { confirmClose = false },
-        title = { Text("Leave the editor?") },
-        text = { Text("Some changes may not have been saved. Stay to save a bundle or leave this draft.") },
-        confirmButton = { TextButton(onClick = onBack) { Text("Leave") } },
-        dismissButton = { TextButton(onClick = { confirmClose = false }) { Text("Stay") } },
+        title = { Text(nativeString(R.string.leave_the_editor)) },
+        text = { Text(nativeString(R.string.some_changes_may_not_have_been_saved)) },
+        confirmButton = { TextButton(onClick = onBack) { Text(nativeString(R.string.leave)) } },
+        dismissButton = { TextButton(onClick = { confirmClose = false }) { Text(nativeString(R.string.stay)) } },
     )
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ScreenHeader("Flow editor", onBack = close)
-            Text("Drafts stay on this phone. Review a revision before installing it.", style = MaterialTheme.typography.bodySmall)
-            saveNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            ScreenHeader(nativeString(R.string.flow_editor), onBack = close)
+            Text(nativeString(R.string.drafts_stay_on_this_phone_review_a), style = MaterialTheme.typography.bodySmall)
+            Text(nativeString(R.string.models_support_different_languages_try_a_short), style = MaterialTheme.typography.bodySmall)
+            saveNotice?.let { Text(it.text(), style = MaterialTheme.typography.bodySmall) }
             approved?.let { installed ->
-                SecondaryAction("Open installed setup", onClick = {
+                SecondaryAction(nativeString(R.string.open_installed_setup), onClick = {
                     approved = null
                     onOpen(FlowInfo(sha256 = installed.flowSha256, id = installed.flowId, version = installed.flowVersion), installed.installationSha256)
                 })
@@ -248,8 +255,8 @@ internal fun EmbeddedEditorScreen(
         }
         val reason = failure
         when {
-            loading -> Text("Reading the exact installed revision…", Modifier.padding(16.dp))
-            reason != null -> Text(reason + " Return to the library and reopen the editor; saved drafts stay on this phone.", Modifier.padding(16.dp))
+            loading -> Text(nativeString(R.string.reading_the_exact_installed_revision), Modifier.padding(16.dp))
+            reason != null -> Text(reason.text() + nativeString(R.string.return_to_the_library_and_reopen_the), Modifier.padding(16.dp))
             else -> AndroidView(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 factory = { viewContext ->

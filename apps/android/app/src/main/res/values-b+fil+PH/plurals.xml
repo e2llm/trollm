@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="library_models_count">
+        <item quantity="one">"%1$d modelo"</item>
+        <item quantity="other">"%1$d modelo"</item>
+    </plurals>
+    <plurals name="saved_prompts_count">
+        <item quantity="one">"%1$d naka-save na tagubilin sa modelo"</item>
+        <item quantity="other">"%1$d naka-save na tagubilin sa modelo"</item>
+    </plurals>
+    <plurals name="readings_count">
+        <item quantity="one">"%1$d reading"</item>
+        <item quantity="other">"%1$d reading"</item>
+    </plurals>
+    <plurals name="benchmark_storage_missing">
+        <item quantity="one">"Kulang ang beripikadong file: %1$s (%2$d byte)"</item>
+        <item quantity="other">"Nawawalang mga na-verify na file: %1$s (%2$d bytes)"</item>
+    </plurals>
+    <plurals name="benchmark_deadline_seconds">
+        <item quantity="one">"%1$d segundo"</item>
+        <item quantity="other">"%1$d segundo"</item>
+    </plurals>
+    <plurals name="benchmark_time_budget">
+        <item quantity="one">"180 deadline sa kabuuan na aabot sa %1$d oras, kasama pa ang paghahanda ng campaign, paglamig, pag-recharge at pagbawi."</item>
+        <item quantity="other">"Aabot sa hanggang %1$d oras ang kabuuang 180 deadline, dagdag pa ang paghahanda ng campaign, pagpapalamig, pag-charge at recovery."</item>
+    </plurals>
+    <plurals name="benchmark_cleanup_removed">
+        <item quantity="one">"Inalis ang %1$d model file (%2$s)."</item>
+        <item quantity="other">"Nag-alis ng %1$d model file (%2$s)."</item>
+    </plurals>
+</resources>

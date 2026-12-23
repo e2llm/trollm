@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="library_models_count">
+        <item quantity="one">"%1$d மாதிரி"</item>
+        <item quantity="other">"%1$d மாதிரிகள்"</item>
+    </plurals>
+    <plurals name="saved_prompts_count">
+        <item quantity="one">"%1$d சேமிக்கப்பட்ட மாதிரிக்கான வழிமுறை"</item>
+        <item quantity="other">"%1$d சேமிக்கப்பட்ட மாதிரிக்கான வழிமுறைகள்"</item>
+    </plurals>
+    <plurals name="readings_count">
+        <item quantity="one">"%1$d வாசிப்பு"</item>
+        <item quantity="other">"%1$d வாசிப்புகள்"</item>
+    </plurals>
+    <plurals name="benchmark_storage_missing">
+        <item quantity="one">"சரிபார்க்கப்பட்ட கோப்பு காணவில்லை: %1$s (%2$d பைட்)"</item>
+        <item quantity="other">"சரிபார்க்கப்பட்ட கோப்புகள் இல்லை: %1$s (%2$d பைட்டுகள்)"</item>
+    </plurals>
+    <plurals name="benchmark_deadline_seconds">
+        <item quantity="one">"%1$d விநாடி"</item>
+        <item quantity="other">"%1$d விநாடிகள்"</item>
+    </plurals>
+    <plurals name="benchmark_time_budget">
+        <item quantity="one">"மொத்தம் 180 காலக்கெடுக்கள் %1$d மணி நேரம் வரை, மேலும் பணிப்பாய்வின் தயாரிப்பு, குளிர்வித்தல், மறுசார்ஜ் மற்றும் மீட்பு."</item>
+        <item quantity="other">"180 காலவரம்புகள் மொத்தம் %1$d மணி நேரம் வரை ஆகும்; மேலும் பிரச்சாரத் தயாரிப்பு, குளிர்விப்பு, மீண்டும் சார்ஜ் செய்தல் மற்றும் மீட்பு ஆகியவை சேரும்."</item>
+    </plurals>
+    <plurals name="benchmark_cleanup_removed">
+        <item quantity="one">"%1$d மாதிரிக் கோப்பு அகற்றப்பட்டது (%2$s)."</item>
+        <item quantity="other">"%1$d மாதிரிக் கோப்புகள் நீக்கப்பட்டன (%2$s)."</item>
+    </plurals>
+</resources>

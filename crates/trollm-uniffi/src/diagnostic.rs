@@ -30,6 +30,7 @@ const ANDROID_APPLICATIONS: &[&str] = &[
     "com.trollm.app.preview",
 ];
 
+#[derive(Clone)]
 pub(crate) struct AndroidStorage {
     application_id: &'static str,
     #[cfg_attr(

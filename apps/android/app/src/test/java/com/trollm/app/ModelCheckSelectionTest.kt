@@ -20,6 +20,10 @@ class ModelCheckSelectionTest {
         )
         val verifiedPath = "/private/models/$BITNET_SHA256.gguf"
         val selection = ModelCheckSelection("Chosen model", requirement, verifiedPath)
+        assertEquals("Chosen model", selection.displayLabel)
+        val custom = selection.copy(label = "coder (custom model)", customSlot = "coder")
+        assertEquals("coder (custom model)", custom.displayLabel)
+        assertEquals(selection.configuration(), custom.configuration())
         val config = JSONObject(selection.configuration())
         val models = config.getJSONObject("models")
         assertEquals(setOf("reasoner"), models.keys().asSequence().toSet())

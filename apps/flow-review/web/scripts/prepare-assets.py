@@ -99,6 +99,12 @@ if (useEphemeralStorage()) {
       clear() { values.clear(); }
     })});
   }
+  // The Android emulator shell can request Perfetto's own Canvas 2D
+  // renderer. Keep this preference local to that one embedded document.
+  if (location.origin === 'https://trace.trollm.invalid' &&
+      window.frameElement?.dataset.renderer === 'canvas2d') {
+    window.localStorage.setItem('perfettoFeatureFlags', JSON.stringify({webglRendering: 'OVERRIDE_FALSE'}));
+  }
 }
 """ + script
     # The upstream error page prints localStorage and offers to clear all

@@ -47,6 +47,7 @@ import com.trollm.app.ui.RunScreen
 import com.trollm.app.ui.ShareIntakeDialog
 import com.trollm.app.ui.SingleFlowOption
 import com.trollm.app.ui.SingleFlowSetupDialog
+import com.trollm.app.ui.SummaryBenchmarkScreen
 import com.trollm.app.ui.ThemeMode
 import com.trollm.app.ui.TrollmTheme
 import java.util.UUID
@@ -64,6 +65,12 @@ class MainActivity : ComponentActivity() {
     private var notificationRun by mutableStateOf<String?>(null)
     private lateinit var incomingShares: IncomingShareViewModel
     private var notificationFrozen by mutableStateOf(false)
+    private var notificationBenchmark by mutableStateOf(false)
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        NativeStrings.refresh(this)
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -100,7 +107,7 @@ class MainActivity : ComponentActivity() {
                 var modeActive by remember { mutableStateOf(modeStore.configured()) }
                 var modeSelection by remember { mutableStateOf(runCatching { modeStore.read() }.getOrNull()) }
                 var modeReady by remember { mutableStateOf(false) }
-                var modeError by remember { mutableStateOf<String?>(null) }
+                var modeError by remember { mutableStateOf<NativeMessage?>(null) }
                 var showModeSetup by remember { mutableStateOf(false) }
                 var modeOptions by remember { mutableStateOf<List<SingleFlowOption>?>(null) }
                 var checkingMode by remember { mutableStateOf(false) }
@@ -138,7 +145,7 @@ class MainActivity : ComponentActivity() {
                             modeSelection = null
                             modeError = null
                             navigate(AppNavigation())
-                        }.onFailure { modeError = "Single-flow mode could not be closed." }
+                        }.onFailure { modeError = nativeMessage(R.string.single_flow_mode_could_not_be_closed) }
                     }
                     ownerExitRequested = false
                 }
@@ -172,7 +179,7 @@ class MainActivity : ComponentActivity() {
                                             runtime.androidRunRemoteAllowed(id, selected.flow.sha256) == selected.allowRemote
                                     }.getOrDefault(false)
                                 }
-                                check(matches.size == 1) { "The last start is still unconfirmed." }
+                                check(matches.size == 1) { nativeString(R.string.the_last_start_is_still_unconfirmed) }
                                 matches.single()
                             }
                             candidate
@@ -189,7 +196,7 @@ class MainActivity : ComponentActivity() {
                         }
                         modeReady = true
                     }.onFailure {
-                        modeError = "The selected bundle or last run could not be verified. Use Owner exit to review it."
+                        modeError = nativeMessage(R.string.the_selected_bundle_or_last_run_could)
                     }
                 }
                 fun openFrozen(selection: ModelCheckSelection?) {
@@ -294,6 +301,12 @@ class MainActivity : ComponentActivity() {
                         notificationFrozen = false
                     }
                 }
+                LaunchedEffect(notificationBenchmark) {
+                    if (notificationBenchmark) {
+                        if (!modeActive && !startInFlight) navigate(AppNavigation(page = AppPage.BENCHMARK))
+                        notificationBenchmark = false
+                    }
+                }
                 LaunchedEffect(navigation.runId, startRecord) {
                     val record = startRecord
                     val started = record?.phase as? RunStartPhase.Started
@@ -311,11 +324,11 @@ class MainActivity : ComponentActivity() {
                                     ownerExitRequested = catchingOperation {
                                         requestOwnerCredential(this@MainActivity, auth)
                                     }.getOrDefault(false)
-                                    if (!ownerExitRequested) modeError = "Set a device screen lock in Android settings to confirm Owner exit."
+                                    if (!ownerExitRequested) modeError = nativeMessage(R.string.set_a_device_screen_lock_in_android)
                                 },
-                            ) { Text("Owner exit") }
+                            ) { Text(nativeString(R.string.owner_exit)) }
                         }
-                        if (modeError != null) Text(checkNotNull(modeError), Modifier.padding(horizontal = 20.dp))
+                        if (modeError != null) Text(checkNotNull(modeError).text(), Modifier.padding(horizontal = 20.dp))
                     }
                     if (!modeActive || modeReady && navigation.page == AppPage.FLOW &&
                         navigation.flow == modeSelection?.flow && navigation.sourceInstallation == null) when (navigation.page) {
@@ -332,6 +345,7 @@ class MainActivity : ComponentActivity() {
                         darkTheme, onOpen = { flow, pin -> openFlow(flow, personalInstallation = pin) }, onBack = back)
                     AppPage.GENIE_PROFILE -> GenieProfileScreen(onBack = back)
                     AppPage.FROZEN_REPLAY -> FrozenReplayScreen(frozenReplay, onBack = back)
+                    AppPage.BENCHMARK -> SummaryBenchmarkScreen(onBack = back)
                     AppPage.CONNECTIONS -> ConnectionsScreen(
                         onBack = back,
                         initialServer = navigation.connectionServer,
@@ -380,7 +394,7 @@ class MainActivity : ComponentActivity() {
                                                     history.select(null)
                                                     navigate(AppNavigation.flow(selected.flow, "flow:${UUID.randomUUID()}"))
                                                 } catch (failure: Exception) {
-                                                    modeError = "Could not prepare a fresh session. Ask the owner to review the saved run."
+                                                    modeError = nativeMessage(R.string.could_not_prepare_a_fresh_session_ask)
                                                 } finally { checkingMode = false }
                                             }
                                         }
@@ -429,6 +443,7 @@ class MainActivity : ComponentActivity() {
                         onMoray = { navigate(AppNavigation(page = AppPage.MORAY)) },
                         onConnections = { navigate(navigation.connections()) },
                         onFrozenReplay = { openFrozen(null) },
+                        onBenchmark = { navigate(AppNavigation(page = AppPage.BENCHMARK)) },
                         onGenieProfile = if (BuildConfig.DIAGNOSTIC) {
                             { navigate(AppNavigation(page = AppPage.GENIE_PROFILE)) }
                         } else null,
@@ -437,7 +452,7 @@ class MainActivity : ComponentActivity() {
                 }
                 if (showModeSetup && !modeActive) {
                     SingleFlowSetupDialog(modeOptions, deviceCredentialReady(this@MainActivity),
-                        modeError,
+                        modeError?.text(),
                         onSelect = { selected ->
                             if (!checkingMode) {
                                 checkingMode = true
@@ -462,7 +477,7 @@ class MainActivity : ComponentActivity() {
                                         modeError = null
                                         notice?.let(incomingShares::dismiss)
                                     }.onFailure {
-                                        modeError = "Finish or review the previous run and verify this bundle before enabling single-flow mode."
+                                        modeError = nativeMessage(R.string.finish_or_review_the_previous_run_and)
                                     }
                                     checkingMode = false
                                 }
@@ -505,6 +520,8 @@ class MainActivity : ComponentActivity() {
         } else {
             notificationRun = null
             notificationFrozen = false
+            notificationBenchmark = false
+            intent.removeExtra(SummaryBenchmarkService.EXTRA_OPEN_BENCHMARK)
             intent.removeExtra(RunService.EXTRA_RUN_ID)
             intent.removeExtra(RunService.EXTRA_FROZEN_REPLAY)
         }
@@ -514,6 +531,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun readNotification(intent: Intent) {
+        notificationBenchmark = intent.getBooleanExtra(SummaryBenchmarkService.EXTRA_OPEN_BENCHMARK, false)
+        intent.removeExtra(SummaryBenchmarkService.EXTRA_OPEN_BENCHMARK)
         notificationRun = intent.getStringExtra(RunService.EXTRA_RUN_ID)?.takeIf(RunIdentity::valid)
         notificationFrozen = intent.getBooleanExtra(RunService.EXTRA_FROZEN_REPLAY, false)
         intent.removeExtra(RunService.EXTRA_RUN_ID)

@@ -89,6 +89,9 @@ val unsignedApk = unsignedDiagnostic || unsignedOrdinary
 val unsignedRelease = unsignedApk || unsignedOrdinaryBundle
 val requestedTasks = gradle.startParameter.taskNames.map { it.substringAfterLast(':') }
 val androidBuildType = findProperty("trollm.androidBuildType") as String? ?: "debug"
+val releaseRequested = androidBuildType == "release" || requestedTasks.any {
+    it in setOf("assembleRelease", "bundleRelease", "packageRelease", "packageReleaseBundle")
+}
 if (handsetPreview) {
     require(!diagnostic && rustFeatures == "llama" && androidBuildType == "debug" && !unsignedRelease &&
         requestedTasks.none { it.contains("release", ignoreCase = true) } &&
@@ -107,6 +110,7 @@ require(!(unsignedOrdinary || unsignedOrdinaryBundle) ||
 require(!unsignedRelease || (androidBuildType == "release"
         && releaseSigning.values.none { !it.isNullOrBlank() }
         && listOf("TROLLM_DEBUG_KEYSTORE_B64", "TROLLM_DEBUG_KEYSTORE_PATH",
+            "TROLLM_TEST_FIXTURE_KEYSTORE_B64", "TROLLM_TEST_FIXTURE_SIGNER_SHA256",
             "TROLLM_DIAGNOSTIC_KEYSTORE_B64", "TROLLM_DIAGNOSTIC_KEY_ALIAS",
             "TROLLM_DIAGNOSTIC_STORE_PASSWORD", "TROLLM_DIAGNOSTIC_KEY_PASSWORD",
         ).none { !System.getenv(it).isNullOrBlank() }
@@ -131,6 +135,12 @@ android {
     ndkVersion = "28.2.13676358"
     buildToolsVersion = "36.0.0"
     compileSdk = 36
+
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
 
     defaultConfig {
         applicationId = when {
@@ -180,6 +190,9 @@ android {
             signingConfig = signingConfigs.getByName("projectRelease")
         }
     }
+    buildTypes.getByName("debug") {
+        isPseudoLocalesEnabled = true
+    }
     buildTypes.getByName("release") {
         isDebuggable = false
         if (diagnostic) {
@@ -192,8 +205,7 @@ android {
         versionNameSuffix = "-preview.$previewIteration"
     }
 
-    if (androidBuildType == "release" ||
-        requestedTasks.any { it in setOf("assembleRelease", "bundleRelease", "packageRelease") }) {
+    if (releaseRequested) {
         require(releaseSigningComplete || unsignedRelease) { releaseSigningMessage }
     }
 
@@ -220,6 +232,8 @@ android {
         getByName("test") {
             // Shared Rust/JVM identity cases also work in the curated export without .git.
             resources.srcDir(repoDir.resolve("crates/trollm-uniffi/tests/fixtures"))
+            resources.srcDir(repoDir.resolve("crates/trollm-uniffi/src/summary_benchmark"))
+            resources.srcDir(repoDir.resolve("schemas/fixtures"))
         }
         getByName("main") {
             assets.srcDir(layout.buildDirectory.dir("generated/third-party-notices/assets"))
@@ -292,6 +306,30 @@ val nativeBuilds = buildsByEngine.map { (engineFeature, abis) ->
             // the diagnostic library so simpleperf can match the offline symbols.
             if (diagnostic) addAll(listOf("--lib", "--", "-C", "link-arg=-Wl,--build-id=sha1"))
         })
+        val aggregateRelease = releaseSigningComplete && requestedTasks.any { it in setOf("assemble", "bundle", "build") }
+        if ((releaseRequested || aggregateRelease) && rustFeatures == "llama" && !handsetPreview) {
+            // Panic locations and generated Rust source paths survive stripping.
+            // Cargo caches and the target can be either inside or outside the checkout.
+            val home = File(System.getenv("HOME") ?: System.getProperty("user.home"))
+            val cargoHome = System.getenv("CARGO_HOME")?.let(repoDir::resolve) ?: home.resolve(".cargo")
+            val sysroot = providers.exec {
+                workingDir = repoDir
+                commandLine(System.getenv("RUSTC") ?: "rustc", "--print", "sysroot")
+            }.standardOutput.asText.get().trim()
+            val roots = listOf(repoDir to "trollm", cargoHome to "cargo",
+                cargoTargetDir to "target", File(sysroot) to "rust")
+            val prefixes = roots.flatMap { (path, label) ->
+                listOf(path.absolutePath to label, path.canonicalPath to label)
+            }.toMap()
+            // rustc uses the last matching prefix. Preserve explicit environment flags.
+            val flags = System.getenv("CARGO_ENCODED_RUSTFLAGS")?.split('\u001f')
+                ?: System.getenv("RUSTFLAGS").orEmpty().split(' ')
+            val maps = prefixes.entries.sortedBy { it.key.length }.map { (path, label) ->
+                "--remap-path-prefix=$path=$label"
+            }
+            environment("CARGO_ENCODED_RUSTFLAGS", (flags.filter(String::isNotEmpty) + maps).joinToString("\u001f"))
+            environment("TROLLM_ANDROID_NATIVE_REVISION", sourceRevision)
+        }
         if (rustFeatures in setOf("llama", "bitnet")) {
             environment("CMAKE_BUILD_PARALLEL_LEVEL", System.getenv("CMAKE_BUILD_PARALLEL_LEVEL")?.takeIf(String::isNotBlank) ?: "2")
             doLast {

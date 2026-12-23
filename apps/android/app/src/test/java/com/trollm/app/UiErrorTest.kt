@@ -9,6 +9,7 @@ class UiErrorTest {
         for (operation in UiOperation.values()) {
             val diagnostic = operationError(operation, IllegalStateException("private/path remote diagnostic"))
             assertEquals(operation.summary, diagnostic.summary)
+            assertEquals(operation.summary, diagnostic.displaySummary)
             assertFalse(diagnostic.summary.contains("private/path"))
             assertEquals("private/path remote diagnostic", diagnostic.details)
             val missing = operationError(operation, IllegalStateException())
@@ -35,6 +36,7 @@ class UiErrorTest {
         val second = UiError(UiOperation.READ_HISTORY.summary, "Run second: corrupt journal")
         val combined = requireNotNull(combineUiErrors(first, second))
         assertEquals(UiOperation.READ_HISTORY.summary, combined.summary)
+        assertEquals(combined.summary, combined.displaySummary)
         assertTrue(requireNotNull(combined.details).contains(requireNotNull(first.details)))
         assertTrue(requireNotNull(combined.details).contains(requireNotNull(second.details)))
     }

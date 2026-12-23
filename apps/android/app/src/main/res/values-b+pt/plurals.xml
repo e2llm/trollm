@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="library_models_count">
+        <item quantity="one">"%1$d modelo"</item>
+        <item quantity="many">"%1$d modelos"</item>
+        <item quantity="other">"%1$d modelos"</item>
+    </plurals>
+    <plurals name="saved_prompts_count">
+        <item quantity="one">"%1$d prompt guardado"</item>
+        <item quantity="many">"%1$d instruções guardadas"</item>
+        <item quantity="other">"%1$d prompts guardados"</item>
+    </plurals>
+    <plurals name="readings_count">
+        <item quantity="one">"%1$d leitura"</item>
+        <item quantity="many">"%1$d leituras"</item>
+        <item quantity="other">"%1$d leituras"</item>
+    </plurals>
+    <plurals name="benchmark_storage_missing">
+        <item quantity="one">"Ficheiros verificados em falta: %1$s (%2$d byte)"</item>
+        <item quantity="many">"Ficheiros verificados em falta: %1$s (%2$d bytes)"</item>
+        <item quantity="other">"Ficheiros verificados em falta: %1$s (%2$d bytes)"</item>
+    </plurals>
+    <plurals name="benchmark_deadline_seconds">
+        <item quantity="one">"%1$d segundo"</item>
+        <item quantity="many">"%1$d segundos"</item>
+        <item quantity="other">"%1$d segundos"</item>
+    </plurals>
+    <plurals name="benchmark_time_budget">
+        <item quantity="one">"180 prazos totalizam até %1$d hora, acrescentando-se a preparação da campanha, arrefecimento, recarga e recuperação."</item>
+        <item quantity="many">"180 prazos totalizam até %1$d horas, acrescentando-se a preparação da campanha, arrefecimento, recarga e recuperação."</item>
+        <item quantity="other">"180 prazos somam até %1$d horas, mais a preparação da campanha, o arrefecimento, a recarga e a recuperação."</item>
+    </plurals>
+    <plurals name="benchmark_cleanup_removed">
+        <item quantity="one">"Foi removido %1$d ficheiro de modelo (%2$s)."</item>
+        <item quantity="many">"Foram removidos %1$d ficheiros de modelo (%2$s)."</item>
+        <item quantity="other">"Foram removidos %1$d ficheiros de modelo (%2$s)."</item>
+    </plurals>
+</resources>

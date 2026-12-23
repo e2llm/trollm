@@ -1,5 +1,10 @@
 package com.trollm.app.ui
 
+import com.trollm.app.R
+import com.trollm.app.NativeMessage
+import com.trollm.app.nativeMessage
+import com.trollm.app.nativeString
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -24,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -56,20 +62,20 @@ import uniffi.trollm_uniffi.TrollmRuntime
 
 private data class WorkspaceReview(val identity: PersonalReviewIdentity, val native: PersonalBundleReview)
 
-private fun personalFailureMessage(failure: Throwable): String = when ((failure as? PersonalFailure)?.reason) {
-    "INVITATION_EXPIRED", "HTTP_400" -> "This invitation is invalid or has expired. Create a new invitation in your workspace."
-    "HTTP_401", "HTTP_403", "GRANT_CHANGED" -> "This workspace no longer authorizes the selected operation. Disconnect and pair again with the owner."
-    "HTTP_404" -> "The workspace, publication or personal endpoint is unavailable. Check the server and refresh."
-    "HTTP_429" -> "The invitation was rate limited. Wait or obtain a new invitation from your workspace."
+private fun personalFailureMessage(failure: Throwable): NativeMessage = when ((failure as? PersonalFailure)?.reason) {
+    "INVITATION_EXPIRED", "HTTP_400" -> nativeMessage(R.string.this_invitation_is_invalid_or_has_expired, english = "This invitation is invalid or has expired. Create a new invitation in your workspace.")
+    "HTTP_401", "HTTP_403", "GRANT_CHANGED" -> nativeMessage(R.string.this_workspace_no_longer_authorizes_the_selected, english = "This workspace no longer authorizes the selected operation. Disconnect and pair again with the owner.")
+    "HTTP_404" -> nativeMessage(R.string.the_workspace_publication_or_personal_endpoint_is, english = "The workspace, publication or personal endpoint is unavailable. Check the server and refresh.")
+    "HTTP_429" -> nativeMessage(R.string.the_invitation_was_rate_limited_wait_or, english = "The invitation was rate limited. Wait or obtain a new invitation from your workspace.")
     "SERVER_CERTIFICATE_REJECTED", "SERVER_IDENTITY_CHANGED", "SERVER_TLS_REJECTED" ->
-        "The server identity could not be verified. Check it through your trusted channel, then disconnect and pair again if it has changed."
-    "HEAD_CHANGED" -> "A newer revision is available. Refresh the list and review the revision you want."
-    "PUBLICATION_CHANGED" -> "The publication differs from the reviewed descriptor. Refresh and review again."
-    "LOCAL_PAIRING_WRITE_FAILED" -> "The local authorization could not be saved. Check the connection state before pairing again."
-    "LOCAL_PAIRING_CLEAR_FAILED" -> "The local authorization could not be removed durably. Retry Disconnect. Retrieval is blocked while removal is pending."
-    "OPERATION_CANCELLED" -> "The operation was cancelled."
-    "CONNECTION_UNAVAILABLE", "CONNECTION_TIMED_OUT" -> "Could not reach the workspace. Check its HTTPS connection and try again."
-    else -> "The workspace operation could not be verified. Your installed revisions remain available."
+        nativeMessage(R.string.the_server_identity_could_not_be_verified, english = "The server identity could not be verified. Check it through your trusted channel, then disconnect and pair again if it has changed.")
+    "HEAD_CHANGED" -> nativeMessage(R.string.a_newer_revision_is_available_refresh_the, english = "A newer revision is available. Refresh the list and review the revision you want.")
+    "PUBLICATION_CHANGED" -> nativeMessage(R.string.the_publication_differs_from_the_reviewed_descriptor, english = "The publication differs from the reviewed descriptor. Refresh and review again.")
+    "LOCAL_PAIRING_WRITE_FAILED" -> nativeMessage(R.string.the_local_authorization_could_not_be_saved, english = "The local authorization could not be saved. Check the connection state before pairing again.")
+    "LOCAL_PAIRING_CLEAR_FAILED" -> nativeMessage(R.string.the_local_authorization_could_not_be_removed, english = "The local authorization could not be removed durably. Retry Disconnect. Retrieval is blocked while removal is pending.")
+    "OPERATION_CANCELLED" -> nativeMessage(R.string.the_operation_was_cancelled, english = "The operation was cancelled.")
+    "CONNECTION_UNAVAILABLE", "CONNECTION_TIMED_OUT" -> nativeMessage(R.string.could_not_reach_the_workspace_check_its, english = "Could not reach the workspace. Check its HTTPS connection and try again.")
+    else -> nativeMessage(R.string.the_workspace_operation_could_not_be_verified, english = "The workspace operation could not be verified. Your installed revisions remain available.")
 }
 
 @Composable
@@ -87,9 +93,9 @@ internal fun PersonalWorkspaceScreen(runtime: TrollmRuntime, onOpen: (FlowInfo, 
     var invitation by remember { mutableStateOf<PersonalInvitation?>(null) }
     var project by remember { mutableStateOf<PersonalProject?>(null) }
     var review by remember { mutableStateOf<WorkspaceReview?>(null) }
-    var reviewError by remember { mutableStateOf<String?>(null) }
-    var operationLabel by remember { mutableStateOf<String?>(null) }
-    var message by remember { mutableStateOf<String?>(null) }
+    var reviewError by remember { mutableStateOf<NativeMessage?>(null) }
+    var operationLabel by remember { mutableStateOf<Int?>(null) }
+    var message by remember { mutableStateOf<NativeMessage?>(null) }
     var disconnectDialog by remember { mutableStateOf(false) }
     var storageDialog by remember { mutableStateOf(false) }
     val busy = operationLabel != null
@@ -124,7 +130,7 @@ internal fun PersonalWorkspaceScreen(runtime: TrollmRuntime, onOpen: (FlowInfo, 
         }
     }
     fun close() {
-        if (operationLabel !in setOf("Disconnecting…", "Cancelling pairing…")) {
+        if (operationLabel !in setOf(R.string.disconnecting, R.string.cancelling_pairing)) {
             cleanupPairing(stopOperation())
             onBack()
         }
@@ -147,7 +153,7 @@ internal fun PersonalWorkspaceScreen(runtime: TrollmRuntime, onOpen: (FlowInfo, 
     }
     LaunchedEffect(Unit) { loadStore() }
 
-    fun <T> perform(label: String, work: (PersonalOperation) -> T, done: (T) -> Unit, failed: (Throwable) -> Unit = { message = personalFailureMessage(it) }) {
+    fun <T> perform(@androidx.annotation.StringRes label: Int, work: (PersonalOperation) -> T, done: (T) -> Unit, failed: (Throwable) -> Unit = { message = personalFailureMessage(it) }) {
         if (operationLabel != null) return
         val op = PersonalOperation()
         currentOperation.set(op)
@@ -174,24 +180,24 @@ internal fun PersonalWorkspaceScreen(runtime: TrollmRuntime, onOpen: (FlowInfo, 
         val stopped = stopOperation()
         val client = workspace
         if (stopped != null && stopped.pairingGeneration != null && client != null) {
-            perform("Cancelling pairing…", { client.cancelPairing(stopped) to client.paired() }, { (revoked, retained) ->
+            perform(R.string.cancelling_pairing, { client.cancelPairing(stopped) to client.paired() }, { (revoked, retained) ->
                 grant = retained
                 pendingRemoval = false
                 val device = stopped.pairingDevice?.take(12).orEmpty()
-                message = if (revoked) "Pairing cancelled. Check Device $device in Paired phones if the invitation had been redeemed."
-                    else "Local authorization removed. Revoke Device $device in your workspace."
+                message = if (revoked) nativeMessage(R.string.pairing_cancelled_check_device_value_in_paired, device)
+                    else nativeMessage(R.string.local_authorization_removed_revoke_device_value_in, device)
             }, { error ->
                 message = personalFailureMessage(error)
                 scope.launch { loadStore() }
             })
-        } else message = "Operation cancelled."
+        } else message = nativeMessage(R.string.operation_cancelled)
     }
 
     fun pull(selected: PersonalDescriptor, latest: Boolean) {
         val client = workspace ?: return
         val authorization = grant ?: return
         if (pendingRemoval) return
-        perform("Downloading and reviewing the selected revision…", { op ->
+        perform(R.string.downloading_and_reviewing_the_selected_revision, { op ->
             val transfer = client.pull(authorization.generation, selected, latest, op)
             client.stage(transfer.identity, op) {
                 val parent = selected.authoredBase?.takeIf { pin -> runtime.personalRevisions().any {
@@ -219,46 +225,46 @@ internal fun PersonalWorkspaceScreen(runtime: TrollmRuntime, onOpen: (FlowInfo, 
     invitation?.let { invite ->
         AlertDialog(
             onDismissRequest = { invitation = null },
-            title = { Text("Pair this phone") },
+            title = { Text(nativeString(R.string.pair_this_phone)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Instance ${invite.identity.origin}")
-                    Text("Project ${invite.projectId}", style = MaterialTheme.typography.bodySmall)
-                    Text("Instance ID ${invite.identity.instanceId.take(12)}", style = MaterialTheme.typography.bodySmall)
+                    Text(nativeString(R.string.instance_value, invite.identity.origin))
+                    Text(nativeString(R.string.project_value, invite.projectId), style = MaterialTheme.typography.bodySmall)
+                    Text(nativeString(R.string.instance_id_value, invite.identity.instanceId.take(12)), style = MaterialTheme.typography.bodySmall)
                     invite.identity.certificateSha256?.let { pin ->
-                        Text("Private server certificate SHA-256")
+                        Text(nativeString(R.string.private_server_certificate_sha_256))
                         SelectionContainer { Text(pin) }
-                        Text("Compare the exact certificate fingerprint and address with your workspace through a trusted local channel. Approve only when they match.")
+                        Text(nativeString(R.string.compare_the_exact_certificate_fingerprint_and_address))
                     } ?: run {
-                        Text("TLS public key SHA-256")
+                        Text(nativeString(R.string.tls_public_key_sha_256))
                         SelectionContainer { Text(checkNotNull(invite.identity.publicKeySha256)) }
-                        Text("Android verifies the HTTPS certificate and hostname and checks this public key. Compare the address and fingerprint through a trusted channel before approving.")
+                        Text(nativeString(R.string.android_verifies_the_https_certificate_and_hostname))
                     }
-                    Text("Pairing grants this phone permission to retrieve published revisions from this project. Choose and approve each installation on the phone.")
+                    Text(nativeString(R.string.pairing_grants_this_phone_permission_to_retrieve))
                 }
             },
             confirmButton = { TextButton(onClick = {
                 invitation = null
                 val client = workspace ?: return@TextButton
-                perform("Pairing with workspace…", { op -> client.pair(invite, op) }, { paired ->
+                perform(R.string.pairing_with_workspace, { op -> client.pair(invite, op) }, { paired ->
                     grant = paired
                     pendingRemoval = false
                     project = null
-                    message = "Phone paired. Check for published revisions when you are ready."
+                    message = nativeMessage(R.string.phone_paired_check_for_published_revisions_when)
                 }, { error ->
                     message = personalFailureMessage(error)
                     scope.launch { loadStore() }
                 })
-            }) { Text("Approve pairing") } },
-            dismissButton = { TextButton(onClick = { invitation = null }) { Text("Cancel") } },
+            }) { Text(nativeString(R.string.approve_pairing)) } },
+            dismissButton = { TextButton(onClick = { invitation = null }) { Text(nativeString(R.string.cancel)) } },
         )
     }
 
     review?.let { pending ->
         val selected = pending.identity.descriptor
-        PersonalCandidateReviewDialog(pending.native, busy, reviewError, onApprove = {
+        PersonalCandidateReviewDialog(pending.native, busy, reviewError?.let { it.text() + nativeString(R.string.review_the_revision_again_before_installing) }, onApprove = {
             val client = workspace ?: return@PersonalCandidateReviewDialog
-            perform("Rechecking authorized publication…", { op ->
+            perform(R.string.rechecking_authorized_publication, { op ->
                 client.confirm(pending.identity, op) {
                     val installed = runtime.confirmPersonalBundle(pending.native.approvalHandle, pending.native.pins, pending.identity.context)
                     check(installed.flowSha256 == selected.flowSha256 && installed.installationSha256 == selected.revision &&
@@ -268,131 +274,131 @@ internal fun PersonalWorkspaceScreen(runtime: TrollmRuntime, onOpen: (FlowInfo, 
                 }
             }, { installed -> review = null; onOpen(installed, selected.revision) }, { error ->
                 cancelReview()
-                reviewError = personalFailureMessage(error) + " Review the revision again before installing."
+                reviewError = personalFailureMessage(error)
             })
         }, onCancel = { cancelReview(); review = null; reviewError = null },
             contextText = buildString {
-                append("Published by ${grant?.identity?.origin.orEmpty()} · ${if (pending.identity.latest) "Latest when selected" else "Selected earlier revision"}")
-                selected.authoredBase?.let { append("\nPublished authored base ${it.take(12)}") }
-                if (selected.parent != selected.authoredBase) selected.parent?.let { append("\nPublished after ${it.take(12)}") }
+                append(nativeString(R.string.published_by_value_value, grant?.identity?.origin.orEmpty(), if (pending.identity.latest) nativeString(R.string.latest_when_selected) else nativeString(R.string.selected_earlier_revision)))
+                selected.authoredBase?.let { append(nativeString(R.string.published_authored_base_value, it.take(12))) }
+                if (selected.parent != selected.authoredBase) selected.parent?.let { append(nativeString(R.string.published_after_value, it.take(12))) }
             },
-            cancelLabel = "Cancel review", busyLabel = "Rechecking the grant and publication…",
+            cancelLabel = nativeString(R.string.cancel_review), busyLabel = nativeString(R.string.rechecking_the_grant_and_publication),
             publication = true, authoredBase = selected.authoredBase)
     }
 
     if (disconnectDialog) AlertDialog(
         onDismissRequest = { disconnectDialog = false },
-        title = { Text("Disconnect this phone?") },
-        text = { Text("This stops pending transfers and removes the phone's authorization. The phone will try to revoke the grant on the workspace. Installed revisions and run history remain usable.") },
+        title = { Text(nativeString(R.string.disconnect_this_phone)) },
+        text = { Text(nativeString(R.string.this_stops_pending_transfers_and_removes_the)) },
         confirmButton = { TextButton(onClick = {
             disconnectDialog = false
             val client = workspace ?: return@TextButton
             val authorization = grant ?: return@TextButton
             stopOperation()
-            perform("Disconnecting…", { op -> client.disconnect(authorization.generation, op) }, { revoked ->
+            perform(R.string.disconnecting, { op -> client.disconnect(authorization.generation, op) }, { revoked ->
                 grant = null
                 pendingRemoval = false
                 project = null
-                message = if (revoked) "Disconnected. Your installed flows still work on this phone."
-                    else "Local authorization removed. The server could not confirm revocation. Revoke Device ${authorization.deviceId.take(12)} in your workspace when it is available."
+                message = if (revoked) nativeMessage(R.string.disconnected_your_installed_flows_still_work_on)
+                    else nativeMessage(R.string.local_authorization_removed_the_server_could_not, authorization.deviceId.take(12))
             }, { error ->
                 message = personalFailureMessage(error)
                 project = null
                 scope.launch { loadStore() }
             })
-        }) { Text("Disconnect") } },
-        dismissButton = { TextButton(onClick = { disconnectDialog = false }) { Text("Stay paired") } },
+        }) { Text(nativeString(R.string.disconnect)) } },
+        dismissButton = { TextButton(onClick = { disconnectDialog = false }) { Text(nativeString(R.string.stay_paired)) } },
     )
     if (storageDialog) AlertDialog(
         onDismissRequest = { storageDialog = false },
-        title = { Text("Clear unreadable personal authorization?") },
-        text = { Text("The phone cannot read its pairing. Clear only the local personal workspace storage. Revoke the old phone from the workspace before pairing again.") },
+        title = { Text(nativeString(R.string.clear_unreadable_personal_authorization)) },
+        text = { Text(nativeString(R.string.the_phone_cannot_read_its_pairing_clear)) },
         confirmButton = { TextButton(onClick = {
             storageDialog = false
             scope.launch {
                 catchingOperation { withContext(Dispatchers.IO) { PersonalGrantStore.removeDamaged(context) } }
                     .onSuccess { loadStore() }
-                    .onFailure { message = "The local authorization could not be cleared." }
+                    .onFailure { message = nativeMessage(R.string.the_local_authorization_could_not_be_cleared) }
             }
-        }) { Text("Clear pairing") } },
-        dismissButton = { TextButton(onClick = { storageDialog = false }) { Text("Cancel") } },
+        }) { Text(nativeString(R.string.clear_pairing)) } },
+        dismissButton = { TextButton(onClick = { storageDialog = false }) { Text(nativeString(R.string.cancel)) } },
     )
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        ScreenHeader("Send to phone", onBack = if (operationLabel in setOf("Disconnecting…", "Cancelling pairing…")) null else ::close)
+        ScreenHeader(nativeString(R.string.send_to_phone), onBack = if (operationLabel in setOf(R.string.disconnecting, R.string.cancelling_pairing)) null else ::close)
         when {
             storageFailed -> ContentCard {
-                Text("Personal authorization storage is unavailable.", color = MaterialTheme.colorScheme.error)
-                SecondaryAction("Clear local pairing…", destructive = true, onClick = { storageDialog = true })
+                Text(nativeString(R.string.personal_authorization_storage_is_unavailable), color = MaterialTheme.colorScheme.error)
+                SecondaryAction(nativeString(R.string.clear_local_pairing), destructive = true, onClick = { storageDialog = true })
             }
-            workspace == null -> Text("Reading local authorization…")
+            workspace == null -> Text(nativeString(R.string.reading_local_authorization))
             grant == null -> ContentCard {
-                SectionHeading("Pair a personal workspace")
-                Text("Create a one-use invitation in your self-hosted workspace, then paste its invitation JSON below. The phone retrieves revisions only when you ask.")
+                SectionHeading(nativeString(R.string.pair_a_personal_workspace))
+                Text(nativeString(R.string.create_a_one_use_invitation_in_your))
                 OutlinedTextField(invitationText, { if (it.length <= 4096) invitationText = it },
-                    label = { Text("Invitation JSON") }, modifier = Modifier.fillMaxWidth(), enabled = !busy,
+                    label = { Text(nativeString(R.string.invitation_json)) }, modifier = Modifier.fillMaxWidth(), enabled = !busy,
                     visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     minLines = 2, maxLines = 4)
-                PrimaryAction("Review invitation", enabled = !busy && invitationText.isNotBlank(), onClick = {
+                PrimaryAction(nativeString(R.string.review_invitation), enabled = !busy && invitationText.isNotBlank(), onClick = {
                     catchingOperation { PersonalInvitation.parse(invitationText, Instant.now().epochSecond) }
                         .onSuccess { invite -> invitationText = ""; invitation = invite; message = null }
-                        .onFailure { message = if (it is PersonalFailure) personalFailureMessage(it) else "Paste the complete invitation JSON from your personal workspace." }
+                        .onFailure { message = if (it is PersonalFailure) personalFailureMessage(it) else nativeMessage(R.string.paste_the_complete_invitation_json_from_your) }
                 })
             }
             else -> {
                 val connected = checkNotNull(grant)
                 ContentCard {
-                    SectionHeading("Paired workspace")
-                    Text(connected.identity.origin, style = MaterialTheme.typography.titleMedium)
-                    Text("Project ${connected.projectId}", style = MaterialTheme.typography.bodySmall)
-                    Text("Device ${connected.deviceId.take(12)} · Instance ${connected.identity.instanceId.take(12)}", style = MaterialTheme.typography.bodySmall)
-                    if (pendingRemoval) Text("Local authorization removal needs a retry. Retrieve after disconnecting and pairing again.", color = MaterialTheme.colorScheme.error)
+                    SectionHeading(nativeString(R.string.paired_workspace))
+                    Text(connected.identity.origin, style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Ltr))
+                    Text(nativeString(R.string.project_value, connected.projectId), style = MaterialTheme.typography.bodySmall)
+                    Text(nativeString(R.string.device_value_instance_value, connected.deviceId.take(12), connected.identity.instanceId.take(12)), style = MaterialTheme.typography.bodySmall)
+                    if (pendingRemoval) Text(nativeString(R.string.local_authorization_removal_needs_a_retry_retrieve), color = MaterialTheme.colorScheme.error)
                     connected.identity.certificateSha256?.let { pin ->
-                        Text("Approved certificate SHA-256", style = MaterialTheme.typography.bodySmall)
-                        SelectionContainer { Text(pin, style = MaterialTheme.typography.bodySmall) }
+                        Text(nativeString(R.string.approved_certificate_sha_256), style = MaterialTheme.typography.bodySmall)
+                        SelectionContainer { Text(pin, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr)) }
                     } ?: run {
-                        Text("Approved TLS public key SHA-256", style = MaterialTheme.typography.bodySmall)
-                        SelectionContainer { Text(checkNotNull(connected.identity.publicKeySha256), style = MaterialTheme.typography.bodySmall) }
+                        Text(nativeString(R.string.approved_tls_public_key_sha_256), style = MaterialTheme.typography.bodySmall)
+                        SelectionContainer { Text(checkNotNull(connected.identity.publicKeySha256), style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr)) }
                     }
-                    PrimaryAction("Check for revisions", enabled = !pendingRemoval && !busy && review == null, onClick = {
+                    PrimaryAction(nativeString(R.string.check_for_revisions), enabled = !pendingRemoval && !busy && review == null, onClick = {
                         val client = checkNotNull(workspace)
-                        perform("Checking published revisions…", { op -> client.project(connected.generation, op) }, { listing -> project = listing })
+                        perform(R.string.checking_published_revisions, { op -> client.project(connected.generation, op) }, { listing -> project = listing })
                     })
-                    SecondaryAction("Disconnect…", enabled = operationLabel != "Disconnecting…" && review == null,
+                    SecondaryAction(nativeString(R.string.disconnect_f1142), enabled = operationLabel != R.string.disconnecting && review == null,
                         destructive = true, onClick = { disconnectDialog = true })
                 }
                 project?.takeUnless { pendingRemoval }?.let { listing ->
                     ContentCard {
-                        SectionHeading("Latest publication")
+                        SectionHeading(nativeString(R.string.latest_publication))
                         PublishedRevision(listing.head)
-                        PrimaryAction("Review latest revision", enabled = !busy && review == null, onClick = { pull(listing.head, latest = true) })
+                        PrimaryAction(nativeString(R.string.review_latest_revision), enabled = !busy && review == null, onClick = { pull(listing.head, latest = true) })
                     }
                     val history = listing.revisions.filter { it.revision != listing.head.revision }
                     if (history.isNotEmpty()) {
-                        SectionHeading("Earlier published revisions")
+                        SectionHeading(nativeString(R.string.earlier_published_revisions))
                         for (entry in history) ContentCard {
                             PublishedRevision(entry)
-                            SecondaryAction("Review this revision", enabled = !busy && review == null, onClick = { pull(entry, latest = false) })
+                            SecondaryAction(nativeString(R.string.review_this_revision), enabled = !busy && review == null, onClick = { pull(entry, latest = false) })
                         }
                     }
                 }
             }
         }
         operationLabel?.let { label ->
-            Text(label)
-            if (label !in setOf("Disconnecting…", "Cancelling pairing…") && review == null) SecondaryAction("Cancel operation", onClick = ::cancelWork)
+            Text(nativeString(label))
+            if (label !in setOf(R.string.disconnecting, R.string.cancelling_pairing) && review == null) SecondaryAction(nativeString(R.string.cancel_operation), onClick = ::cancelWork)
         }
-        message?.let { Text(it) }
+        message?.let { Text(it.text()) }
     }
 }
 
 @Composable
 private fun PublishedRevision(revision: PersonalDescriptor) {
     Text(revision.title, style = MaterialTheme.typography.titleMedium)
-    Text("Version ${revision.version} · ${revision.revision.take(12)}")
-    revision.authoredBase?.let { Text("Edited from ${it.take(12)}", style = MaterialTheme.typography.bodySmall) }
+    Text(nativeString(R.string.version_value_value, revision.version, revision.revision.take(12)))
+    revision.authoredBase?.let { Text(nativeString(R.string.edited_from_value, it.take(12)), style = MaterialTheme.typography.bodySmall) }
     if (revision.parent != revision.authoredBase) revision.parent?.let {
-        Text("Published after ${it.take(12)}", style = MaterialTheme.typography.bodySmall)
+        Text(nativeString(R.string.published_after_value_0b8f0, it.take(12)), style = MaterialTheme.typography.bodySmall)
     }
 }

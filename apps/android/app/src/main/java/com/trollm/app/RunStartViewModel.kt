@@ -92,7 +92,7 @@ internal class RunStartHandoff(
             (phase is RunStartPhase.Started && !phase.acknowledged) ||
             (phase is RunStartPhase.Unconfirmed && current?.screenKey == screenKey)) return false
 
-        val initialError = persistReceipt(listOf(screenKey), "Could not save the start request on this device.")
+        val initialError = persistReceipt(listOf(screenKey), nativeMessage(R.string.could_not_save_the_start_request_on, english = "Could not save the start request on this device."))
         if (initialError != null) {
             latest.value = RunStartRecord(screenKey, RunStartPhase.NotDispatched(initialError))
             return false
@@ -104,7 +104,7 @@ internal class RunStartHandoff(
                     .onSuccess { result ->
                         val receiptError = persistReceipt(
                             listOf(screenKey, result.runId),
-                            "The run started, but its navigation receipt could not be saved.",
+                            nativeMessage(R.string.the_run_started_but_its_navigation_receipt, english = "The run started, but its navigation receipt could not be saved."),
                         )
                         latest.value = RunStartRecord(screenKey, RunStartPhase.Started(result.copy(
                             warning = if (receiptError == null) result.warning else combineUiErrors(result.warning, receiptError),
@@ -113,7 +113,7 @@ internal class RunStartHandoff(
                     .onFailure { failure ->
                         val rejectedPhase = if (failure is StartPreflightRejected) {
                             val rejected = operationError(UiOperation.START_RUN, failure.original)
-                            val receiptError = persistReceipt(null, "Could not clear the start request's receipt.")
+                            val receiptError = persistReceipt(null, nativeMessage(R.string.could_not_clear_the_start_request_s, english = "Could not clear the start request's receipt."))
                             RunStartPhase.NotDispatched(
                                 if (receiptError == null) rejected else checkNotNull(combineUiErrors(rejected, receiptError)),
                             )
@@ -137,15 +137,15 @@ internal class RunStartHandoff(
         val current = latest.value ?: return
         val phase = current.phase as? RunStartPhase.Started ?: return
         if (current.screenKey != screenKey || phase.result.runId != runId || phase.acknowledged) return
-        val receiptError = persistReceipt(null, "Could not clear the run's navigation receipt.")
+        val receiptError = persistReceipt(null, nativeMessage(R.string.could_not_clear_the_run_s_navigation, english = "Could not clear the run's navigation receipt."))
         val result = phase.result
         val warning = if (receiptError == null) result.warning else combineUiErrors(result.warning, receiptError)
         latest.value = current.copy(phase = RunStartPhase.Started(result.copy(warning = warning), acknowledged = true))
     }
 
-    private fun persistReceipt(receipt: List<String>?, summary: String): UiError? =
+    private fun persistReceipt(receipt: List<String>?, summary: NativeMessage): UiError? =
         runCatching { persist(receipt) }.exceptionOrNull()?.let { failure ->
-            UiError(summary, failure.message?.takeIf(String::isNotBlank) ?: failure.javaClass.simpleName)
+            UiError(summary.english ?: summary.text(), failure.message?.takeIf(String::isNotBlank) ?: failure.javaClass.simpleName, listOf(summary))
         }
 
     fun close() {
@@ -179,9 +179,9 @@ private suspend fun startAndRecord(
         check(request.operatorAttempt == null || request.verifiedInstallation != null)
         check(!SingleFlowStore(context).configured() || request.operatorAttempt != null)
         check(!FrozenReplayLaunch.startInFlight && UnconfirmedForeground.reconcileBeforeStart(runtime)) {
-            "A previous foreground worker is still unconfirmed."
+            nativeString(R.string.a_previous_foreground_worker_is_still_unconfirmed, english = "A previous foreground worker is still unconfirmed.")
         }
-        check(!runtime.hasActiveRun()) { "Finish or cancel the active run before starting another." }
+        check(!runtime.hasActiveRun()) { nativeString(R.string.finish_or_cancel_the_active_run_before, english = "Finish or cancel the active run before starting another.") }
         if (installation != null) runInterruptible {
             MoraySource.authorizeFreshStart(context, JSONObject(checkNotNull(request.sourceAssociation)))
         }

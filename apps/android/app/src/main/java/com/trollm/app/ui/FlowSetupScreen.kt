@@ -41,6 +41,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontFamily
@@ -80,6 +81,10 @@ import com.trollm.app.ModelPreparationException
 import com.trollm.app.ModelDownloadCoordinator
 import com.trollm.app.ModelDownloadPolicy
 import com.trollm.app.remainingModelDownloads
+import com.trollm.app.NativeMessage
+import com.trollm.app.modelDownloadErrorText
+import com.trollm.app.nativeMessage
+import com.trollm.app.nativeString
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -124,12 +129,12 @@ internal fun FlowSetupScreen(
     val coordinator by remember(context.applicationContext) { lazy { ModelDownloadCoordinator.get(context) } }
     val scope = rememberCoroutineScope()
     val overrideStore = remember(context.applicationContext) { flowSetupOverrideStore(context) }
-    var settingsError by remember(flowSha, pinned) { mutableStateOf<String?>(null) }
+    var settingsError by remember(flowSha, pinned) { mutableStateOf<NativeMessage?>(null) }
     var settingsRevision by remember(flowSha) { mutableStateOf(0) }
     var setup by remember(flowSha, pinned) { mutableStateOf<FlowSetup?>(null) }
     var states by remember(flowSha, pinned) { mutableStateOf<Map<String, ModelDownloadCoordinator.State>>(emptyMap()) }
-    var inspectionError by remember(flowSha) { mutableStateOf<String?>(null) }
-    var error by remember(flowSha) { mutableStateOf<String?>(null) }
+    var inspectionError by remember(flowSha) { mutableStateOf<NativeMessage?>(null) }
+    var error by remember(flowSha) { mutableStateOf<NativeMessage?>(null) }
     var checking by remember(flowSha) { mutableStateOf<String?>(null) }
     var preparing by remember(flowSha) { mutableStateOf(false) }
     var pendingSlots by remember(flowSha) { mutableStateOf<List<String>>(emptyList()) }
@@ -159,10 +164,10 @@ internal fun FlowSetupScreen(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: ModelPreparationException) {
-            inspectionError = failure.message ?: "Could not inspect model storage."
+            inspectionError = failure.message?.let { NativeMessage(null, english = it) } ?: nativeMessage(R.string.could_not_inspect_model_storage)
             false
         } catch (_: Exception) {
-            inspectionError = "Could not inspect model storage."
+            inspectionError = nativeMessage(R.string.could_not_inspect_model_storage)
             false
         } finally {
             checking = null
@@ -198,7 +203,7 @@ internal fun FlowSetupScreen(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    error = "Could not import the file. Check the flow’s model size and SHA-256 and available storage."
+                    error = nativeMessage(R.string.could_not_import_the_file_check_the)
                 } finally {
                     checking = null
                 }
@@ -224,7 +229,7 @@ internal fun FlowSetupScreen(
             setup = it
         }.onFailure {
             setup = pinned
-            settingsError = "Saved advanced settings are invalid. Save corrected settings or restore defaults."
+            settingsError = nativeMessage(R.string.saved_advanced_settings_are_invalid_save_corrected)
         }
     }
 
@@ -336,10 +341,10 @@ internal fun FlowSetupScreen(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: ModelPreparationException) {
-                error = failure.message ?: "Could not start the model download."
+                error = failure.message?.let { NativeMessage(null, english = it) } ?: nativeMessage(R.string.could_not_start_the_model_download)
                 preparing = false
             } catch (_: Exception) {
-                error = "Could not start the model download."
+                error = nativeMessage(R.string.could_not_start_the_model_download)
                 preparing = false
             }
         }
@@ -364,7 +369,7 @@ internal fun FlowSetupScreen(
         }
     }
 
-    fun updateSettings(descriptor: FlowSetup, updated: FlowSetup, failureMessage: String, write: suspend () -> Unit) {
+    fun updateSettings(descriptor: FlowSetup, updated: FlowSetup, failureMessage: NativeMessage, write: suspend () -> Unit) {
         modelAction {
             if (setup != descriptor) return@modelAction
             // Reconcile a transfer that might have appeared since the settings
@@ -399,7 +404,7 @@ internal fun FlowSetupScreen(
                     if (setup == effective) acknowledgedModels = effective.models
                 },
                 onRestore = {
-                    updateSettings(effective, pinned, "Could not restore defaults.") { overrideStore.restore(flowSha) }
+                    updateSettings(effective, pinned, nativeMessage(R.string.could_not_restore_defaults)) { overrideStore.restore(flowSha) }
                 },
             )
         }
@@ -427,15 +432,15 @@ internal fun FlowSetupScreen(
             inputs()
             val ready = allSlotsReady && settingsError == null && engineBlocker == null && !connectionBlocked
             when {
-                starting -> StatusPanel("Starting run", tone = StatusTone.INFO)
+                starting -> StatusPanel(nativeString(R.string.starting_run), tone = StatusTone.INFO)
                 !ready && effective == null && settingsError == null ->
-                    StatusPanel("Checking saved setup", tone = StatusTone.INFO)
-                !ready -> StatusPanel("Owner setup required",
-                    "Ask the owner to prepare the model or connection.",
+                    StatusPanel(nativeString(R.string.checking_saved_setup), tone = StatusTone.INFO)
+                !ready -> StatusPanel(nativeString(R.string.owner_setup_required),
+                    nativeString(R.string.ask_the_owner_to_prepare_the_model),
                     StatusTone.WARNING)
             }
             if (ready) PrimaryAction(
-                label = if (starting) "Starting…" else "Start run",
+                label = if (starting) nativeString(R.string.starting) else nativeString(R.string.start_run),
                 icon = R.drawable.ic_play,
                 enabled = !starting && downloadsIdle,
                 onClick = {
@@ -450,12 +455,12 @@ internal fun FlowSetupScreen(
                 },
             )
         } else if (advanced && effective != null) {
-            ScreenHeader("Setup details", onBack = closeAdvanced.takeUnless { starting }, subtitle = pinned.title, icon = R.drawable.ic_tune)
+            ScreenHeader(nativeString(R.string.setup_details), onBack = closeAdvanced.takeUnless { starting }, subtitle = pinned.title, icon = R.drawable.ic_tune)
             reviewPanel()
-            DisclosureRow("Flow identity", technicalDetails) { technicalDetails = !technicalDetails }
+            DisclosureRow(nativeString(R.string.flow_identity), technicalDetails) { technicalDetails = !technicalDetails }
             if (technicalDetails) SelectionContainer {
                 Text(
-                    "Flow ID · ${flow.id}\nVersion · ${flow.version}\nFlow SHA-256 · ${flow.sha256}",
+                    nativeString(R.string.flow_id_value_version_value_flow_sha, flow.id, flow.version, flow.sha256),
                     fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -463,23 +468,24 @@ internal fun FlowSetupScreen(
             effective.models.forEach { (slot, model) ->
                 val state = states[slot]
                 ContentCard {
-                    SectionHeading(effective.modelDisplayLabel(slot, pinned))
+                    SectionHeading(effective.modelDisplayLabel(slot, pinned, localize = true))
                     if (model.engine == ModelEngine.BITNET) Text(model.engine.displayName)
                     Text(modelByteSize(model.sizeBytes), style = MaterialTheme.typography.bodyMedium)
                     when {
-                        engineBlocker != null -> Text(engineBlocker)
-                        checking == slot -> Text("Verifying file")
+                        engineBlocker != null -> Text(modelDownloadErrorText(engineBlocker))
+                        checking == slot -> Text(nativeString(R.string.verifying_file))
                         state?.path != null -> {
-                            Text("Verified and saved")
+                            Text(nativeString(R.string.verified_and_saved))
                             val enabled = reviewedReady && !starting && !busy && settingsError == null && inspectionError == null
-                            val selection = ModelCheckSelection(effective.modelDisplayLabel(slot, pinned), model, state.path)
+                            val selection = ModelCheckSelection(effective.modelDisplayLabel(slot, pinned), model, state.path,
+                                customSlot = slot.takeIf { model.sha256 != pinned.models.getValue(slot).sha256 })
                             if (BuildConfig.DIAGNOSTIC) SecondaryAction(
-                                label = "Check this model",
+                                label = nativeString(R.string.check_this_model),
                                 enabled = enabled,
                                 onClick = { if (modelReviewReady(setup)) checkTarget = slot to selection },
                             )
                             if (onFrozenReplay != null) SecondaryAction(
-                                label = "Run prompts from a file…",
+                                label = nativeString(R.string.run_prompts_from_a_file),
                                 enabled = enabled,
                                 onClick = { if (modelReviewReady(setup)) onFrozenReplay(selection) },
                             )
@@ -487,22 +493,22 @@ internal fun FlowSetupScreen(
                         state?.downloading == true -> {
                             ModelTransfer(state)
                             SecondaryAction(
-                                "Cancel download", { cancelTarget = slot to model },
+                                nativeString(R.string.cancel_download), { cancelTarget = slot to model },
                                 enabled = !busy && checking == null, destructive = true,
                             )
                         }
-                        !inspected -> Text("Checking saved files")
+                        !inspected -> Text(nativeString(R.string.checking_saved_files))
                         else -> {
                             state?.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                            if (model.requiresLocalFile) Text("Requires a local GGUF file")
+                            if (model.requiresLocalFile) Text(nativeString(R.string.requires_a_local_gguf_file))
                             else SecondaryAction(
-                                label = if (state?.message != null) "Retry download" else "Download model",
+                                label = if (state?.message != null) nativeString(R.string.retry_download) else nativeString(R.string.download_model),
                                 onClick = { queueDownloads(listOf(slot)) },
                                 enabled = downloadsIdle && settingsError == null && connectionBlocker == null,
                             )
                             if (BuildConfig.DIAGNOSTIC) {
                                 SecondaryAction(
-                                    label = "Use local GGUF",
+                                    label = nativeString(R.string.use_local_gguf),
                                     enabled = downloadsIdle && settingsError == null,
                                     onClick = { selectLocalModel(slot, model) },
                                 )
@@ -516,9 +522,9 @@ internal fun FlowSetupScreen(
             }
             signInConnections.forEach { (name, connection) ->
                 if (savedConnections[name] == SavedSignIn.UNREADABLE) {
-                    Text("$name · Could not read saved sign-in", style = MaterialTheme.typography.bodyMedium)
+                    Text(nativeString(R.string.value_could_not_read_saved_sign_in, name), style = MaterialTheme.typography.bodyMedium)
                 } else {
-                    SecondaryAction("Set up $name connection", { onOpenConnection(name, connection.url) }, enabled = !starting)
+                    SecondaryAction(nativeString(R.string.set_up_value_connection, name), { onOpenConnection(name, connection.url) }, enabled = !starting)
                 }
             }
             if (hasOverrides) FlowSetupAdvancedSettings(
@@ -528,12 +534,12 @@ internal fun FlowSetupScreen(
                 enabled = !starting && !busy && checking == null && !preparing &&
                     activeTransfer == null && (inspected || inspectionError != null),
                 onSave = { updated ->
-                    updateSettings(effective, updated, "Could not save advanced settings.") {
+                    updateSettings(effective, updated, nativeMessage(R.string.could_not_save_advanced_settings)) {
                         overrideStore.save(flowSha, pinned, updated)
                     }
                 },
                 onRestore = {
-                    updateSettings(effective, pinned, "Could not restore defaults.") { overrideStore.restore(flowSha) }
+                    updateSettings(effective, pinned, nativeMessage(R.string.could_not_restore_defaults)) { overrideStore.restore(flowSha) }
                 },
             )
         } else {
@@ -542,10 +548,10 @@ internal fun FlowSetupScreen(
             reviewPanel()
             inputs()
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeading("Before you run", icon = R.drawable.ic_chip)
+                SectionHeading(nativeString(R.string.before_you_run), icon = R.drawable.ic_chip)
                 if (stockBrowser) {
                     Text(
-                        "Have your E2LLM browser connected and its name or ID ready. Browser availability is checked during the run.",
+                        nativeString(R.string.have_your_e2llm_browser_connected_and_its),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -556,24 +562,24 @@ internal fun FlowSetupScreen(
                         AnonymousConnection(serviceName, connection.url)
                     } else if (connectionBlocker?.key != name) {
                         Text(when (saved) {
-                            SavedSignIn.SAVED -> "$serviceName · Sign-in saved"
-                            SavedSignIn.MISSING -> "$serviceName · ${signInMethod(connection.auth)} setup available"
-                            SavedSignIn.UNREADABLE -> "$serviceName · Could not read saved sign-in"
-                            null -> "$serviceName · Checking saved sign-in"
+                            SavedSignIn.SAVED -> nativeString(R.string.value_sign_in_saved, serviceName)
+                            SavedSignIn.MISSING -> nativeString(R.string.value_value_setup_available, serviceName, signInMethod(connection.auth))
+                            SavedSignIn.UNREADABLE -> nativeString(R.string.value_could_not_read_saved_sign_in, serviceName)
+                            null -> nativeString(R.string.value_checking_saved_sign_in, serviceName)
                         }, style = MaterialTheme.typography.bodyMedium)
                         if (saved == SavedSignIn.MISSING) SecondaryAction(
-                            "Set up $name connection", { onOpenConnection(name, connection.url) }, enabled = !starting,
+                            nativeString(R.string.set_up_value_connection, name), { onOpenConnection(name, connection.url) }, enabled = !starting,
                         )
                     }
                 }
                 when {
-                    engineBlocker != null -> StatusPanel("Model engine unavailable", engineBlocker, StatusTone.WARNING)
+                    engineBlocker != null -> StatusPanel(nativeString(R.string.model_engine_unavailable), modelDownloadErrorText(engineBlocker), StatusTone.WARNING)
                     settingsError != null -> {
-                        StatusPanel("Check advanced settings", settingsError, StatusTone.ERROR)
-                        PrimaryAction("Review setup details", openAdvanced, enabled = !starting)
+                        StatusPanel(nativeString(R.string.check_advanced_settings), settingsError?.text(), StatusTone.ERROR)
+                        PrimaryAction(nativeString(R.string.review_setup_details), openAdvanced, enabled = !starting)
                     }
                     checking != null -> StatusPanel(
-                        "Verifying model file", "Checking the file before use.", StatusTone.INFO,
+                        nativeString(R.string.verifying_model_file), nativeString(R.string.checking_the_file_before_use), StatusTone.INFO,
                         Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                     activeTransfer != null -> {
@@ -581,7 +587,7 @@ internal fun FlowSetupScreen(
                         val model = effective?.models?.get(slot)
                         ModelTransfer(state)
                         if (model != null) SecondaryAction(
-                            "Cancel download", { cancelTarget = slot to model },
+                            nativeString(R.string.cancel_download), { cancelTarget = slot to model },
                             enabled = !busy && checking == null, destructive = true,
                         )
                     }
@@ -590,21 +596,21 @@ internal fun FlowSetupScreen(
                         val serviceName = if (stockBrowser) "E2LLM" else name
                         val liveStatus = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                         when (savedConnections[name]) {
-                            null -> StatusPanel("Checking saved sign-in", tone = StatusTone.INFO, modifier = liveStatus)
+                            null -> StatusPanel(nativeString(R.string.checking_saved_sign_in), tone = StatusTone.INFO, modifier = liveStatus)
                             SavedSignIn.UNREADABLE -> {
-                                StatusPanel("Could not read saved sign-in for $serviceName",
+                                StatusPanel(nativeString(R.string.could_not_read_saved_sign_in_for, serviceName),
                                     tone = StatusTone.ERROR, modifier = liveStatus)
                                 PrimaryAction(
-                                    label = "Check saved sign-in again",
+                                    label = nativeString(R.string.check_saved_sign_in_again),
                                     onClick = { signInCheck++ },
                                     enabled = !starting,
                                 )
                             }
                             SavedSignIn.MISSING -> {
-                                StatusPanel("Sign in to $serviceName", signInMethod(connection.auth),
+                                StatusPanel(nativeString(R.string.sign_in_to_value, serviceName), signInMethod(connection.auth),
                                     StatusTone.WARNING, liveStatus)
                                 PrimaryAction(
-                                    label = "Set up $serviceName connection",
+                                    label = nativeString(R.string.set_up_value_connection, serviceName),
                                     icon = R.drawable.ic_link,
                                     onClick = { onOpenConnection(name, connection.url) },
                                     enabled = !starting,
@@ -614,45 +620,45 @@ internal fun FlowSetupScreen(
                         }
                     }
                     inspectionError != null -> StatusPanel(
-                        "Model files could not be checked", inspectionError, StatusTone.ERROR,
+                        nativeString(R.string.model_files_could_not_be_checked), inspectionError?.text()?.let(::modelDownloadErrorText), StatusTone.ERROR,
                         Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
-                    !inspected || remaining.isEmpty() && !allSlotsReady -> StatusPanel("Checking saved files", tone = StatusTone.INFO,
+                    !inspected || remaining.isEmpty() && !allSlotsReady -> StatusPanel(nativeString(R.string.checking_saved_files), tone = StatusTone.INFO,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     remaining.values.any { it.requiresLocalFile } -> {
                         val (slot, model) = remaining.entries.first { it.value.requiresLocalFile }
                         StatusPanel(
-                            "Local GGUF required",
-                            "${effective?.modelDisplayLabel(slot, pinned) ?: model.label} · ${modelByteSize(model.sizeBytes)}. Match the selected SHA-256.",
+                            nativeString(R.string.local_gguf_required),
+                            nativeString(R.string.value_value_match_the_selected_sha_256, effective?.modelDisplayLabel(slot, pinned, localize = true) ?: model.label, modelByteSize(model.sizeBytes)),
                             StatusTone.WARNING,
                             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         )
                         if (BuildConfig.DIAGNOSTIC) {
-                            PrimaryAction("Use local GGUF", { selectLocalModel(slot, model) },
+                            PrimaryAction(nativeString(R.string.use_local_gguf), { selectLocalModel(slot, model) },
                                 enabled = downloadsIdle && settingsError == null)
-                        } else Text("Choose the pinned local file using the diagnostic app.")
+                        } else Text(nativeString(R.string.choose_the_pinned_local_file_using_the))
                     }
                     remaining.isNotEmpty() -> {
                         val total = modelByteSize(modelDownloadTotal(remaining.values.map { it.sizeBytes }))
                         val freeSpace = modelByteSize(modelNextFileFreeSpace(remaining.values.first().sizeBytes))
                         val failedTransfer = remaining.keys.firstNotNullOfOrNull { states[it]?.message }
                         StatusPanel(
-                            title = if (preparing || busy) "Queuing model download" else if (remaining.size == 1) "Model download needed" else "Model downloads needed",
-                            message = "$total to download. The next file needs $freeSpace free, including 256 MiB headroom.",
+                            title = if (preparing || busy) nativeString(R.string.queuing_model_download) else if (remaining.size == 1) nativeString(R.string.model_download_needed) else nativeString(R.string.model_downloads_needed),
+                            message = nativeString(R.string.value_to_download_the_next_file_needs, total, freeSpace),
                             tone = StatusTone.WARNING,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         )
                         failedTransfer?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                         MeteredDataSetting(allowMetered, downloadsIdle, onChange = { allowMetered = it })
                         if (remaining.size > 1) Text(
-                            "Keep this screen open to queue the next model. A queued transfer can continue after you leave.",
+                            nativeString(R.string.keep_this_screen_open_to_queue_the),
                             style = MaterialTheme.typography.bodySmall,
                         )
                         PrimaryAction(
                             label = when {
-                                remaining.size > 1 -> "Download remaining models · $total"
-                                failedTransfer != null -> "Retry download · $total"
-                                else -> "Download model · $total"
+                                remaining.size > 1 -> nativeString(R.string.download_remaining_models_value, total)
+                                failedTransfer != null -> nativeString(R.string.retry_download_value, total)
+                                else -> nativeString(R.string.download_model_value, total)
                             },
                             onClick = { queueDownloads(remaining.keys.toList()) },
                             icon = R.drawable.ic_download,
@@ -661,14 +667,14 @@ internal fun FlowSetupScreen(
                     }
                     effective != null -> {
                         StatusPanel(
-                            if (effective.models.isEmpty()) "No model files required"
-                            else if (modelChanges.isNotEmpty()) "Model files verified · saved settings"
-                            else "Models verified and saved",
+                            if (effective.models.isEmpty()) nativeString(R.string.no_model_files_required)
+                            else if (modelChanges.isNotEmpty()) nativeString(R.string.model_files_verified_saved_settings)
+                            else nativeString(R.string.models_verified_and_saved),
                             tone = StatusTone.SUCCESS,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         )
                         PrimaryAction(
-                            label = if (starting) "Starting…" else "Start run",
+                            label = if (starting) nativeString(R.string.starting) else nativeString(R.string.start_run),
                             icon = R.drawable.ic_play,
                             onClick = {
                                 modelAction {
@@ -685,12 +691,12 @@ internal fun FlowSetupScreen(
                     }
                 }
                 if (effective != null && settingsError == null) {
-                    SecondaryAction("Setup details", openAdvanced, enabled = !starting, icon = R.drawable.ic_tune)
+                    SecondaryAction(nativeString(R.string.setup_details), openAdvanced, enabled = !starting, icon = R.drawable.ic_tune)
                 }
             }
         }
-        if (advanced && !operatorMode) settingsError?.let { StatusPanel("Check advanced settings", it, StatusTone.ERROR) }
-        error?.let { StatusPanel("Model preparation", it, StatusTone.ERROR) }
+        if (advanced && !operatorMode) settingsError?.let { StatusPanel(nativeString(R.string.check_advanced_settings), it.text(), StatusTone.ERROR) }
+        error?.let { StatusPanel(nativeString(R.string.model_preparation), modelDownloadErrorText(it.text()), StatusTone.ERROR) }
     }
 
     cancelTarget?.let { (slot, model) ->
@@ -699,9 +705,9 @@ internal fun FlowSetupScreen(
         val canCancel = !busy && checking == null && descriptor?.models?.get(slot) == model && current?.downloading == true && current.path == null
         AlertDialog(
             onDismissRequest = { cancelTarget = null },
-            title = { Text("Cancel this download?") },
-            text = { Text("Downloaded progress for this model will be discarded. Ready models stay saved. Any remaining models in this batch will stop queuing.") },
-            dismissButton = { TextButton(onClick = { cancelTarget = null }) { Text("Keep downloading") } },
+            title = { Text(nativeString(R.string.cancel_this_download)) },
+            text = { Text(nativeString(R.string.downloaded_progress_for_this_model_will_be)) },
+            dismissButton = { TextButton(onClick = { cancelTarget = null }) { Text(nativeString(R.string.keep_downloading)) } },
             confirmButton = {
                 TextButton(colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), enabled = canCancel, onClick = {
                     // Claim before suspension, then refresh Android state: a dialog can
@@ -719,10 +725,10 @@ internal fun FlowSetupScreen(
                                     }
                                 }
                             } catch (cancelled: CancellationException) { throw cancelled }
-                            catch (_: Exception) { error = "Could not cancel the download." }
+                            catch (_: Exception) { error = nativeMessage(R.string.could_not_cancel_the_download) }
                         }
                     }
-                }) { Text("Cancel download") }
+                }) { Text(nativeString(R.string.cancel_download)) }
             },
         )
     }
@@ -730,11 +736,11 @@ internal fun FlowSetupScreen(
 
 
 private fun transferTitle(phase: ModelTransferPhase?): String = when (phase) {
-    ModelTransferPhase.QUEUED -> "Download queued"
-    ModelTransferPhase.WAITING_FOR_NETWORK -> "Waiting for network"
-    ModelTransferPhase.PAUSED -> "Download paused"
-    ModelTransferPhase.TRANSFERRING -> "Downloading model"
-    null -> "Queuing model download"
+    ModelTransferPhase.QUEUED -> nativeString(R.string.download_queued, english = "Download queued")
+    ModelTransferPhase.WAITING_FOR_NETWORK -> nativeString(R.string.waiting_for_network, english = "Waiting for network")
+    ModelTransferPhase.PAUSED -> nativeString(R.string.download_paused, english = "Download paused")
+    ModelTransferPhase.TRANSFERRING -> nativeString(R.string.downloading_model, english = "Downloading model")
+    null -> nativeString(R.string.queuing_model_download, english = "Queuing model download")
 }
 
 @Composable
@@ -749,7 +755,7 @@ private fun ModelTransfer(state: ModelDownloadCoordinator.State) {
         LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
         val percent = requireNotNull(modelDownloadPercent(state.downloaded, state.total))
         Text(
-            "${modelByteSize(state.downloaded)} of ${modelByteSize(state.total)} · $percent%",
+            nativeString(R.string.value_of_value_value, modelByteSize(state.downloaded), modelByteSize(state.total), percent),
             style = MaterialTheme.typography.bodySmall,
         )
     }
@@ -770,7 +776,7 @@ private fun MeteredDataSetting(allowed: Boolean, enabled: Boolean, onChange: (Bo
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Allow metered data", style = MaterialTheme.typography.titleSmall)
+                Text(nativeString(R.string.allow_metered_data), style = MaterialTheme.typography.titleSmall)
                 Text(
                     ModelDownloadPolicy(allowed).description,
                     style = MaterialTheme.typography.bodySmall,
@@ -786,13 +792,13 @@ private fun MeteredDataSetting(allowed: Boolean, enabled: Boolean, onChange: (Bo
 @Composable
 private fun AnonymousConnection(name: String, url: String) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("$name · No sign-in required", style = MaterialTheme.typography.bodyMedium)
-        Text(url, style = MaterialTheme.typography.bodySmall)
+        Text(nativeString(R.string.value_no_sign_in_required, name), style = MaterialTheme.typography.bodyMedium)
+        Text(url, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr))
     }
 }
 
 private fun signInMethod(auth: String): String =
-    if (auth == "oauth") "OAuth sign-in" else "Manual Bearer token"
+    if (auth == "oauth") nativeString(R.string.oauth_sign_in, english = "OAuth sign-in") else nativeString(R.string.manual_bearer_token, english = "Manual Bearer token")
 
 private enum class SavedSignIn { SAVED, MISSING, UNREADABLE }
 
@@ -807,33 +813,33 @@ private fun SavedModelSettingsReview(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         StatusPanel(
-            "Saved model settings differ from the reviewed revision",
-            if (acknowledged) "Using the saved settings for this setup."
-            else "Review the effective model and settings before downloading or starting this revision.",
+            nativeString(R.string.saved_model_settings_differ_from_the_reviewed),
+            if (acknowledged) nativeString(R.string.using_the_saved_settings_for_this_setup)
+            else nativeString(R.string.review_the_effective_model_and_settings_before),
             StatusTone.WARNING,
         )
         changes.forEach { model ->
-            Text("Model slot · ${model.slot}", style = MaterialTheme.typography.labelMedium)
-            Text("Reviewed model · ${model.reviewedLabel}")
-            Text("Effective model · ${model.effectiveLabel}", style = MaterialTheme.typography.titleSmall)
+            Text(nativeString(R.string.model_slot_value, model.slot), style = MaterialTheme.typography.labelMedium)
+            Text(nativeString(R.string.reviewed_model_value, model.reviewedLabel))
+            Text(nativeString(R.string.effective_model_value, model.effectiveLabel), style = MaterialTheme.typography.titleSmall)
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (model.reviewedSha256 != model.effectiveSha256) {
-                        Text("Reviewed SHA-256")
-                        Text(model.reviewedSha256, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                        Text(nativeString(R.string.reviewed_sha_256))
+                        Text(model.reviewedSha256, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr))
                     }
-                    Text("Effective SHA-256")
-                    Text(model.effectiveSha256, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                    Text(nativeString(R.string.effective_sha_256))
+                    Text(model.effectiveSha256, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr))
                 }
             }
-            Text("Effective source · ${model.source}", style = MaterialTheme.typography.bodyMedium)
-            if (model.changes.isNotEmpty()) Text("Reviewed → Saved", style = MaterialTheme.typography.labelMedium)
+            Text(nativeString(R.string.effective_source_value, model.source), style = MaterialTheme.typography.bodyMedium)
+            if (model.changes.isNotEmpty()) Text(nativeString(R.string.reviewed_saved), style = MaterialTheme.typography.labelMedium)
             model.changes.forEach { change ->
-                Text("${change.label} · ${change.reviewed} → ${change.effective}",
+                Text(nativeString(R.string.review_setting_change, change.label, change.reviewed, change.effective),
                     style = MaterialTheme.typography.bodyMedium)
             }
         }
-        if (!acknowledged) PrimaryAction("Use saved model settings", onAcknowledge, enabled = canAcknowledge)
-        SecondaryAction("Restore defaults", onRestore, enabled = canRestore)
+        if (!acknowledged) PrimaryAction(nativeString(R.string.use_saved_model_settings), onAcknowledge, enabled = canAcknowledge)
+        SecondaryAction(nativeString(R.string.restore_defaults), onRestore, enabled = canRestore)
     }
 }

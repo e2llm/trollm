@@ -1,5 +1,10 @@
 package com.trollm.app.ui
 
+import com.trollm.app.R
+import com.trollm.app.NativeMessage
+import com.trollm.app.nativeMessage
+import com.trollm.app.nativeString
+
 import android.content.Context
 import android.content.Intent
 import android.view.WindowManager
@@ -50,6 +55,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
@@ -71,20 +77,20 @@ import uniffi.trollm_uniffi.TrollmException
 import uniffi.trollm_uniffi.TrollmRuntime
 
 private fun DiagnosticLevel.label() = when (this) {
-    DiagnosticLevel.OFF -> "Off"
-    DiagnosticLevel.RECEIPTS -> "Measurements only"
-    DiagnosticLevel.CONTENT -> "Measurements and text"
+    DiagnosticLevel.OFF -> nativeString(R.string.off, english = "Off")
+    DiagnosticLevel.RECEIPTS -> nativeString(R.string.measurements_only, english = "Measurements only")
+    DiagnosticLevel.CONTENT -> nativeString(R.string.measurements_and_text, english = "Measurements and text")
 }
 
 private fun DiagnosticLevel.description() = when (this) {
-    DiagnosticLevel.OFF -> "Keep the answer and normal run history."
-    DiagnosticLevel.RECEIPTS -> "Save a Perfetto trace with step timings, memory, temperature and battery readings."
-    DiagnosticLevel.CONTENT -> "Save the trace and a separate record of prompts and replies, which may include inputs and tool results."
+    DiagnosticLevel.OFF -> nativeString(R.string.keep_the_answer_and_normal_run_history, english = "Keep the answer and normal run history.")
+    DiagnosticLevel.RECEIPTS -> nativeString(R.string.save_a_perfetto_trace_with_step_timings, english = "Save a Perfetto trace with step timings, memory, temperature and battery readings.")
+    DiagnosticLevel.CONTENT -> nativeString(R.string.save_the_trace_and_a_separate_record, english = "Save the trace and a separate record of prompts and replies, which may include inputs and tool results.")
 }
 
 private fun DiagnosticArchiveBudget.label() = when (this) {
-    DiagnosticArchiveBudget.COMPACT -> "Compact"
-    DiagnosticArchiveBudget.EXTENDED -> "Extended"
+    DiagnosticArchiveBudget.COMPACT -> nativeString(R.string.compact, english = "Compact")
+    DiagnosticArchiveBudget.EXTENDED -> nativeString(R.string.extended, english = "Extended")
 }
 
 internal fun traceStorageDescription(budget: DiagnosticArchiveBudget, level: DiagnosticLevel): String {
@@ -93,7 +99,7 @@ internal fun traceStorageDescription(budget: DiagnosticArchiveBudget, level: Dia
         DiagnosticArchiveBudget.COMPACT -> 12 to (if (content) 5 else 1)
         DiagnosticArchiveBudget.EXTENDED -> 96 to (if (content) 64 else 4)
     }
-    return "Up to $trace MiB for the timeline and $archive MiB for the archive per worker."
+    return nativeString(R.string.up_to_value_mib_for_the_timeline, trace, archive, english = "Up to %1\$s MiB for the timeline and %2\$s MiB for the archive per worker.")
 }
 
 internal fun diagnosticCaptureCeiling(requested: String?): DiagnosticLevel = when (requested) {
@@ -105,22 +111,20 @@ internal fun diagnosticCaptureCeiling(requested: String?): DiagnosticLevel = whe
 internal fun resumeSetupReady(diagnosticBuild: Boolean, workerActive: Boolean, identityLoaded: Boolean): Boolean =
     !diagnosticBuild || workerActive || identityLoaded
 
-internal const val SYSTEM_TRACE_DISCLOSURE =
-    "If an authorized lab computer is recording an Android system trace for this app, " +
-        "it can capture model phase names and temporary IDs."
+internal val SYSTEM_TRACE_DISCLOSURE: String get() = nativeString(R.string.diagnostic_system_trace)
 
 @Composable
 internal fun DiagnosticConsent(
     level: DiagnosticLevel, budget: DiagnosticArchiveBudget, enabled: Boolean, ceiling: DiagnosticLevel?,
     onChange: (DiagnosticLevel) -> Unit, onBudgetChange: (DiagnosticArchiveBudget) -> Unit,
 ) {
-    var showStorage by remember { mutableStateOf(false) }
+    var showStorage by rememberSaveable { mutableStateOf(false) }
     val maximum = ceiling ?: DiagnosticLevel.OFF
     val effective = minOf(level, maximum)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         DiagnosticSelector(
-            title = "Save extra run details",
-            controlLabel = "Save extra run details",
+            title = nativeString(R.string.save_extra_run_details),
+            controlLabel = nativeString(R.string.save_extra_run_details),
             currentValue = effective.label(),
             enabled = enabled && maximum != DiagnosticLevel.OFF,
             sectionHeading = true,
@@ -133,19 +137,19 @@ internal fun DiagnosticConsent(
             }
         }
         if (ceiling == null) {
-            Text("Extra details are off until the flow setup is verified.")
+            Text(nativeString(R.string.extra_details_are_off_until_the_flow))
         } else if (ceiling == DiagnosticLevel.OFF) {
-            Text("This flow keeps extra details off.")
+            Text(nativeString(R.string.this_flow_keeps_extra_details_off))
         } else if (ceiling == DiagnosticLevel.RECEIPTS) {
-            Text("This flow can save measurements only.")
+            Text(nativeString(R.string.this_flow_can_save_measurements_only))
         }
         if (effective != DiagnosticLevel.OFF) {
-            Text("Saved in this app. Export the Perfetto trace from run history when the worker stops.",
+            Text(nativeString(R.string.saved_in_this_app_export_the_perfetto),
                 style = MaterialTheme.typography.bodySmall)
-            DisclosureRow("Storage options", showStorage) { showStorage = !showStorage }
+            DisclosureRow(nativeString(R.string.storage_options), showStorage) { showStorage = !showStorage }
             if (showStorage) DiagnosticSelector(
-                title = "Storage limit",
-                controlLabel = "Storage limit",
+                title = nativeString(R.string.storage_limit),
+                controlLabel = nativeString(R.string.storage_limit),
                 currentValue = budget.label(),
                 enabled = enabled,
             ) { close ->
@@ -185,7 +189,7 @@ private fun DiagnosticSelector(
             enabled = enabled,
             modifier = modifier.heightIn(min = 48.dp).semantics {
                 contentDescription = "$controlLabel, $currentValue"
-                if (enabled) stateDescription = if (expanded) "Expanded" else "Collapsed"
+                if (enabled) stateDescription = if (expanded) nativeString(R.string.expanded) else nativeString(R.string.collapsed)
             },
             shape = MaterialTheme.shapes.medium,
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -256,37 +260,41 @@ private data class ExportPreview(val json: String, val content: Boolean) {
 
 private data class StoredExport(val origin: String, val digest: String, val content: Boolean, val reviewedCases: Boolean)
 
-private enum class EvidenceDelivery(val wire: String, val reviewedContent: Boolean, val label: String) {
-    METRICS("mlflow", false, "Queue MLflow metrics"),
-    CONTENT("mlflow", true, "Queue reviewed MLflow artifact"),
-    EVALUATION("evalhub", false, "Queue a new EvalHub evaluation"),
+private enum class EvidenceDelivery(val wire: String, val reviewedContent: Boolean, @androidx.annotation.StringRes private val labelId: Int) {
+    METRICS("mlflow", false, R.string.queue_mlflow_metrics_b304c),
+    CONTENT("mlflow", true, R.string.queue_reviewed_mlflow_artifact),
+    EVALUATION("evalhub", false, R.string.queue_a_new_evalhub_evaluation);
+
+    val label: String get() = nativeString(labelId)
 }
 
 /** Only captured build and model identities are used for historical recordings. */
-internal fun reproductionSummary(report: JSONObject, build: DiagnosticBuildIdentity? = null): String {
-    fun JSONObject.pin(name: String, length: Int = 64): String = optString(name)
-        .takeIf { it.length == length && it.all { ch -> ch in '0'..'9' || ch in 'a'..'f' } } ?: "Unknown"
+internal fun reproductionFields(report: JSONObject, build: DiagnosticBuildIdentity? = null): List<Pair<String, String>> {
+    fun JSONObject.pin(name: String, length: Int = 64): String? = optString(name)
+        .takeIf { it.length == length && it.all { ch -> ch in '0'..'9' || ch in 'a'..'f' } }
     val device = report.optJSONObject("device") ?: JSONObject()
     val models = report.optJSONArray("models") ?: JSONArray()
+    val unknown = nativeString(R.string.unknown, english = "Unknown")
     return buildList {
-        add("App APK SHA-256 · " + device.pin("apkSha256"))
-        add("Source revision · " + device.pin("revision", 40))
-        add("App version · " + (build?.appVersion ?: "Unknown"))
-        add("Update code · " + (build?.appVersionCode?.toString() ?: "Unknown"))
-        add("Editor revision · " + (build?.editorRevision ?: "Unknown"))
-        add("Perfetto viewer revision · " + (build?.perfettoRevision ?: "Unknown"))
-        add("Flow installation · " + report.pin("installationSha256"))
-        add("Capture · " + when (report.optString("level")) {
-            "content" -> "Measurements and text"
-            "receipts" -> "Measurements only"
-            "off" -> "Off"
-            else -> "Unknown"
+        add(nativeString(R.string.app_apk_sha_256, english = "App APK SHA-256 · ") to (device.pin("apkSha256") ?: unknown))
+        add(nativeString(R.string.source_revision_73b99, english = "Source revision · ") to (device.pin("revision", 40) ?: unknown))
+        add(nativeString(R.string.app_version, english = "App version · ") to (build?.appVersion ?: unknown))
+        add(nativeString(R.string.update_code, english = "Update code · ") to (build?.appVersionCode?.toString() ?: unknown))
+        add(nativeString(R.string.editor_revision, english = "Editor revision · ") to (build?.editorRevision ?: unknown))
+        add(nativeString(R.string.perfetto_viewer_revision, english = "Perfetto viewer revision · ") to (build?.perfettoRevision ?: unknown))
+        add(nativeString(R.string.flow_installation, english = "Flow installation · ") to (report.pin("installationSha256") ?: unknown))
+        add(nativeString(R.string.capture, english = "Capture · ") to when (report.optString("level")) {
+            "content" -> nativeString(R.string.measurements_and_text, english = "Measurements and text")
+            "receipts" -> nativeString(R.string.measurements_only, english = "Measurements only")
+            "off" -> nativeString(R.string.off, english = "Off")
+            else -> unknown
         })
-        if (models.length() == 0) add("Model SHA-256 · Unknown")
+        val modelLabel = nativeString(R.string.model_sha_256_10ef9, english = "Model SHA-256 · ")
+        if (models.length() == 0) add(modelLabel to unknown)
         for (i in 0 until models.length()) {
-            add("Model SHA-256 · " + (models.optJSONObject(i)?.pin("modelSha256") ?: "Unknown"))
+            add(modelLabel to (models.optJSONObject(i)?.pin("modelSha256") ?: unknown))
         }
-    }.joinToString("\n")
+    }
 }
 
 @Composable
@@ -303,7 +311,7 @@ internal fun RunDiagnosticPanel(
     var capturedCalls by remember(runId) { mutableStateOf<List<SavedModelCall>?>(null) }
     var selectedCall by remember(runId) { mutableStateOf<SavedModelCall?>(null) }
     var storageExport by remember(runId) { mutableStateOf<ExportPreview?>(null) }
-    var message by remember(runId) { mutableStateOf<String?>(null) }
+    var message by remember(runId) { mutableStateOf<NativeMessage?>(null) }
     var confirmSend by remember(runId) { mutableStateOf<ExportPreview?>(null) }
     var stored by remember(runId) { mutableStateOf<StoredExport?>(null) }
     var delivery by remember(runId) { mutableStateOf<EvidenceDelivery?>(null) }
@@ -335,7 +343,7 @@ internal fun RunDiagnosticPanel(
                 buildIdentity = null
                 activeCapture = false
             }
-            message = "Saved run data could not be read."
+            message = nativeMessage(R.string.saved_run_data_could_not_be_read)
         }
         checkpointRead = true
     }
@@ -348,7 +356,7 @@ internal fun RunDiagnosticPanel(
                     withContext(Dispatchers.IO) {
                         checkNotNull(context.contentResolver.openOutputStream(uri, "w")).use { it.write(selected.bytes) }
                     }
-                }.fold({ "Export saved." }, { "Export could not be saved." })
+                }.fold({ nativeMessage(R.string.export_saved) }, { nativeMessage(R.string.export_could_not_be_saved) })
             }
         }
     }
@@ -360,25 +368,25 @@ internal fun RunDiagnosticPanel(
     val hasDataSection = report != null || activeCapture || checkpointFailed || message != null || modelCheckRun
     if (hasDataSection) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionHeading("Saved run data")
-            if (activeCapture) Text("Extra details will be available here when the run pauses or ends.")
-            if (checkpointFailed) Text("The latest run data could not be saved.")
+            SectionHeading(nativeString(R.string.saved_run_data))
+            if (activeCapture) Text(nativeString(R.string.extra_details_will_be_available_here_when))
+            if (checkpointFailed) Text(nativeString(R.string.the_latest_run_data_could_not_be))
             if (modelCheckRun && modelCheck == null) {
-                SectionHeading("Model check")
+                SectionHeading(nativeString(R.string.model_check))
                 Text(when {
-                    !checkpointRead -> "Checking for saved results."
-                    activeCapture -> "A model check is in progress."
-                    else -> "No measurements were saved for this model check."
+                    !checkpointRead -> nativeString(R.string.checking_for_saved_results)
+                    activeCapture -> nativeString(R.string.a_model_check_is_in_progress)
+                    else -> nativeString(R.string.no_measurements_were_saved_for_this_model)
                 })
             }
             if (report != null) {
-                if (active) Text("Showing extra details saved earlier in the run.")
+                if (active) Text(nativeString(R.string.showing_extra_details_saved_earlier_in_the))
                 if (modelCheck != null) {
                     ModelCheckResults(report, modelCheck)
                 }
                 Text(if (hasText) DiagnosticLevel.CONTENT.label() else DiagnosticLevel.RECEIPTS.label())
                 if (hasText) {
-                    SecondaryAction("View prompts and replies", enabled = !active && !busy, onClick = {
+                    SecondaryAction(nativeString(R.string.view_prompts_and_replies), enabled = !active && !busy, onClick = {
                         busy = true
                         message = null
                         scope.launch {
@@ -387,28 +395,34 @@ internal fun RunDiagnosticPanel(
                                     runtime.readRunDiagnostic(runId, true)?.let { savedModelCalls(JSONObject(it)) }.orEmpty()
                                 }
                             }.onSuccess { capturedCalls = it }
-                                .onFailure { message = "Saved prompts and replies could not be read." }
+                                .onFailure { message = nativeMessage(R.string.saved_prompts_and_replies_could_not_be) }
                             busy = false
                         }
                     })
                 }
-                SecondaryAction("Export run data…", enabled = !busy, onClick = {
+                SecondaryAction(nativeString(R.string.export_run_data), enabled = !busy, onClick = {
                     message = null
                     exportLevel = DiagnosticLevel.RECEIPTS
                 })
                 HardwareObservationPanel(report)
-                DisclosureRow("Reproduction details", reproduction) { reproduction = !reproduction }
-                if (reproduction) SelectionContainer { Text(reproductionSummary(report, buildIdentity), style = MaterialTheme.typography.bodySmall) }
-                DisclosureRow("More saved data options", moreOptions) { moreOptions = !moreOptions }
+                DisclosureRow(nativeString(R.string.reproduction_details), reproduction) { reproduction = !reproduction }
+                if (reproduction) SelectionContainer {
+                    Column {
+                        reproductionFields(report, buildIdentity).forEach { (label, value) ->
+                            TechnicalField(label.trimEnd().trimEnd('·').trimEnd(), value, TextDirection.Content)
+                        }
+                    }
+                }
+                DisclosureRow(nativeString(R.string.more_saved_data_options), moreOptions) { moreOptions = !moreOptions }
                 if (moreOptions) {
-                    SecondaryAction("Set up a destination", enabled = !busy, onClick = { editReceiver = true })
-                    SecondaryAction("Delete saved run data", enabled = !active && !busy, destructive = true,
+                    SecondaryAction(nativeString(R.string.set_up_a_destination), enabled = !busy, onClick = { editReceiver = true })
+                    SecondaryAction(nativeString(R.string.delete_saved_run_data), enabled = !active && !busy, destructive = true,
                         onClick = { confirmDelete = true })
                 }
             }
             if (moreOptions && stored?.origin == receiver) {
                 val saved = checkNotNull(stored)
-                Text("The destination has a copy of this export.")
+                Text(nativeString(R.string.the_destination_has_a_copy_of_this))
                 EvidenceDelivery.entries.filter {
                     it != EvidenceDelivery.CONTENT || saved.content
                 }.filter {
@@ -417,7 +431,7 @@ internal fun RunDiagnosticPanel(
                     SecondaryAction(destination.label, enabled = !busy, onClick = { delivery = destination })
                 }
             }
-            message?.let { Text(it) }
+            message?.let { Text(it.text()) }
         }
     }
     DiagnosticArchivePanel(
@@ -428,17 +442,17 @@ internal fun RunDiagnosticPanel(
         val canIncludeText = hasText && !active
         AlertDialog(
             onDismissRequest = { exportLevel = null },
-            title = { Text("Export run data") },
+            title = { Text(nativeString(R.string.export_run_data_c50d8)) },
             text = {
                 Column(Modifier.selectableGroup()) {
                     DiagnosticChoice(
                         DiagnosticLevel.RECEIPTS.label(), selectedLevel == DiagnosticLevel.RECEIPTS, true,
-                        "Export timings, device information and available readings as JSON.",
+                        nativeString(R.string.export_timings_device_information_and_available_readings),
                     ) { exportLevel = DiagnosticLevel.RECEIPTS }
                     if (hasText) DiagnosticChoice(
                         DiagnosticLevel.CONTENT.label(), selectedLevel == DiagnosticLevel.CONTENT, canIncludeText,
-                        if (active) "Available after the run pauses or ends."
-                        else "Also include saved prompts, replies and tool details.",
+                        if (active) nativeString(R.string.available_after_the_run_pauses_or_ends)
+                        else nativeString(R.string.also_include_saved_prompts_replies_and_tool),
                     ) { exportLevel = DiagnosticLevel.CONTENT }
                 }
             },
@@ -452,17 +466,17 @@ internal fun RunDiagnosticPanel(
                             catchingOperation {
                                 withContext(Dispatchers.IO) { runtime.readRunDiagnostic(runId, true) }
                             }.onSuccess { text ->
-                                if (text == null) message = "No saved text is available."
+                                if (text == null) message = nativeMessage(R.string.no_saved_text_is_available)
                                 else preview = ExportPreview(text, true)
-                            }.onFailure { message = "Saved text could not be read." }
+                            }.onFailure { message = nativeMessage(R.string.saved_text_could_not_be_read) }
                             busy = false
                         }
                     } else {
                         receipts?.let { preview = ExportPreview(it, false) }
                     }
-                }) { Text("Preview export") }
+                }) { Text(nativeString(R.string.preview_export)) }
             },
-            dismissButton = { TextButton(onClick = { exportLevel = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { exportLevel = null }) { Text(nativeString(R.string.cancel)) } },
         )
     }
 
@@ -471,30 +485,32 @@ internal fun RunDiagnosticPanel(
     if (call != null) {
         AlertDialog(
             onDismissRequest = { selectedCall = null },
-            title = { Text("Prompt ${calls.orEmpty().indexOf(call) + 1}") },
+            title = { Text(nativeString(R.string.prompt_value, calls.orEmpty().indexOf(call) + 1)) },
             text = {
                 SecureDiagnosticDialog()
-                var showSettings by remember(call) { mutableStateOf(false) }
-                val prompt = remember(call) { ((call.request.opt("prompt") as? String) ?: "Saved prompt unavailable.").chunked(512) }
-                val reply = remember(call) { (call.response ?: "Original answer unavailable.").chunked(512) }
+                var showSettings by rememberSaveable(call.eventSeq.toString()) { mutableStateOf(false) }
+                val promptText = (call.request.opt("prompt") as? String) ?: nativeString(R.string.saved_prompt_unavailable)
+                val prompt = remember(promptText) { promptText.chunked(512) }
+                val replyText = call.response ?: nativeString(R.string.original_answer_unavailable)
+                val reply = remember(replyText) { replyText.chunked(512) }
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    item { Text("Saved prompt", style = MaterialTheme.typography.titleSmall) }
+                    item { Text(nativeString(R.string.saved_prompt), style = MaterialTheme.typography.titleSmall) }
                     items(prompt) { line ->
-                        SelectionContainer { Text(line, style = MaterialTheme.typography.bodySmall) }
+                        SelectionContainer { Text(line, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content)) }
                     }
-                    item { Text("Original answer", style = MaterialTheme.typography.titleSmall) }
+                    item { Text(nativeString(R.string.original_answer), style = MaterialTheme.typography.titleSmall) }
                     items(reply) { line ->
-                        SelectionContainer { Text(line, style = MaterialTheme.typography.bodySmall) }
+                        SelectionContainer { Text(line, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content)) }
                     }
-                    item { DisclosureRow("Call settings", showSettings) { showSettings = !showSettings } }
+                    item { DisclosureRow(nativeString(R.string.call_settings), showSettings) { showSettings = !showSettings } }
                     if (showSettings) {
-                        item { Text("Event number ${call.eventSeq}") }
+                        item { Text(nativeString(R.string.event_number_value, call.eventSeq)) }
                         val settings = JSONObject(call.request.toString()).apply { remove("prompt") }.toString(2)
                         items(settings.lineSequence().flatMap { it.chunked(512) }.toList()) { line ->
-                            SelectionContainer { Text(line, style = MaterialTheme.typography.bodySmall) }
+                            SelectionContainer { Text(line, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr)) }
                         }
                     }
-                    if (!call.canRequestReplay) item { Text("This saved prompt can’t be run again.") }
+                    if (!call.canRequestReplay) item { Text(nativeString(R.string.this_saved_prompt_can_t_be_run)) }
                 }
             },
             confirmButton = {
@@ -502,41 +518,41 @@ internal fun RunDiagnosticPanel(
                     selectedCall = null
                     capturedCalls = null
                     onCapturedReplay(call.eventSeq)
-                }) { Text("Run this prompt again…") }
+                }) { Text(nativeString(R.string.run_this_prompt_again_5a9f7)) }
             },
-            dismissButton = { TextButton(onClick = { selectedCall = null }) { Text("Back") } },
+            dismissButton = { TextButton(onClick = { selectedCall = null }) { Text(nativeString(R.string.back)) } },
         )
     } else if (calls != null) {
         AlertDialog(
             onDismissRequest = { capturedCalls = null },
-            title = { Text("Saved prompts and replies") },
+            title = { Text(nativeString(R.string.saved_prompts_and_replies)) },
             text = {
                 SecureDiagnosticDialog()
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    if (calls.isEmpty()) item { Text("No prompts were saved.") }
+                    if (calls.isEmpty()) item { Text(nativeString(R.string.no_prompts_were_saved)) }
                     itemsIndexed(calls) { index, saved ->
-                        SecondaryAction("Prompt ${index + 1}", onClick = { selectedCall = saved })
+                        SecondaryAction(nativeString(R.string.prompt_value, index + 1), onClick = { selectedCall = saved })
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { capturedCalls = null }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { capturedCalls = null }) { Text(nativeString(R.string.close)) } },
         )
     }
 
     preview?.let { export ->
         AlertDialog(
             onDismissRequest = { preview = null },
-            title = { Text("Preview run data") },
+            title = { Text(nativeString(R.string.preview_run_data)) },
             text = {
                 if (export.content) SecureDiagnosticDialog()
-                var showFile by remember(export) { mutableStateOf(export.content) }
+                var showFile by rememberSaveable(export.content) { mutableStateOf(export.content) }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val level = if (export.content) DiagnosticLevel.CONTENT else DiagnosticLevel.RECEIPTS
                     Text(level.label(), style = MaterialTheme.typography.titleSmall)
-                    Text(if (export.content) "Review the text for private information before sharing."
-                         else "Includes timings, model and device information, and available device readings.")
-                    Text("JSON file · ${export.bytes.size} bytes")
-                    DisclosureRow("File contents", showFile) { showFile = !showFile }
+                    Text(if (export.content) nativeString(R.string.review_the_text_for_private_information_before)
+                         else nativeString(R.string.includes_timings_model_and_device_information_and))
+                    Text(nativeString(R.string.json_file_value_bytes, export.bytes.size))
+                    DisclosureRow(nativeString(R.string.file_contents), showFile) { showFile = !showFile }
                     if (showFile) {
                         val lines = remember(export) {
                             export.report.toString(2).lineSequence().flatMap { it.chunked(512) }.toList()
@@ -552,29 +568,29 @@ internal fun RunDiagnosticPanel(
                     storageExport = export
                     preview = null
                     save.launch(if (export.content) "trollm-run-data-with-text.json" else "trollm-run-measurements.json")
-                }) { Text("Save file") }
+                }) { Text(nativeString(R.string.save_file)) }
             },
             dismissButton = {
                 TextButton(onClick = {
                     preview = null
                     exportLevel = if (export.content) DiagnosticLevel.CONTENT else DiagnosticLevel.RECEIPTS
-                }) { Text("Back") }
+                }) { Text(nativeString(R.string.back)) }
                 TextButton(onClick = {
                     preview = null
                     scope.launch {
                         val result = catchingOperation {
                             val intent = withContext(Dispatchers.IO) {
-                                DeviceDiagnostics.shareIntent(context, export.bytes, "Share run data")
+                                DeviceDiagnostics.shareIntent(context, export.bytes, nativeString(R.string.share_run_data))
                             }
                             context.startActivity(intent)
                         }
-                        if (result.isFailure) message = "Run data could not be shared."
+                        if (result.isFailure) message = nativeMessage(R.string.run_data_could_not_be_shared)
                     }
-                }) { Text("Share…") }
+                }) { Text(nativeString(R.string.share)) }
                 if (receiver.isNotBlank()) TextButton(onClick = {
                     confirmSend = export
                     preview = null
-                }) { Text("Send…") }
+                }) { Text(nativeString(R.string.send)) }
             },
         )
     }
@@ -583,10 +599,10 @@ internal fun RunDiagnosticPanel(
         val target = receiver
         AlertDialog(
             onDismissRequest = { confirmSend = null },
-            title = { Text("Send run data?") },
+            title = { Text(nativeString(R.string.send_run_data)) },
             text = {
                 val level = if (export.content) DiagnosticLevel.CONTENT else DiagnosticLevel.RECEIPTS
-                Text("Send ${level.label().lowercase()} to $target. The destination will keep a copy.")
+                Text(nativeString(R.string.send_value_to_value_the_destination_will, level.label().lowercase(), target))
             },
             confirmButton = {
                 TextButton(enabled = !busy, onClick = {
@@ -597,13 +613,13 @@ internal fun RunDiagnosticPanel(
                             withContext(Dispatchers.IO) { DeviceDiagnostics.upload(context, target, export.bytes) }
                         }.fold({ created ->
                             stored = StoredExport(target, DeviceDiagnostics.sha256(export.bytes), export.content, export.hasReviewedCases)
-                            if (created) "Run data sent." else "The destination already has this export."
-                        }, { "Run data could not be sent." })
+                            if (created) nativeMessage(R.string.run_data_sent) else nativeMessage(R.string.the_destination_already_has_this_export)
+                        }, { nativeMessage(R.string.run_data_could_not_be_sent) })
                         busy = false
                     }
-                }) { Text("Send") }
+                }) { Text(nativeString(R.string.send_f6f46)) }
             },
-            dismissButton = { TextButton(onClick = { confirmSend = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmSend = null }) { Text(nativeString(R.string.cancel)) } },
         )
     }
 
@@ -615,9 +631,9 @@ internal fun RunDiagnosticPanel(
             title = { Text(destination.label) },
             text = {
                 Text(when (destination) {
-                    EvidenceDelivery.METRICS -> "Ask ${selected.origin} to publish measurements to its configured MLflow experiment."
-                    EvidenceDelivery.CONTENT -> "Ask ${selected.origin} to publish measurements and the text you reviewed to its configured MLflow experiment."
-                    EvidenceDelivery.EVALUATION -> "Ask ${selected.origin} to start a new evaluation using its approved staged case pack and model. The phone's responses stay in the stored archive."
+                    EvidenceDelivery.METRICS -> nativeString(R.string.ask_value_to_publish_measurements_to_its, selected.origin)
+                    EvidenceDelivery.CONTENT -> nativeString(R.string.ask_value_to_publish_measurements_and_the, selected.origin)
+                    EvidenceDelivery.EVALUATION -> nativeString(R.string.ask_value_to_start_a_new_evaluation, selected.origin)
                 })
             },
             confirmButton = {
@@ -629,30 +645,30 @@ internal fun RunDiagnosticPanel(
                             withContext(Dispatchers.IO) {
                                 DeviceDiagnostics.queueDelivery(context, selected.origin, selected.digest, destination.wire, destination.reviewedContent)
                             }
-                        }.fold({ if (it) "Delivery queued." else "That delivery is already queued." },
-                            { "The receiver did not queue this delivery." })
+                        }.fold({ if (it) nativeMessage(R.string.delivery_queued) else nativeMessage(R.string.that_delivery_is_already_queued) },
+                            { nativeMessage(R.string.the_receiver_did_not_queue_this_delivery) })
                         busy = false
                     }
-                }) { Text("Confirm delivery") }
+                }) { Text(nativeString(R.string.confirm_delivery)) }
             },
-            dismissButton = { TextButton(onClick = { delivery = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { delivery = null }) { Text(nativeString(R.string.cancel)) } },
         )
     }
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
-        title = { Text("Delete saved run data?") },
-        text = { Text("This removes the extra details, trace and archive files from this app. Exported copies stay where you sent or saved them.") },
+        title = { Text(nativeString(R.string.delete_saved_run_data_28e2d)) },
+        text = { Text(nativeString(R.string.this_removes_the_extra_details_trace_and)) },
         confirmButton = {
             TextButton(onClick = {
                 confirmDelete = false
                 scope.launch {
                     message = catchingOperation {
                         withContext(Dispatchers.IO) { runtime.deleteRunDiagnostic(runId) }
-                    }.fold({ refresh++; "Saved run data deleted." }, { "Saved run data could not be deleted." })
+                    }.fold({ refresh++; nativeMessage(R.string.saved_run_data_deleted) }, { nativeMessage(R.string.saved_run_data_could_not_be_deleted) })
                 }
-            }) { Text("Delete") }
+            }) { Text(nativeString(R.string.delete)) }
         },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(nativeString(R.string.cancel)) } },
     )
     if (editReceiver) DiagnosticReceiverDialog(receiver, onClose = { editReceiver = false }, onUpdate = { receiver = it })
 }
@@ -717,7 +733,7 @@ private fun DiagnosticArchivePanel(
     var zipWorker by rememberSaveable(runId) { mutableStateOf<String?>(null) }
     var zipManifest by rememberSaveable(runId) { mutableStateOf<String?>(null) }
     var writingZip by remember(runId) { mutableStateOf(false) }
-    var actionFeedback by remember(runId) { mutableStateOf<String?>(null) }
+    var actionFeedback by remember(runId) { mutableStateOf<NativeMessage?>(null) }
     var archiveExpanded by rememberSaveable(runId) { mutableStateOf(false) }
     var confirmArchiveDelete by remember(runId) { mutableStateOf(false) }
     var unavailable by remember(runId) { mutableStateOf(false) }
@@ -763,7 +779,7 @@ private fun DiagnosticArchivePanel(
                             it.write(file.json.toByteArray(Charsets.UTF_8))
                         }
                     }
-                }.fold({ "Saved ${file.name}." }, { "The selected part could not be saved." })
+                }.fold({ nativeMessage(R.string.saved_value, file.name) }, { nativeMessage(R.string.the_selected_part_could_not_be_saved) })
             }
         }
     }
@@ -774,7 +790,7 @@ private fun DiagnosticArchivePanel(
         zipManifest = null
         if (uri == null) return@rememberLauncherForActivityResult
         if (workerId == null || pin == null || workerActive == true) {
-            actionFeedback = "Open the archive and try saving it again."
+            actionFeedback = nativeMessage(R.string.open_the_archive_and_try_saving_it)
             return@rememberLauncherForActivityResult
         }
         writingZip = true
@@ -788,26 +804,26 @@ private fun DiagnosticArchivePanel(
                                 readPart = { name -> runtime.readDiagnosticArchivePart(runId, workerId, name) })
                         }
                     }
-                }.fold({ "Archive saved." }, { "Export did not finish. Choose a new file and try again." })
+                }.fold({ nativeMessage(R.string.archive_saved) }, { nativeMessage(R.string.export_did_not_finish_choose_a_new) })
             } finally {
                 writingZip = false
             }
         }
     }
-    val messages = diagnosticArchiveMessages(listing, activeCapture || hasSummary || savedArchivesKnown, actionFeedback)
+    val messages = diagnosticArchiveMessages(listing, activeCapture || hasSummary || savedArchivesKnown, actionFeedback?.text())
     if (unavailable || messages.isNotEmpty() || archives.isNotEmpty()) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (showDataHeading) SectionHeading("Saved run data")
-            if (unavailable) Text("The detailed archive could not be saved. Check app storage or delete an older archive.")
+            if (showDataHeading) SectionHeading(nativeString(R.string.saved_run_data))
+            if (unavailable) Text(nativeString(R.string.the_detailed_archive_could_not_be_saved))
             messages.forEach { Text(it) }
-            if (archives.isNotEmpty()) DisclosureRow("Detailed archive files", archiveExpanded) {
+            if (archives.isNotEmpty()) DisclosureRow(nativeString(R.string.detailed_archive_files), archiveExpanded) {
                 archiveExpanded = !archiveExpanded
             }
             if (archives.isNotEmpty() && archiveExpanded) {
                 archives.forEach { worker ->
                     val level = if (worker.level == "content") DiagnosticLevel.CONTENT else DiagnosticLevel.RECEIPTS
                     SecondaryAction(
-                        "${level.label()} · ${worker.state} · ${worker.parts.size} files · ${worker.workerId.take(8)}",
+                        nativeString(R.string.value_value_value_files_value, level.label(), worker.state, worker.parts.size, worker.workerId.take(8)),
                         enabled = canReview && saving == null && zipWorker == null && !writingZip,
                         onClick = {
                             scope.launch {
@@ -817,13 +833,13 @@ private fun DiagnosticArchivePanel(
                                     if (canReview) selected = archiveChoices("[$raw]").single().copy(
                                         reviewedManifestSha256 = DiagnosticArchiveZip.fingerprint(raw),
                                     )
-                                }.onFailure { actionFeedback = "The selected archive could not be opened." }
+                                }.onFailure { actionFeedback = nativeMessage(R.string.the_selected_archive_could_not_be_opened) }
                             }
                         },
                     )
                 }
                 if (!hasSummary) SecondaryAction(
-                    "Delete archive files",
+                    nativeString(R.string.delete_archive_files),
                     enabled = canReview && saving == null,
                     onClick = { confirmArchiveDelete = true },
                 )
@@ -832,32 +848,32 @@ private fun DiagnosticArchivePanel(
     }
     if (confirmArchiveDelete && canReview) AlertDialog(
         onDismissRequest = { confirmArchiveDelete = false },
-        title = { Text("Delete this run’s archive files?") },
-        text = { Text("This removes the trace and private archives from this app. Exported files stay with their destinations.") },
+        title = { Text(nativeString(R.string.delete_this_run_s_archive_files)) },
+        text = { Text(nativeString(R.string.this_removes_the_trace_and_private_archives)) },
         confirmButton = {
             TextButton(onClick = {
                 confirmArchiveDelete = false
                 scope.launch {
                     actionFeedback = catchingOperation {
                         withContext(Dispatchers.IO) { runtime.deleteRunDiagnostic(runId) }
-                    }.fold({ onDeleted(); "Archive files deleted." }, { "Archives could not be deleted." })
+                    }.fold({ onDeleted(); nativeMessage(R.string.archive_files_deleted) }, { nativeMessage(R.string.archives_could_not_be_deleted) })
                 }
-            }) { Text("Delete") }
+            }) { Text(nativeString(R.string.delete)) }
         },
-        dismissButton = { TextButton(onClick = { confirmArchiveDelete = false }) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = { confirmArchiveDelete = false }) { Text(nativeString(R.string.cancel)) } },
     )
     val worker = selected
     if (worker != null && canReview && preview == null) {
         val names = listOf("manifest.json") + worker.parts
         AlertDialog(
             onDismissRequest = { selected = null },
-            title = { Text("Review archive files") },
+            title = { Text(nativeString(R.string.review_archive_files)) },
             text = {
                 Column {
-                    Text("${worker.budget.replaceFirstChar { it.uppercaseChar() }} · ${worker.bytes} of ${worker.quota} bytes used")
-                    if (worker.omitted > 0) Text("${worker.omitted} records exceeded the storage limit.")
-                    Text(if (worker.level == "content") "The ZIP includes measurements and saved text. Review the files before sharing."
-                         else "The ZIP includes saved measurements.")
+                    Text(nativeString(R.string.value_value_of_value_bytes_used, worker.budget.replaceFirstChar { it.uppercaseChar() }, worker.bytes, worker.quota))
+                    if (worker.omitted > 0) Text(nativeString(R.string.value_records_exceeded_the_storage_limit, worker.omitted))
+                    Text(if (worker.level == "content") nativeString(R.string.the_zip_includes_measurements_and_saved_text)
+                         else nativeString(R.string.the_zip_includes_saved_measurements))
                     LazyColumn(Modifier.heightIn(max = 320.dp)) {
                         items(names) { name ->
                             TextButton(onClick = {
@@ -874,7 +890,7 @@ private fun DiagnosticArchivePanel(
                                         }
                                     }.onSuccess { if (canReview) preview = ArchiveFile(name, it) }
                                         .onFailure {
-                                            actionFeedback = "That file is missing, corrupt or unavailable."
+                                            actionFeedback = nativeMessage(R.string.that_file_is_missing_corrupt_or_unavailable)
                                             selected = null
                                         }
                                 }
@@ -893,11 +909,11 @@ private fun DiagnosticArchivePanel(
                     } catch (_: android.content.ActivityNotFoundException) {
                         zipWorker = null
                         zipManifest = null
-                        actionFeedback = "A document provider could not be opened."
+                        actionFeedback = nativeMessage(R.string.a_document_provider_could_not_be_opened)
                     }
-                }) { Text("Save all as ZIP") }
+                }) { Text(nativeString(R.string.save_all_as_zip)) }
             },
-            dismissButton = { TextButton(onClick = { selected = null }) { Text("Done") } },
+            dismissButton = { TextButton(onClick = { selected = null }) { Text(nativeString(R.string.done)) } },
         )
     }
     val file = preview
@@ -909,7 +925,7 @@ private fun DiagnosticArchivePanel(
             text = {
                 SecureDiagnosticDialog()
                 Column {
-                    Text("Review this file for private information before sharing.")
+                    Text(nativeString(R.string.review_this_file_for_private_information_before))
                     LazyColumn(Modifier.heightIn(max = 320.dp)) {
                         items(lines) { line -> Text(line, style = MaterialTheme.typography.bodySmall) }
                     }
@@ -920,9 +936,9 @@ private fun DiagnosticArchivePanel(
                     saving = file
                     preview = null
                     save.launch(file.name)
-                }) { Text("Save file") }
+                }) { Text(nativeString(R.string.save_file)) }
             },
-            dismissButton = { TextButton(onClick = { preview = null }) { Text("Back") } },
+            dismissButton = { TextButton(onClick = { preview = null }) { Text(nativeString(R.string.back)) } },
         )
     }
 }
@@ -962,22 +978,22 @@ internal fun DiagnosticReceiverDialog(current: String, onClose: () -> Unit, onUp
     }
     AlertDialog(
         onDismissRequest = { if (!busy) onClose() },
-        title = { Text("Export destination") },
+        title = { Text(nativeString(R.string.export_destination)) },
         text = {
             SecureDiagnosticDialog()
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = target, onValueChange = { target = it }, enabled = !busy,
-                    singleLine = true, label = { Text("HTTPS address") })
+                    singleLine = true, label = { Text(nativeString(R.string.https_address)) })
                 OutlinedTextField(value = token, onValueChange = { token = it }, enabled = !busy,
                     singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), label = { Text("Bearer token") })
-                if (failure) Text("Enter a valid HTTPS address and bearer token.")
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), label = { Text(nativeString(R.string.bearer_token)) })
+                if (failure) Text(nativeString(R.string.enter_a_valid_https_address_and_bearer))
             }
         },
-        confirmButton = { Button(enabled = !busy && target.isNotBlank() && token.isNotBlank(), onClick = { persist(false) }) { Text("Save") } },
+        confirmButton = { Button(enabled = !busy && target.isNotBlank() && token.isNotBlank(), onClick = { persist(false) }) { Text(nativeString(R.string.save)) } },
         dismissButton = {
-            if (current.isNotBlank()) TextButton(enabled = !busy, onClick = { persist(true) }) { Text("Remove") }
-            TextButton(enabled = !busy, onClick = onClose) { Text("Cancel") }
+            if (current.isNotBlank()) TextButton(enabled = !busy, onClick = { persist(true) }) { Text(nativeString(R.string.remove)) }
+            TextButton(enabled = !busy, onClick = onClose) { Text(nativeString(R.string.cancel)) }
         },
     )
 }

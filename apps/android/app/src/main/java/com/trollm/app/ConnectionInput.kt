@@ -16,7 +16,7 @@ object ConnectionInput {
         canonicalEndpoint(value)
         null
     } catch (_: IllegalArgumentException) {
-        "Enter a valid HTTPS MCP endpoint without credentials or a fragment."
+        nativeString(R.string.enter_a_valid_https_mcp_endpoint_without, english = "Enter a valid HTTPS MCP endpoint without credentials or a fragment.")
     }
 
     /** HTTPS identity: preserve escaped path/query; never collapse distinct resources. */

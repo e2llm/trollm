@@ -89,24 +89,26 @@ class OAuthConnections private constructor(private val context: Context, private
         }
     }
 
-    fun status(server: String, endpoint: String): String {
+    fun status(server: String, endpoint: String): String = statusMessage(server, endpoint).text()
+
+    internal fun statusMessage(server: String, endpoint: String): NativeMessage {
         when (storage { grants.mode(server) }) {
-            SelectedAuthMode.BEARER -> return "Manual bearer authentication selected."
-            SelectedAuthMode.ANONYMOUS -> return "No authentication selected."
-            SelectedAuthMode.UNAVAILABLE -> return "Sign in again or save a manual token to reconnect."
+            SelectedAuthMode.BEARER -> return nativeMessage(R.string.manual_bearer_authentication_selected)
+            SelectedAuthMode.ANONYMOUS -> return nativeMessage(R.string.no_authentication_selected)
+            SelectedAuthMode.UNAVAILABLE -> return nativeMessage(R.string.sign_in_again_or_save_a_manual)
             SelectedAuthMode.OAUTH -> Unit
         }
-        val grant = storage { grants.current(server) } ?: return "Not signed in with OAuth."
+        val grant = storage { grants.current(server) } ?: return nativeMessage(R.string.not_signed_in_with_oauth)
         if (grant.endpoint != configuration { ConnectionInput.canonicalEndpoint(endpoint) }) {
-            return "OAuth is configured for a different MCP endpoint."
+            return nativeMessage(R.string.oauth_is_configured_for_a_different_mcp)
         }
-        if (grant.pendingRequest != null) return "Sign-in pending."
-        refresh.problem(server, grant.endpoint, grant.id)?.let { return it.message }
+        if (grant.pendingRequest != null) return nativeMessage(R.string.sign_in_pending)
+        refresh.problem(server, grant.endpoint, grant.id)?.let { return it.displayText }
         val state = configuration { AuthState.jsonDeserialize(grant.state) }
         val expiredWithoutRefresh = state.refreshToken == null &&
             state.accessTokenExpirationTime?.let { it <= System.currentTimeMillis() + 60_000 } == true
-        return if (state.isAuthorized && !expiredWithoutRefresh) "OAuth account connected."
-            else "Sign in again to reconnect this account."
+        return if (state.isAuthorized && !expiredWithoutRefresh) nativeMessage(R.string.oauth_account_connected)
+            else nativeMessage(R.string.sign_in_again_to_reconnect_this_account)
     }
 
     fun logout(server: String) {
@@ -168,7 +170,7 @@ class OAuthConnections private constructor(private val context: Context, private
                                 .setTokenEndpointAuthenticationMethod("none")
                                 .setGrantTypeValues("authorization_code", "refresh_token")
                                 .setResponseTypeValues("code")
-                                .setAdditionalParameters(mapOf("client_name" to "Trollm Android"))
+                                .setAdditionalParameters(mapOf("client_name" to "trollm Android"))
                                 .build(),
                         ) { response, error ->
                             if (continuation.isActive) {
