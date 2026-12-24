@@ -1,0 +1,13 @@
+Convierte una nota larga en un resumen breve o comprueba si dos precios se ajustan a tu presupuesto. En trollm, un flujo de trabajo divide una tarea en pasos que puedes seguir. Un paso puede usar un modelo que descargues o llamar directamente a una herramienta, como la calculadora de tu celular.
+
+Los ejemplos de resumen y presupuesto funcionan sin conexión a Internet cuando sus modelos están listos. Puedes compartir texto desde otra aplicación de Android, revisar la entrada antes de empezar y volver a abrir el resultado más tarde.
+
+Haz una copia del flujo de resumen, edita las instrucciones para el modelo y compara los resultados. También puedes importar flujos de trabajo. La interfaz tiene 29 opciones de idioma. Los idiomas que entiende un modelo dependen del modelo que elijas.
+
+Abre una ejecución en Perfetto para ver cuánto tardó cada paso. También puedes registrar las entradas y respuestas del modelo o las llamadas a herramientas y sus resultados. Estos registros están desactivados de forma predeterminada.
+
+En un celular de 64 bits, Summary-30 compara 6 configuraciones de modelos con 30 textos fijos en inglés. Los archivos de los modelos suman 7,35 GB. Después de descargarlos, puedes ejecutar la prueba sin conexión a Internet, pausarla y reanudarla, y guardar tus mediciones.
+
+Los flujos conectados pueden enviar datos a los servicios que configures. El ejemplo del navegador requiere una cuenta de E2LLM y una extensión de navegador conectada.
+
+Requiere Android 13 o posterior.

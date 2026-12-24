@@ -1,0 +1,3 @@
+O trollm tem 29 opções de idioma e layouts da direita para a esquerda.
+O Summary-30 compara 6 configurações de modelo offline após o download.
+Logins cancelados não aparecem mais como bem-sucedidos.

@@ -1,0 +1,13 @@
+Tukar nota panjang kepada ringkasan pendek atau semak sama ada dua harga menepati bajet anda. Dalam trollm, aliran kerja memecahkan tugas kepada langkah yang boleh anda ikuti. Sesuatu langkah boleh menggunakan model yang anda muat turun atau memanggil alat secara langsung, seperti kalkulator pada telefon anda.
+
+Contoh ringkasan dan bajet berfungsi di luar talian selepas modelnya sedia. Anda boleh berkongsi teks daripada aplikasi Android lain, menyemak input sebelum bermula dan membuka semula hasilnya kemudian.
+
+Buat salinan aliran kerja ringkasan, sunting arahan untuk model dan bandingkan hasilnya. Anda juga boleh mengimport aliran kerja. Antara muka mempunyai 29 pilihan bahasa. Bahasa yang difahami oleh sesuatu model bergantung pada model yang anda pilih.
+
+Buka rekod pelaksanaan dalam Perfetto untuk melihat tempoh setiap langkah. Anda juga boleh menyimpan input dan respons model atau panggilan alat dan hasilnya. Pilihan ini dimatikan secara lalai.
+
+Pada telefon 64-bit, Summary-30 membandingkan 6 konfigurasi model pada 30 teks bahasa Inggeris tetap. Fail model berjumlah 7.35 GB. Selepas memuat turunnya, anda boleh menjalankan ujian di luar talian, menjeda dan menyambungnya semula serta menyimpan ukuran anda.
+
+Aliran kerja bersambung boleh menghantar data kepada perkhidmatan yang anda konfigurasikan. Contoh pelayar memerlukan akaun E2LLM dan sambungan peluasan pelayar.
+
+Memerlukan Android 13 atau lebih baharu.

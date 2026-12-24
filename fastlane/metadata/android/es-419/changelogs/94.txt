@@ -1,0 +1,3 @@
+trollm ofrece 29 opciones de idioma y admite interfaces de derecha a izquierda.
+Tras descargar los modelos, Summary-30 compara 6 configuraciones sin conexión.
+Un inicio de sesión cancelado ya no aparece como exitoso.

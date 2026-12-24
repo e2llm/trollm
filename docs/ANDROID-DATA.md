@@ -45,16 +45,15 @@ where you choose. It includes a random campaign ID, software build,
 coarse device information, attempts and measurements. It omits prompt
 and answer text, their hashes, logs, credentials and hardware identifiers.
 
-Open **Compare runs** in Camp. You can compare privately without an
+Open [Compare runs](https://camp.trollm.im/measurements/) in Camp. You can compare privately without an
 account. The browser can fetch the public timing reference without
 sending your file. You can also compare two local files. A different
 test method or time limit can change what the figures mean.
 
-If invited to contribute, inspect the private submission separately.
-Publishing requires your approval of the public fields and a support
-review. A public measurement can be downloaded by anyone. Withdrawal
-can stop future access through Bench. Copies others already saved
-cannot be recalled.
+Choosing a file in Camp does not submit it to [Bench](https://bench.trollm.im/).
+Bench publishes reviewed lab measurements. Its public downloads can
+include answers and rating explanations. Review a file before you share
+it with anyone. Copies others save cannot be recalled.
 
 ## If background progress stops updating
 

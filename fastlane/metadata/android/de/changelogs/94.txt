@@ -1,0 +1,3 @@
+trollm bietet jetzt 29 Sprachoptionen und unterstützt Layouts von rechts nach links.
+Summary-30 vergleicht nach dem Download der Modelle 6 Modellkonfigurationen offline.
+Abgebrochene Anmeldungen werden nicht mehr als erfolgreich angezeigt.

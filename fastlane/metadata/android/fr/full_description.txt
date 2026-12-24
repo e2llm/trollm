@@ -1,0 +1,13 @@
+Transformez une longue note en un résumé court ou vérifiez si deux prix tiennent dans votre budget. Dans trollm, un flux de travail découpe une tâche en étapes que vous pouvez suivre. Une étape peut utiliser un modèle téléchargé ou appeler directement un outil, comme la calculatrice de votre téléphone.
+
+Les exemples de résumé et de budget fonctionnent hors connexion une fois leurs modèles prêts. Vous pouvez partager du texte depuis une autre application Android, examiner l’entrée avant de démarrer et rouvrir le résultat plus tard.
+
+Faites une copie du flux de résumé, modifiez les consignes pour le modèle et comparez les résultats. Vous pouvez aussi importer des flux de travail. L’interface propose 29 options de langue, variantes régionales comprises. Les langues comprises par un modèle dépendent du modèle choisi.
+
+Ouvrez une exécution dans Perfetto pour voir la durée de chaque étape. Vous pouvez aussi enregistrer les entrées et réponses des modèles ou les appels d’outils et leurs résultats. Ces enregistrements sont désactivés par défaut.
+
+Sur un téléphone 64 bits, Summary-30 compare 6 configurations de modèles sur 30 textes anglais fixes. Les fichiers de modèle totalisent 7,35 Go. Après les avoir téléchargés, vous pouvez lancer le test hors connexion, le mettre en pause et le reprendre, et enregistrer vos mesures.
+
+Les flux de travail connectés peuvent envoyer des données aux services que vous configurez. L’exemple de navigateur nécessite un compte E2LLM ainsi qu’une extension de navigateur connectée.
+
+Nécessite Android 13 ou une version ultérieure.

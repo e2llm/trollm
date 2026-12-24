@@ -1,0 +1,3 @@
+trollm artık 29 dil seçeneği sunuyor ve sağdan sola düzenleri destekliyor.
+Summary-30, modeller indirildikten sonra 6 model yapılandırmasını çevrimdışı karşılaştırıyor.
+İptal edilen oturum açmalar artık başarılı görünmüyor.

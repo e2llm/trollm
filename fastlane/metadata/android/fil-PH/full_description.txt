@@ -1,0 +1,13 @@
+Gawing maikling buod ang mahabang note o tingnan kung kasya ang dalawang presyo sa budget mo. Sa trollm, hinahati ng flow ang gawain sa mga step na madali mong masusundan. Puwedeng gumamit ang isang step ng modelong na-download mo o direktang tumawag sa tool, gaya ng calculator sa phone mo.
+
+Gumagana ang mga halimbawa ng buod at budget kahit walang internet kapag handa na ang mga modelo. Puwede kang mag-Ibahagi ng text mula sa ibang Android app, i-Suriin ang input bago magsimula at buksan muli ang resulta sa ibang pagkakataon.
+
+Gumawa ng kopya ng flow sa buod, i-edit ang mga tagubilin sa modelo at ikumpara ang mga resulta. Puwede ka ring mag-import ng mga flow. May 29 opsyon sa wika ang interface. Ang mga wikang nauunawaan ng modelo ay nakadepende sa pipiliin mong modelo.
+
+Buksan ang isang run sa Perfetto para makita kung gaano katagal ang bawat step. Puwede mo ring i-record ang mga input at sagot ng modelo o mga tool call at resulta. Naka-off ang mga recording na ito bilang default.
+
+Sa 64-bit na phone, inihahambing ng Summary-30 ang 6 configuration ng modelo sa 30 nakapirming English text. May kabuuang 7.35 GB ang mga model file. Pagkatapos ma-download ang mga ito, puwede mong patakbuhin ang test kahit walang internet, i-pause at ipagpatuloy ito, at i-save ang mga sukat mo.
+
+Puwedeng magpadala ng data sa mga serbisyong iko-configure mo ang mga connected na flow. Kailangan ng halimbawa sa browser ng sariling E2LLM account at connected na browser extension.
+
+Nangangailangan ng Android 13 o mas bago.

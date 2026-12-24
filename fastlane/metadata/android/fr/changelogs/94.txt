@@ -1,0 +1,3 @@
+trollm propose 29 options de langue et prend en charge l’affichage de droite à gauche.
+Après le téléchargement des modèles, Summary-30 compare 6 configurations hors ligne.
+Une connexion annulée ne s’affiche plus comme réussie.

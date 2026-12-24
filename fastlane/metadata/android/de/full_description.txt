@@ -1,0 +1,13 @@
+Fasse eine lange Notiz kurz zusammen oder prüfe, ob zwei Preise in dein Budget passen. In trollm zerlegt ein Flow eine Aufgabe in nachvollziehbare Schritte. Ein Schritt kann ein heruntergeladenes Modell nutzen oder direkt ein Tool aufrufen, etwa den Taschenrechner auf deinem Smartphone.
+
+Die Beispiele für Zusammenfassungen und Budget funktionieren offline, sobald ihre Modelle bereit sind. Du kannst Text aus einer anderen Android-App teilen, die Eingabe vor dem Start prüfen und das Ergebnis später wieder öffnen.
+
+Erstelle eine Kopie des Flows für Zusammenfassungen, bearbeite die Anweisungen an das Modell und vergleiche die Ergebnisse. Du kannst auch Flows importieren. Für die Oberfläche stehen 29 Sprachoptionen zur Wahl, einschließlich regionaler Varianten. Welche Sprachen ein Modell versteht, hängt vom gewählten Modell ab.
+
+Öffne einen Durchlauf in Perfetto, um zu sehen, wie lange jeder Schritt gedauert hat. Du kannst auch Modelleingaben und -antworten oder Toolaufrufe und Ergebnisse aufzeichnen. Diese Aufzeichnungen sind standardmäßig deaktiviert.
+
+Auf einem 64-Bit-Smartphone vergleicht Summary-30 6 Modellkonfigurationen anhand von 30 festen englischen Texten. Die Modelldateien haben zusammen eine Größe von 7,35 GB. Nach dem Herunterladen kannst du den Test offline ausführen, pausieren und fortsetzen sowie deine Messungen speichern.
+
+Verbundene Flows können Daten an die von dir eingerichteten Dienste senden. Für das Browser-Beispiel benötigst du ein E2LLM-Konto und eine verbundene Browser-Erweiterung.
+
+Erfordert Android 13 oder neuer.

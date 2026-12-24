@@ -6,6 +6,16 @@ Check the release notes for the features and device evidence in the APK you
 download. [First run](INSTALL-ANDROID.md#first-run) ·
 [Replay recorded tools](RECORDED-TOOL-REPLAY.md) · [Releases](https://github.com/e2llm/trollm/releases)
 
+## What you can do in 2.5.0
+
+Choose the interface language in **Settings → Language**. Run
+[Summary-30](SUMMARY-BENCHMARK-ANDROID.md) on a 64-bit phone and compare
+the timing file privately in [Camp](https://camp.trollm.im/measurements/).
+Use [Bench](https://bench.trollm.im/) to inspect the public lab results
+and scoring methods. The app can [send a selected excerpt to support](ANDROID-DATA.md#report-an-answer)
+after you review it. For an older Android installation, use the
+[signed APK update path](INSTALL-ANDROID.md#choose-your-apk).
+
 ## Editing, running and timing in 2.4
 
 Version 2.4 brings the [personal text-flow editor](FLOW-EDITOR.md)
@@ -87,11 +97,13 @@ reran its saved prompt, and resumed an interrupted run. The release notes
 also identify the exact APK, desktop and viewer builds tested.
 [v2.0.0 release checks](https://github.com/e2llm/trollm/releases/tag/v2.0.0)
 
-The 2.4 source includes the new editor, viewer and personal revision
-paths. Physical-device and upgrade acceptance of these features still
-needs evidence from the exact signed build. Exercise the complete editing
-journey twice with a real model and verify that both
-prior answers retain their original revision. Open an actual stopped trace
+An in-place 2.4.1 to 2.5.0 APK upgrade, Perfetto, language selection
+and a full Summary-30 campaign were exercised on a physical phone.
+Verify saved data and recovery separately on your target device,
+especially after an interrupted benchmark or a change of store.
+
+Exercise the complete editing journey twice with a real model. Check that
+both prior answers retain their original revision. Open an actual stopped trace
 offline on a supported handset and a memory-constrained device, including
 rotation, cancellation, renderer loss, stream transfer and the compact
 timeline or file fallback. Check measured interval and sample coverage

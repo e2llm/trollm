@@ -1,0 +1,3 @@
+trollm endi 29 ta til imkoniyatiga ega va o‘ngdan chapga joylashishlarni qo‘llab-quvvatlaydi.
+Summary-30 yuklab olingach, 6 ta model konfiguratsiyasini oflayn solishtiradi.
+Bekor qilingan kirishlar endi muvaffaqiyatli ko‘rinmaydi.

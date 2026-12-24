@@ -1,12 +1,22 @@
 # trollm
 
-trollm runs workflows on your phone. A flow can use ordinary tools
-directly, run a model you download, or combine the two. The 2.5.0
-candidate adds [native language settings](docs/INSTALL-ANDROID.md#choose-a-language),
+Run a workflow on your phone. A step can use a local model you download,
+call a tool such as the calculator, or connect to a service you choose.
+
+[Get trollm for Android or Linux](https://trollm.im/downloads/) ·
+[Read the manuals](https://trollm.im/docs/) ·
+[Edit a flow in Camp](https://camp.trollm.im/editor/#edit) ·
+[Explore phone measurements on Bench](https://bench.trollm.im/)
+
+**Updating from 2.4.1 or earlier?** Keep the app installed and use the
+[signed 2.5.0 APK](https://github.com/e2llm/trollm/releases/download/v2.5.0/app-release.apk)
+to update in place. It carries the signing history Android needs to keep
+your flows, models and runs. [Upgrade instructions](docs/INSTALL-ANDROID.md#choose-your-apk)
+
+[Version 2.5.0](https://github.com/e2llm/trollm/releases/tag/v2.5.0)
+adds [29 interface languages](docs/INSTALL-ANDROID.md#choose-a-language),
 [reporting a generated answer](docs/ANDROID-DATA.md#report-an-answer)
-and a [full phone benchmark](docs/SUMMARY-BENCHMARK-ANDROID.md).
-Use the [release page](https://github.com/e2llm/trollm/releases) to see
-which versions are available.
+and a [six-configuration phone benchmark](docs/SUMMARY-BENCHMARK-ANDROID.md).
 
 Try a small language model on your phone with a task you already know how to
 check. **Summarize text** can shorten a note. **Check a total** can pick two
@@ -27,21 +37,21 @@ share an Apache-2.0 Rust runtime you can also build into your own project.
 ## Run a flow on Android
 
 <p align="center">
-  <a href="docs/screenshots/android/01-flow-library.png"><img src="docs/screenshots/android/01-flow-library.png" alt="Choose a starter in the flow library" width="18%"></a>
-  <a href="docs/screenshots/android/05-model-preparation.png"><img src="docs/screenshots/android/05-model-preparation.png" alt="See the first model download and its required space" width="18%"></a>
-  <a href="docs/screenshots/android/02-prepare-flow.png"><img src="docs/screenshots/android/02-prepare-flow.png" alt="Review the passage to summarize" width="18%"></a>
-  <a href="docs/screenshots/android/03-run-progress.png"><img src="docs/screenshots/android/03-run-progress.png" alt="Follow the current step" width="18%"></a>
-  <a href="docs/screenshots/android/04-completed-report.png"><img src="docs/screenshots/android/04-completed-report.png" alt="Read the completed report" width="18%"></a>
+  <a href="fastlane/metadata/android/en-US/images/phoneScreenshots/01-flow-library.png"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/01-flow-library.png" alt="Choose a starter in the flow library" width="18%"></a>
+  <a href="fastlane/metadata/android/en-US/images/phoneScreenshots/02-summary-setup.png"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/02-summary-setup.png" alt="Review a library notice before starting" width="18%"></a>
+  <a href="fastlane/metadata/android/en-US/images/phoneScreenshots/03-local-result.png"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/03-local-result.png" alt="Read the saved summary" width="18%"></a>
+  <a href="fastlane/metadata/android/en-US/images/phoneScreenshots/04-run-timeline.png"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/04-run-timeline.png" alt="Inspect how long the steps took" width="18%"></a>
+  <a href="fastlane/metadata/android/en-US/images/phoneScreenshots/05-perfetto.png"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/05-perfetto.png" alt="Explore the recording in Perfetto" width="18%"></a>
 </p>
 
-These screens follow one workshop note through the 2.1 Android interface.
-Tap a picture to enlarge it. Choose **Measurements and text**
-before starting if you'd also like to inspect the saved prompt afterward.
+These screens show trollm 2.5.0 on Android 16. Tap a picture to enlarge it.
+Choose **Measurements only** for timing or **Measurements and text** to
+inspect the saved prompt as well.
 
 1. **Open the flow library.** Install the signed APK on Android 13 or newer.
    [Choose your APK](docs/INSTALL-ANDROID.md) · [Public releases](https://github.com/e2llm/trollm/releases)
 2. **Try a short passage.** Open **Summarize text**, paste a few sentences or
-   tap **Use editable example**. On 2.1, you can also select text in another
+   tap **Use editable example**. You can also select text in another
    app, tap **Share**, choose trollm and review the draft before it runs.
 3. **Download the model once.** The starter shows the download size and how
    much space to leave free. When the model is ready, tap **Start run**.
@@ -50,7 +60,7 @@ before starting if you'd also like to inspect the saved prompt afterward.
    copy it or use **Share result** on a flow that offers it. **Run history**
    lets you come back to the same result.
 
-In 2.4, **Manage flows → About trollm** shows the installed version, Android
+**Manage flows → About trollm** shows the installed version, Android
 update code, build type and source revision. The website has its own release
 version in the footer. [Version and build identity](docs/VERSIONING.md)
 
@@ -116,8 +126,10 @@ model needs its verified download before a run. [Try the meeting example](docs/F
 
 ![Changing the instructions in a local copy of Summarize text](docs/screenshots/flow-editor.png)
 
-Public Camp remains account-free. Use the browser to edit, review and download
-bundles for the phone or desktop, as in 2.3.0. Personal publication and pairing
+Camp works without an account. Edit and download bundles for your phone or
+desktop. To compare a Summary-30 file with another run or a reference
+phone, open [Compare runs](https://camp.trollm.im/measurements/).
+The file stays in your browser. Personal publication and pairing
 require your own enabled self-hosted HTTPS workspace. **Send to phone**
 publishes a revision for a paired phone to review and install. Pairing is
 optional and project-scoped, and retrieves bundle revisions while keeping

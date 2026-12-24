@@ -1,6 +1,6 @@
 # Install trollm on Android
 
-In Android 2.4, choose **Manage flows → Create from example** to edit
+In trollm 2.5.0, choose **Manage flows → Create from example** to edit
 and try a personal flow on the phone. The editor and Perfetto viewer come
 with the APK and open offline on first use. **Manage flows → Import flow file**
 continues to accept bundles from the browser editor or another computer.
@@ -13,14 +13,31 @@ and recording tool results for replay require trollm 2.1 or later.
 
 ## Choose your APK
 
-Open an Android release on GitHub, check its version, expand **Assets** and
-download `app-release.apk`. Open the file and tap **Install**, or **Update**
-over an earlier signed public release to keep your models and history.
-If Android asks, allow the browser or file manager you used to install the
-app. Keep Play Protect enabled. [Latest release](https://github.com/e2llm/trollm/releases/latest) · [All releases](https://github.com/e2llm/trollm/releases)
+For a first installation, use [the available Android downloads](https://trollm.im/downloads/).
+The app runs on Android 13 or later. Model files download separately.
+
+| What’s on your phone | What to do |
+| --- | --- |
+| No installation | Choose an available store option or install the signed GitHub APK below. |
+| trollm 2.4.1 or earlier | Install [the project’s 2.5.0 APK](https://github.com/e2llm/trollm/releases/download/v2.5.0/app-release.apk) over your existing copy and tap **Update**. Verify your saved work before changing channels. |
+| trollm 2.5.0 (94) | Keep it installed. Google Play needs a higher version code to offer an update. |
+
+The project changed its signing certificate in 2.5.0. The direct APK
+includes the signed history linking the old and new certificates. The
+Google Play build of 2.5.0 uses the new certificate without that history.
+If Android refuses the update, keep the app installed and
+[check the download and signer](#verify-the-download). Uninstalling
+deletes local models, flows and run history.
+
+To install directly, expand **Assets** in the
+[GitHub release](https://github.com/e2llm/trollm/releases/tag/v2.5.0)
+and download `app-release.apk`. Open it and tap **Install** or **Update**.
+If Android asks, allow installation from the browser or file manager you
+used. Keep Play Protect enabled.
+[Latest release](https://github.com/e2llm/trollm/releases/latest) · [All releases](https://github.com/e2llm/trollm/releases)
 
 Open **trollm** from the launcher. Look for the pink, furry mascot with
-two lime eyes. Android can tint it when themed icons are enabled. In 2.4,
+two lime eyes. Android can tint it when themed icons are enabled.
 **Manage flows → About trollm** shows the installed version, update code,
 build type and source revision. Use **Copy build details** when reporting
 an issue with that installed build. Older APKs also show their version in

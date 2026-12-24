@@ -1,0 +1,13 @@
+Badilisha maelezo marefu kuwa muhtasari mfupi au kagua kama bei mbili zinafaa bajeti yako. Kwenye trollm, mtiririko wa kazi hugawanya kazi katika hatua unazoweza kufuata. Hatua inaweza kutumia modeli uliyopakua au kuitumia zana moja kwa moja, kama kikokotoo kwenye simu yako.
+
+Mifano ya muhtasari na bajeti hufanya kazi bila intaneti modeli zikiwa tayari. Unaweza kushiriki maandishi kutoka kwa programu nyingine ya Android, kukagua ingizo kabla ya kuanza na kufungua matokeo tena baadaye.
+
+Tengeneza nakala ya mtiririko wa kazi wa muhtasari, hariri maagizo kwa modeli na linganisha matokeo. Unaweza pia kuingiza mtiririko wa kazi. Kiolesura kina chaguo 29 za lugha. Lugha ambazo modeli inaelewa hutegemea modeli unayochagua.
+
+Fungua utekelezaji kwenye Perfetto ili kuona muda uliotumika kwa kila hatua. Unaweza pia kurekodi maingizo na majibu ya modeli au miito na matokeo ya zana. Rekodi hizi zimezimwa kwa chaguo-msingi.
+
+Kwenye simu ya 64-bit, Summary-30 hulinganisha usanidi 6 wa modeli kwenye maandishi 30 ya Kiingereza yaliyowekwa. Faili za modeli zina jumla ya GB 7,35. Baada ya kuzipakua, unaweza kuendesha jaribio bila intaneti, kulisimamisha na kuendelea nalo, na kuhifadhi vipimo vyako.
+
+Mtiririko wa kazi uliounganishwa unaweza kutuma data kwa huduma ulizosanidi. Mfano wa kivinjari unahitaji akaunti ya E2LLM na kiendelezi cha kivinjari kilichounganishwa.
+
+Inahitaji Android 13 au mpya zaidi.

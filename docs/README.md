@@ -4,6 +4,8 @@ For a first run, open **Summarize text** and give it a few sentences you
 know well. The Android guide takes you from the APK download to a saved
 answer. Prefer a keyboard? Start the Linux desktop and try the same starter
 in your browser.
+[Install or update](INSTALL-ANDROID.md#choose-your-apk) ·
+[Read the manuals in your language](https://trollm.im/docs/) ·
 [Run on Android](INSTALL-ANDROID.md#first-run) · [Run on Linux](../apps/desktop/README.md#install-and-start)
 
 | If you'd like to… | Start here |

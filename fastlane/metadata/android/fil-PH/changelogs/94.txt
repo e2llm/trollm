@@ -1,0 +1,3 @@
+May 29 opsyon sa wika ang trollm at suportado ang mga right-to-left na layout.
+Naghahambing ang Summary-30 ng 6 configuration ng modelo nang offline pagkatapos i-download.
+Hindi na lumalabas na matagumpay ang mga kanseladong pag-sign in.

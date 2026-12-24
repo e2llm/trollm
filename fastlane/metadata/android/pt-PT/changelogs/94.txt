@@ -1,0 +1,3 @@
+O trollm tem 29 opções de idioma, incluindo regiões, e layouts da direita para a esquerda.
+O Summary-30 compara 6 configurações de modelo offline após a transferência dos modelos.
+Os inícios de sessão cancelados já não aparecem como bem-sucedidos.

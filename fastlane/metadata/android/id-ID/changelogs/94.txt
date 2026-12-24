@@ -1,0 +1,3 @@
+trollm kini memiliki 29 opsi bahasa antarmuka dan mendukung tata letak kanan-ke-kiri.
+Summary-30 membandingkan 6 konfigurasi model secara offline setelah diunduh.
+Login yang dibatalkan tidak lagi tampak berhasil.

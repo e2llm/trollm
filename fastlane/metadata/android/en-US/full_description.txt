@@ -1,11 +1,13 @@
-Run a workflow and follow each step on your phone. A workflow can call a tool directly, such as the local calculator, or use a model you choose to download.
+Turn a long note into a short summary or check whether two prices fit your budget. In trollm, a workflow breaks a task into steps you can follow. A step can use a model you download or call a tool directly, such as the calculator on your phone.
 
-Turn a note into a short summary or check whether two prices fit your budget. Choose Summarize text or Check a total, review the model size and download it once. Both starters then work offline on your phone.
+The summary and budget examples work offline once their models are ready. You can share text from another Android app, review the input before you start and reopen the result later.
 
-Share a passage from another Android app, choose a flow and review the draft before tapping Start run. Copy the finished answer, share a result the flow offers, or reopen it from Run history.
+Make a copy of the summary workflow, edit the instructions and compare the results. You can also import workflows. The interface has 29 language options. The languages a model understands depend on the model you choose.
 
-Curious how a model reached an answer? Turn on extra run details for that run to keep measurements or the prompts and replies. You can inspect a saved call, try it again and choose what to export. Tool-using flows can also save tool calls and results for replay on a workstation. These options are off by default.
+Open a run in Perfetto to see how long each step took. You can also record model inputs and replies or tool calls and results. These recordings are off by default.
 
-Choose from 29 interface languages in Settings. On a 64-bit phone, Benchmark this phone runs Summary-30 across six fixed model configurations. The six model files total 7.35 GB. Download the missing files, choose a deadline and run locally. Pause and resume as battery and temperature allow, then save your measurements for private comparison.
+On a 64-bit phone, Summary-30 compares 6 model configurations on 30 fixed English texts. The model files total 7.35 GB. After downloading them, you can run the test offline, pause and resume it, and save your measurements.
 
-Import another flow bundle when you're ready to try something different. Browse and summarize uses an E2LLM account and a connected browser extension. The setup screen shows the connections a flow needs before it runs.
+Connected workflows can send data to the services you configure. The browser example requires an E2LLM account and a connected browser extension.
+
+Requires Android 13 or later.

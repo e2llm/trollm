@@ -1,0 +1,13 @@
+Uzun eslatmani qisqa xulosaga aylantiring yoki ikki mahsulotning jami narxi byudjetingizga mos kelishini tekshiring. trollm ilovasida ish jarayoni vazifani kuzatishingiz mumkin bo‘lgan qadamlarga bo‘ladi. Qadam yuklab olingan modeldan foydalanishi yoki telefoningizdagi kalkulyator kabi vositani to‘g‘ridan-to‘g‘ri chaqirishi mumkin.
+
+Xulosa va byudjet misollari modellari tayyor bo‘lgach internetsiz ishlaydi. Boshqa Android ilovasidan matnni ulashishingiz, ishga tushirishdan oldin kiritilgan ma’lumotlarni ko‘rib chiqishingiz va natijani keyinroq qayta ochishingiz mumkin.
+
+Xulosa ish jarayonining nusxasini oling, model uchun ko‘rsatmalarni tahrirlang va natijalarni taqqoslang. Ish jarayonlarini import qilish ham mumkin. Interfeysda 29 ta til tanlovi mavjud. Model qaysi tillarni tushunishi tanlagan modelingizga bog‘liq.
+
+Har bir qadam qancha vaqt olganini ko‘rish uchun ishga tushirishni Perfetto’da oching. Model kiritmalari va javoblarini yoki vosita chaqiruvlari va natijalarini yozib olish ham mumkin. Ushbu yozuvlar standart ravishda o‘chirilgan.
+
+64 bitli telefonda Summary-30 6 ta model konfiguratsiyasini 30 ta belgilangan inglizcha matnda taqqoslaydi. Model fayllari jami 7,35 GB. Ularni yuklab olgach, sinovni internetsiz ishga tushirishingiz, to‘xtatib turishingiz va davom ettirishingiz hamda o‘lchovlaringizni saqlashingiz mumkin.
+
+Ulangan ish jarayonlari ma’lumotlarni sozlagan xizmatlaringizga yuborishi mumkin. Brauzer misoli E2LLM hisobi va ulangan brauzer kengaytmasini talab qiladi.
+
+Android 13 yoki undan yangiroq talab qilinadi.

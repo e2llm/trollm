@@ -1,6 +1,6 @@
 # Use and build trollm on Android
 
-In Android 2.4, **Manage flows → Create from example** opens the local
+In trollm 2.5.0, **Manage flows → Create from example** opens the local
 flow editor. Choose **Try on this phone**, review and install the revision,
 and use the normal native setup before Start. **Revisions** reopens an older
 copy or changes the active default. **View timeline** and **View in Perfetto**
@@ -20,7 +20,14 @@ The ordinary trollm app uses package ID `com.trollm.app` and runs on
 Android 13 or newer. For a first run, open **Summarize text** in the
 **Flow library**, enter a short passage and let the app download and verify
 its model. After that download, the starter works offline. The walkthrough
-shows the same 2.1 interface from a shared note to its local answer.
+covers setup, model preparation and your first local answer.
+
+Open **Settings → Language** in the library for all 29 language options.
+Use [Summary-30](../../docs/SUMMARY-BENCHMARK-ANDROID.md) on a 64-bit phone
+and [compare measurements locally](https://camp.trollm.im/measurements/).
+Upgrading from 2.4.1 or earlier requires the project APK first. Follow
+the [update instructions](../../docs/INSTALL-ANDROID.md#choose-your-apk)
+to preserve installed work.
 
 [Install and verify the signed APK](../../docs/INSTALL-ANDROID.md) ·
 [Choose a model](../../docs/SUPPORTED-MODELS.md) ·

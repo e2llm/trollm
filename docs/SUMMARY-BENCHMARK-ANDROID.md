@@ -56,8 +56,15 @@ After pausing or completing the campaign, choose **Save measurements file**.
 Use the Android document picker to save the file on your phone. It contains
 only the benchmark identifiers, campaign ID, app build, deadline, coarse
 hardware descriptors, attempt outcomes and numeric measurements. Local replies
-are separate private files. You can review and compare the exported measurements
-privately. A later submission is a separate choice.
+are separate private files.
+
+Open [Compare runs in Camp](https://camp.trollm.im/measurements/) on the
+phone. Load a reference while online or use two saved phone files. After
+loading a reference you can disconnect, select your measurements and
+save the comparison offline. Your file stays in the browser. A lab
+reference uses a different measurement method. Check the deadline and
+method before comparing results. To inspect published lab answers
+and their ratings, use [Bench](https://bench.trollm.im/).
 
 You can retain independent campaigns for different deadlines or repeated runs.
 A resumed campaign keeps its original app build, device descriptors and deadline.

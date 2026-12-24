@@ -1,0 +1,13 @@
+Ubah catatan panjang menjadi ringkasan singkat atau periksa apakah dua harga sesuai dengan anggaran Anda. Di trollm, alur kerja membagi tugas menjadi langkah-langkah yang dapat Anda ikuti. Suatu langkah dapat menggunakan model yang Anda unduh atau memanggil alat secara langsung, seperti kalkulator di ponsel Anda.
+
+Contoh ringkasan dan anggaran berfungsi tanpa koneksi internet setelah modelnya siap. Anda dapat membagikan teks dari aplikasi Android lain, meninjau masukan sebelum memulai, dan membuka kembali hasilnya nanti.
+
+Buat salinan alur kerja ringkasan, edit instruksi untuk model, lalu bandingkan hasilnya. Anda juga dapat mengimpor alur kerja. Antarmuka memiliki 29 pilihan bahasa. Bahasa yang dipahami model bergantung pada model yang Anda pilih.
+
+Buka eksekusi di Perfetto untuk melihat durasi setiap langkah. Anda juga dapat merekam masukan dan balasan model atau panggilan dan hasil alat. Rekaman ini nonaktif secara default.
+
+Di ponsel 64-bit, Summary-30 membandingkan 6 konfigurasi model pada 30 teks bahasa Inggris tetap. Total berkas model adalah 7,35 GB. Setelah mengunduhnya, Anda dapat menjalankan pengujian tanpa koneksi internet, menjeda dan melanjutkannya, serta menyimpan pengukuran Anda.
+
+Alur kerja yang terhubung dapat mengirim data ke layanan yang Anda konfigurasi. Contoh browser memerlukan akun E2LLM dan ekstensi browser yang terhubung.
+
+Memerlukan Android 13 atau yang lebih baru.

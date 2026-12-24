@@ -1,0 +1,3 @@
+trollm hiện có 29 tùy chọn ngôn ngữ giao diện theo khu vực và hỗ trợ bố cục từ phải sang trái.
+Summary-30 so sánh 6 cấu hình mô hình ngoại tuyến sau khi tải mô hình.
+Đăng nhập bị hủy không còn hiển thị là thành công.

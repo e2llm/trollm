@@ -47,7 +47,7 @@ keeps the live viewer, selection, zoom and any groups you folded. Closing
 and reopening the recording starts a fresh view. Existing recordings work
 without conversion.
 
-**2.5.0 candidate** adds an offline Android language picker, a model
+**2.5.0** adds an offline Android language picker, a model
 warning and explicit answer reports, safer sign-in cancellation and the
 [Summary-30 phone benchmark](SUMMARY-BENCHMARK-ANDROID.md). Android
 updates must preserve the installed app's signing identity or provide
@@ -91,8 +91,9 @@ installation guide to check the checksum and certificate before installing.
   Android update code for every newly distributed APK, including a prerelease.
   Check the highest code already distributed for that application ID first.
   The ordinary releases 2.1.1, 2.2.0 and 2.3.0 used codes 89, 90 and 91.
-  Android 2.4.0 used code 92. The 2.4.1 release used code 93. The 2.5.0
-  candidate uses code 94.
+  Android 2.4.0 used code 92. The 2.4.1 release used code 93. Version 2.5.0
+  uses code 94. Its [direct APK](INSTALL-ANDROID.md#choose-your-apk)
+  carries the signing history needed to update older installations.
 - Keep the ordinary application ID. Check the active certificate, signed
   rotation history where applicable and package manifest. Test both a
   direct upgrade with saved runs and an upgrade that skips a release.

@@ -1,0 +1,13 @@
+Uzun bir notu kısa bir özete dönüştürün ya da iki fiyatın bütçenize uygun olup olmadığını kontrol edin. trollm içinde bir iş akışı, görevi izleyebileceğiniz adımlara böler. Bir adım indirdiğiniz bir modeli kullanabilir ya da telefonunuzdaki hesap makinesi gibi bir aracı doğrudan çağırabilir.
+
+Özet ve bütçe örnekleri, modelleri hazır olduktan sonra çevrimdışı çalışır. Başka bir Android uygulamasından metin paylaşabilir, başlamadan önce girdiyi inceleyebilir ve sonucu daha sonra yeniden açabilirsiniz.
+
+Özet iş akışının bir kopyasını oluşturun, model yönergelerini düzenleyin ve sonuçları karşılaştırın. Ayrıca iş akışlarını içe aktarabilirsiniz. Arayüz 29 dil seçeneği sunar. Bir modelin anladığı diller seçtiğiniz modele bağlıdır.
+
+Her adımın ne kadar sürdüğünü görmek için bir çalıştırmayı Perfetto ile performans izi olarak açın. Ayrıca model girdilerini ve yanıtlarını ya da araç çağrılarını ve sonuçlarını kaydedebilirsiniz. Bu kayıtlar varsayılan olarak kapalıdır.
+
+64 bit bir telefonda Summary-30, 6 model yapılandırmasını 30 sabit İngilizce metinde karşılaştırır. Model dosyaları toplamda 7,35 GB boyutundadır. Bunları indirdikten sonra testi cihazınızda çevrimdışı çalıştırabilir, duraklatıp sürdürebilir ve ölçümlerinizi kaydedebilirsiniz.
+
+Bağlantılı iş akışları, verileri yapılandırdığınız hizmetlere gönderebilir. Tarayıcı örneği bir E2LLM hesabı ve bağlı bir tarayıcı uzantısı gerektirir.
+
+Android 13 veya daha yenisi gerekir.

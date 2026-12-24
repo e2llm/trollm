@@ -1,0 +1,13 @@
+Tóm tắt một ghi chú dài hoặc kiểm tra xem hai mức giá có vừa ngân sách không. Trong trollm, quy trình chia công việc thành các bước dễ theo dõi. Mỗi bước có thể dùng mô hình đã tải xuống hoặc gọi trực tiếp công cụ, chẳng hạn máy tính trên điện thoại.
+
+Các ví dụ tóm tắt và ngân sách hoạt động ngoại tuyến sau khi mô hình sẵn sàng. Bạn có thể chia sẻ văn bản từ ứng dụng Android khác, xem xét dữ liệu nhập trước khi chạy và mở lại kết quả sau.
+
+Tạo bản sao của quy trình tóm tắt, sửa chỉ dẫn cho mô hình rồi so sánh kết quả. Bạn cũng có thể nhập quy trình. Giao diện có 29 lựa chọn ngôn ngữ, còn ngôn ngữ mô hình hiểu được phụ thuộc vào mô hình bạn chọn.
+
+Mở một lần chạy trong Perfetto để xem thời gian từng bước. Bạn cũng có thể ghi lại dữ liệu nhập và câu trả lời của mô hình hoặc lệnh gọi công cụ và kết quả. Các bản ghi này có thể chứa dữ liệu nhạy cảm và mặc định đều tắt.
+
+Trên điện thoại 64-bit, Summary-30 so sánh 6 cấu hình mô hình trên 30 văn bản tiếng Anh cố định. Các tệp mô hình có tổng dung lượng 7,35 GB. Sau khi tải xuống riêng, bạn có thể chạy thử ngoại tuyến trên thiết bị của mình, tạm dừng, tiếp tục và lưu kết quả đo.
+
+Quy trình có kết nối có thể gửi dữ liệu đến các dịch vụ từ xa mà bạn thiết lập. Ví dụ trình duyệt yêu cầu tài khoản E2LLM và tiện ích trình duyệt đã kết nối.
+
+Yêu cầu Android 13 trở lên.
