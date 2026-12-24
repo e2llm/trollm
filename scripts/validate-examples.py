@@ -140,8 +140,16 @@ for root_flow, registry_path in references:
             fail(registry_path, (*prefix, *error.absolute_path), error.message)
         except (ValueError, KeyError, TypeError, OSError) as error:
             fail(registry_path, prefix, error)
-        for output_name, output in task.get("outputContract", {}).get("outputs", {}).items():
+        contract = task.get("outputContract", {})
+        if not isinstance(contract, dict):
+            fail(registry_path, (*prefix, "outputContract"), "expected a mapping")
+        outputs = contract.get("outputs", {})
+        if not isinstance(outputs, dict):
+            fail(registry_path, (*prefix, "outputContract", "outputs"), "expected a mapping")
+        for output_name, output in outputs.items():
             fields = (*prefix, "outputContract", "outputs", output_name)
+            if not isinstance(output, dict):
+                fail(registry_path, fields, "expected a mapping")
             if "schema" in output:
                 if not ("fromArtifact" in output or output.get("from") == "model") or not isinstance(output["schema"], dict):
                     fail(registry_path, (*fields, "schema"), "schema requires a model/artifact output and JSON object")

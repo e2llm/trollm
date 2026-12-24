@@ -66,6 +66,48 @@ class ValidateExamplesTest(unittest.TestCase):
             with self.subTest(optimized=optimized):
                 self.assert_error(self.run_validator(optimized), REGISTRY, "/schemaVersion", "ledger.task-registry.v1")
 
+    def test_fixed_argument_schema_error_names_tool_and_fixed_field(self):
+        registry = "flows/tasks/direct-calculation.tasks.yaml"
+        self.change(registry, lambda value: value["tasks"]["add-inputs"]["toolArguments"][
+            "local.calculate"]["fixed"].update(operation="modulo"))
+        self.assert_error(
+            self.run_validator(), registry,
+            "/tasks/add-inputs/toolArguments/local.calculate/fixed/operation",
+            "not one of",
+        )
+
+    def test_execution_schema_error_keeps_task_relative_path(self):
+        registry = "flows/tasks/direct-calculation.tasks.yaml"
+        self.change(registry, lambda value: value["tasks"]["add-inputs"].update(
+            execution="invalid"))
+        self.assert_error(self.run_validator(), registry,
+                          "/tasks/add-inputs/execution", "not one of")
+
+    def test_malformed_optional_mappings_name_the_registry_path(self):
+        path = self.root / REGISTRY
+        original = path.read_text()
+        for update, field in (
+            ({"outputContract": None}, "outputContract"),
+            ({"outputContract": {"outputs": []}}, "outputContract/outputs"),
+            ({"outputContract": {"outputs": {"report": None}}}, "outputContract/outputs/report"),
+            ({"toolArguments": None}, "toolArguments"),
+            ({"toolArguments": {"local.calculate": None}}, "toolArguments/local.calculate"),
+        ):
+            with self.subTest(field=field):
+                path.write_text(original)
+                self.change(REGISTRY, lambda value: value["tasks"]["summarize-text"].update(update))
+                self.assert_error(self.run_validator(), REGISTRY,
+                                  f"/tasks/summarize-text/{field}", "mapping")
+
+    def test_absent_optional_mappings_remain_optional(self):
+        def omit_optional(registry):
+            task = registry["tasks"]["summarize-text"]
+            task.pop("outputContract")
+            task.pop("toolArguments", None)
+        self.change(REGISTRY, omit_optional)
+        result = self.run_validator()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_current_references_are_valid_and_procurement_is_schema_only(self):
         result = self.run_validator()
         self.assertEqual(result.returncode, 0, result.stderr)
