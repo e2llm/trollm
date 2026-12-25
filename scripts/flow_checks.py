@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
+from jsonschema.exceptions import ValidationError
 
 
 @lru_cache(maxsize=None)
@@ -53,9 +54,21 @@ def validate_task_node(task, node, models):
 
 
 def validate_fixed_tool_arguments(task, schemas):
-    for tool, arguments in task.get("toolArguments", {}).items():
+    def validate_fixed(schema, fixed, tool):
+        try:
+            Draft202012Validator(schema).validate(fixed)
+        except ValidationError as error:
+            error.path.extendleft(reversed(("toolArguments", tool, "fixed")))
+            raise
+
+    tool_arguments = task.get("toolArguments", {})
+    if not isinstance(tool_arguments, dict):
+        raise ValidationError("expected a mapping", path=("toolArguments",))
+    for tool, arguments in tool_arguments.items():
         if not tool.startswith("local."):
             continue
+        if not isinstance(arguments, dict):
+            raise ValidationError("expected a mapping", path=("toolArguments", tool))
         path = Path(schemas) / (tool.replace(".", "-", 1).replace("_", "-") + ".v1.input.schema.json")
         if not path.is_file():
             raise ValueError(f"Unknown built-in tool contract: {tool}")
@@ -71,10 +84,10 @@ def validate_fixed_tool_arguments(task, schemas):
                 if unknown:
                     raise ValueError(f"{tool}: unknown bound arguments: {', '.join(sorted(unknown))}")
             if not arguments.get("fromVars") and not arguments.get("fromInput"):
-                Draft202012Validator(schema).validate(fixed)
+                validate_fixed(schema, fixed, tool)
         # Bindings fill other top-level arguments later. Constants still must
         # have correct types, names, enums and nested required fields now.
         schema.pop("required", None)
-        Draft202012Validator(schema).validate(fixed)
+        validate_fixed(schema, fixed, tool)
         if "schema" in fixed:
             Draft202012Validator.check_schema(fixed["schema"])
