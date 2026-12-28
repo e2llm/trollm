@@ -1,3 +1,4 @@
+import { useNotice, notice, type Notice, t, hostStatus, current, type MessageKey } from "./i18n";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   connectionPath, flowPath, json, message, type Api, type ConnectionStatus,
@@ -12,20 +13,20 @@ export interface Draft {
 
 export const emptyDraft: Draft = { text: "", fields: new Map() };
 
-const modelLabels: Record<ModelStatus["status"], string> = {
-  missing: "Download required",
-  "local-file": "Local GGUF required",
-  unsupported: "Engine unavailable",
-  downloading: "Downloading",
-  paused: "Download paused",
-  ready: "Ready",
-  error: "Download failed",
+const modelLabels: Record<ModelStatus["status"], MessageKey> = {
+  missing: "model.required",
+  "local-file": "model.local",
+  unsupported: "model.unavailable",
+  downloading: "model.downloading",
+  paused: "model.paused",
+  ready: "model.ready",
+  error: "model.failed",
 };
 
 function size(bytes: number) {
   const unit = bytes >= 1024 ** 3 ? "GiB" : "MiB";
   const value = bytes / 1024 ** (unit === "GiB" ? 3 : 2);
-  return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value)} ${unit}`;
+  return `${new Intl.NumberFormat(current().code, { maximumFractionDigits: 1 }).format(value)} ${unit}`;
 }
 
 function Models({ api, sha, models, refresh, setChanging }: {
@@ -36,7 +37,7 @@ function Models({ api, sha, models, refresh, setChanging }: {
   setChanging: (change: boolean) => void;
 }) {
   const [working, setWorking] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useNotice();
 
   async function update(slot: string, action: "download" | "pause") {
     setWorking(slot);
@@ -54,40 +55,47 @@ function Models({ api, sha, models, refresh, setChanging }: {
   }
 
   return <section className="panel" aria-labelledby="models-heading">
-    <h2 id="models-heading">{models.some((model) => model.hostedRevision) ? "Models" : "Local models"}</h2>
+    <h2 id="models-heading">{models.some((model) => model.hostedRevision) ? t("model.title") : t("ui.localModels")}</h2>
     {models.some((model) => model.hostedRevision) && <p className="muted">
-      Starting this flow sends the inputs and evidence used by hosted model steps to the configured inference service.
+      {t("model.hostedWarning")}
     </p>}
-    {models.length === 0 ? <p className="muted">No model downloads are needed for this flow.</p> : (
+    {models.length === 0 ? <p className="muted">{t("model.none")}</p> : (
       <ul className="requirements">
         {models.map((model) => {
           const offline = model.url === `urn:sha256:${model.sha256}`;
+          const file = offline && model.status === "local-file" && /^[a-f0-9]{64}$/.test(model.sha256)
+            && Number.isSafeInteger(model.sizeBytes) && model.sizeBytes > 0
+            ? `models/${model.sha256}-${model.sizeBytes}.gguf` : null;
           const progress = model.sizeBytes > 0 ? Math.min(model.downloadedBytes / model.sizeBytes, 1) : 0;
           return <li key={model.slot}>
             <div className="requirement-heading">
               <div>
-                <strong>{model.name}</strong>
-                {model.hostedRevision && <p className="subtle">Revision {model.hostedRevision}</p>}
+                <strong dir="auto">{model.name}</strong>
+                {model.hostedRevision && <p className="subtle">{t("model.revision", { revision: model.hostedRevision })}</p>}
                 {model.sizeBytes > 0 && <p className="subtle">{size(model.sizeBytes)}</p>}
               </div>
               <span className={`pill ${model.status}`}>{model.hostedRevision
-                ? model.status === "ready" ? "Hosted" : "Hosted unavailable"
-                : offline && model.status === "downloading" ? "Verifying local GGUF" : modelLabels[model.status]}</span>
+                ? model.status === "ready" ? t("model.hosted") : t("model.hostedUnavailable")
+                : offline && model.status === "downloading" ? t("model.verifying") : t(modelLabels[model.status])}</span>
             </div>
             {!offline && (model.status === "downloading" || model.status === "paused") && <>
-              <progress aria-label={`Download progress for ${model.name}`} max={1} value={progress} />
-              <p className="subtle">{Math.floor(progress * 100)}% · {size(model.downloadedBytes)} of {size(model.sizeBytes)}</p>
+              <progress aria-label={t("model.progress", { name: model.name })} max={1} value={progress} />
+              <p className="subtle">{Math.floor(progress * 100)}% · {t("model.amount", { downloaded: size(model.downloadedBytes), total: size(model.sizeBytes) })}</p>
             </>}
-            {model.error && <p className="error-text">{model.error}</p>}
+            {file && <p className="subtle">
+              {t("model.localFileHint")}<br /><bdi dir="ltr"><code>{file}</code></bdi>
+            </p>}
+            {model.error && (!file || model.error !== `Place this verified GGUF in the desktop data directory at ${file}.`) &&
+              <p className="error-text">{hostStatus(model.error)}</p>}
             {!offline && model.status !== "ready" && model.status !== "unsupported" && <button
               type="button"
               className="secondary compact"
               disabled={!!working}
               onClick={() => void update(model.slot, model.status === "downloading" ? "pause" : "download")}
-            >{working === model.slot ? "Updating…" :
-                model.status === "downloading" ? "Pause download" :
-                model.status === "paused" ? "Resume download" :
-                model.status === "error" ? "Retry download" : "Download model"}</button>}
+            >{working === model.slot ? t("model.updating") :
+                model.status === "downloading" ? t("model.pause") :
+                model.status === "paused" ? t("model.resume") :
+                model.status === "error" ? t("model.retry") : t("model.download")}</button>}
           </li>;
         })}
       </ul>
@@ -123,7 +131,7 @@ function Connection({
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [authorization, setAuthorization] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useNotice();
   const [disconnect, setDisconnect] = useState(false);
   const url = override ?? (connection.url || defaults?.url || "");
   const path = connectionPath(connection.name);
@@ -139,11 +147,11 @@ function Connection({
     if (busy) return;
     const endpoint = url.trim();
     if (action !== "disconnect" && !httpUrl(endpoint, true)) {
-      setError("Enter a valid HTTPS endpoint without embedded credentials.");
+      setError(notice("connection.invalidUrl"));
       return;
     }
     if (action === "save" && mode === "bearer" && !token) {
-      setError("Enter a bearer token.");
+      setError(notice("connection.tokenRequired"));
       return;
     }
     setBusy(true);
@@ -176,21 +184,21 @@ function Connection({
 
   return <li>
     <div className="requirement-heading">
-      <strong>{connection.name}</strong>
+      <strong dir="auto">{connection.name}</strong>
       <span className={`pill ${connection.connected ? "ready" : ""}`}>
-        {connection.connected ? "Connected" : "Connection needed"}
+        {connection.connected ? t("connection.connected") : t("connection.required")}
       </span>
     </div>
-    {connection.status && <p className="subtle">{connection.status}</p>}
+    {connection.status && <p className="subtle">{hostStatus(connection.status)}</p>}
     <details open={connection.connected ? undefined : true} onToggle={(event) => {
       if (!event.currentTarget.open) setToken("");
     }}>
-      <summary>{connection.connected ? "Manage connection" : "Set up connection"}</summary>
+      <summary>{connection.connected ? t("connection.manage") : t("connection.setup")}</summary>
       <form className="form-stack connection-form" onSubmit={(event) => {
         event.preventDefault();
         if (allowManual) void connect("save");
       }}>
-        <label>Server URL
+        <label>{t("connection.url")}
           <input
             type="url" value={url} required autoComplete="off" spellCheck={false}
             disabled={busy} onChange={(event) => {
@@ -201,48 +209,48 @@ function Connection({
         </label>
         {allowOAuth && <div className="actions">
           <button type="button" className="secondary compact" disabled={busy} onClick={() => void connect("oauth")}>
-            Sign in with browser
+            {t("connection.signIn")}
           </button>
         </div>}
         {authorization && signInPending && <div className="notice">
-          <p>Open the sign-in page in a new tab, then return here when it finishes.</p>
+          <p>{t("connection.return")}</p>
           <div className="actions">
-            <a className="button secondary compact" href={authorization} target="_blank" rel="noopener noreferrer">Open sign-in page ↗</a>
-            <button type="button" className="quiet" onClick={refresh}>Refresh connection</button>
+            <a className="button secondary compact" href={authorization} target="_blank" rel="noopener noreferrer">{t("connection.openSignIn")} ↗</a>
+            <button type="button" className="quiet" onClick={refresh}>{t("connection.refresh")}</button>
           </div>
         </div>}
         {allowManual && <details open={defaults?.auth === "bearer" || undefined} onToggle={(event) => {
           if (!event.currentTarget.open) setToken("");
         }}>
-          <summary>Manual connection</summary>
+          <summary>{t("connection.manual")}</summary>
           <div className="form-stack connection-form">
-            {!defaults?.auth && <label>Authentication
+            {!defaults?.auth && <label>{t("connection.auth")}
               <select value={mode} onChange={(event) => {
                 setMode(event.target.value === "anonymous" ? "anonymous" : "bearer");
                 setToken("");
               }} disabled={busy}>
-                <option value="bearer">Bearer token</option>
-                <option value="anonymous">No authentication</option>
+                <option value="bearer">{t("connection.bearer")}</option>
+                <option value="anonymous">{t("connection.anonymous")}</option>
               </select>
             </label>}
-            {mode === "bearer" && <label>Bearer token
+            {mode === "bearer" && <label>{t("connection.bearer")}
               <input type="password" autoComplete="off" spellCheck={false} value={token} disabled={busy} onChange={(event) => setToken(event.target.value)} />
             </label>}
             <div className="actions">
-              <button className="secondary compact" disabled={busy || (mode === "bearer" && !token)}>Save connection</button>
+              <button className="secondary compact" disabled={busy || (mode === "bearer" && !token)}>{t("connection.save")}</button>
             </div>
           </div>
         </details>}
         {connection.connected && (disconnect ? (
           <div className="notice">
-            <p>Remove saved access for {connection.name}?</p>
+            <p>{t("connection.remove", { name: connection.name })}</p>
             <div className="actions">
-              <button type="button" className="danger compact" disabled={busy} onClick={() => void connect("disconnect")}>Disconnect</button>
-              <button type="button" className="quiet" onClick={() => setDisconnect(false)}>Keep connection</button>
+              <button type="button" className="danger compact" disabled={busy} onClick={() => void connect("disconnect")}>{t("connection.disconnect")}</button>
+              <button type="button" className="quiet" onClick={() => setDisconnect(false)}>{t("connection.keep")}</button>
             </div>
           </div>
         ) : <div className="actions">
-          <button type="button" className="quiet" disabled={busy} onClick={() => setDisconnect(true)}>Disconnect…</button>
+          <button type="button" className="quiet" disabled={busy} onClick={() => setDisconnect(true)}>{t("connection.disconnectPrompt")}</button>
         </div>)}
       </form>
     </details>
@@ -252,10 +260,10 @@ function Connection({
 
 function fieldError(field: InputField, value: string) {
   const text = value.trim();
-  if (field.required && !text) return "Enter a value for this field.";
-  if ([...text].length > field.maxLength) return `Use at most ${field.maxLength} characters.`;
+  if (field.required && !text) return t("input.required");
+  if ([...text].length > field.maxLength) return t("input.length", { count: field.maxLength });
   if (field.kind === "url" && text && !httpUrl(text)) {
-    return "Enter an HTTP or HTTPS URL without embedded credentials.";
+    return t("input.invalidUrl");
   }
   return "";
 }
@@ -275,12 +283,12 @@ export function Prepare({
   updateDraft: (draft: Draft) => void;
   pending: boolean;
   starting: boolean;
-  start: (input: string, recordToolCalls: boolean, recordPerfetto: boolean) => Promise<string>;
+  start: (input: string, recordToolCalls: boolean, recordPerfetto: boolean) => Promise<Notice>;
 }) {
   const load = useCallback((signal: AbortSignal) => api<Preparation>(flowPath(sha), { signal }), [api, sha]);
   const resource = useResource(load, pollPreparation);
   const [changing, setChanging] = useState(0);
-  const [error, setError] = useState("");
+  const [error, setError] = useNotice();
   const [validation, setValidation] = useState(false);
   const [recordToolCalls, setRecordToolCalls] = useState(false);
   const [recordPerfetto, setRecordPerfetto] = useState(false);
@@ -307,46 +315,46 @@ export function Prepare({
     setError("");
     setValidation(true);
     if (fields?.some((field) => fieldError(field, draft.fields.get(field.key) ?? ""))) {
-      setError("Check the highlighted input fields.");
+      setError(notice("input.check"));
       return;
     }
     if (!fields && input && !draft.text.trim()) {
-      setError("Enter text for this flow.");
+      setError(notice("input.textRequired"));
       return;
     }
     const raw = exactInput();
     if (new TextEncoder().encode(raw).byteLength > 65536) {
-      setError("Shorten the input to at most 64 KiB.");
+      setError(notice("input.size"));
       return;
     }
     setError(await start(raw, recordToolCalls, traceAllowed && recordPerfetto));
   }
 
   return <>
-    <a className="back" href="#">← Flow library</a>
-    {resource.loading && !preparation && <p role="status">Loading flow…</p>}
+    <a className="back" href="#"><span aria-hidden="true" className="back-arrow">←</span> {t("library.title")}</a>
+    {resource.loading && !preparation && <p role="status">{t("input.loading")}</p>}
     {resource.error && <ReadFailure text={resource.error} retry={resource.refresh} />}
     {preparation && <>
       <PageTitle
         title={preparation.flow.title}
         description={preparation.flow.description}
-        actions={<a className="button secondary" href={inspectHref(sha)}>Inspect flow</a>}
+        actions={<a className="button secondary" href={inspectHref(sha)}>{t("inspect.title")}</a>}
       />
       <div className="prepare-grid">
         <form className="panel input-panel form-stack" noValidate onSubmit={submit}>
-          <h2>{fields ? input?.label || "Flow input" : "Flow input"}</h2>
+          <h2>{fields ? input?.label || t("input.title") : t("input.title")}</h2>
           {fields ? fields.map((field) => {
             const value = draft.fields.get(field.key) ?? "";
             const problem = validation ? fieldError(field, value) : "";
             const update = (value: string) => updateDraft({ ...draft, fields: new Map(draft.fields).set(field.key, value) });
             return <label key={field.key}>
               <span>{field.label}{field.required && <span className="required" aria-hidden="true"> *</span>}</span>
-              {field.kind === "text" && field.maxLength > 250 ? <textarea
+              {field.kind === "text" && field.maxLength > 250 ? <textarea dir="auto"
                 rows={4} value={value} required={field.required} placeholder={field.placeholder}
                 aria-invalid={!!problem} aria-describedby={problem ? `input-help-${field.key}` : undefined}
                 disabled={starting} onChange={(event) => update(event.target.value)}
               /> : <input
-                type="text" inputMode={field.kind === "url" ? "url" : "text"}
+                type="text" dir={field.kind === "url" ? "ltr" : "auto"} inputMode={field.kind === "url" ? "url" : "text"}
                 value={value} required={field.required} placeholder={field.placeholder}
                 aria-invalid={!!problem} aria-describedby={problem ? `input-help-${field.key}` : undefined}
                 disabled={starting} onChange={(event) => update(event.target.value)}
@@ -354,58 +362,57 @@ export function Prepare({
               {problem && <span id={`input-help-${field.key}`} className="error-text">{problem}</span>}
             </label>;
           }) : <label>
-            {input?.label || "Text"}
-            <textarea
+            {input?.label || t("input.text")}
+            <textarea dir="auto"
               rows={8} placeholder={input?.placeholder} value={draft.text} required={!!input}
               disabled={starting} onChange={(event) => updateDraft({ ...draft, text: event.target.value })}
             />
           </label>}
           {error && <Problem>{error}</Problem>}
           <div className="start-area">
-            {pending && !starting && <p className="notice">A previous Start needs review. <a href="#history">Open run history</a></p>}
+            {pending && !starting && <p className="notice">{t("input.review")} <a href="#history">{t("input.history")}</a></p>}
             {!preparation.canStart && preparation.blockers.length > 0 && <div className="muted">
-              <p>Before starting</p>
-              <ul className="blockers">{preparation.blockers.map((blocker, index) => <li key={index}>{blocker}</li>)}</ul>
+              <p>{t("input.before")}</p>
+              <ul className="blockers">{preparation.blockers.map((blocker, index) => <li key={index}>{hostStatus(blocker)}</li>)}</ul>
             </div>}
             <label className="recording-choice">
               <input type="checkbox" checked={recordToolCalls} disabled={starting || pending}
                 aria-describedby="recording-storage" onChange={(event) => setRecordToolCalls(event.target.checked)}
               />
-              <span>Save tool calls for replay</span>
+              <span>{t("input.saveTools")}</span>
             </label>
             <p className="muted" id="recording-storage">
-              Keeps tool arguments, results and artifacts in this run’s local files. They can contain private data.
+              {t("input.toolsWarning")}
             </p>
             {traceAllowed && <>
               <label className="recording-choice">
                 <input type="checkbox" checked={recordPerfetto} disabled={starting || pending}
                   aria-describedby="perfetto-storage" onChange={(event) => setRecordPerfetto(event.target.checked)}
                 />
-                <span>Record a Perfetto trace</span>
+                <span>{t("input.trace")}</span>
               </label>
               <p className="muted" id="perfetto-storage">
-                Saves step IDs, tool names and timings on this computer, up to 96 MiB per worker.
-                Recording continues on Resume. Download the trace from History.
+                {t("input.traceWarning")}
               </p>
             </>}
             <div className="actions">
-              <button disabled={!ready || pending || starting}>{starting ? "Starting…" : "Start run"}</button>
-              {ready && !starting && !pending && <span className="muted">Ready to run</span>}
+              <button disabled={!ready || pending || starting}>{starting ? t("input.starting") : t("input.start")}</button>
+              {ready && !starting && !pending && <span className="muted">{t("input.ready")}</span>}
             </div>
           </div>
         </form>
         <div className="panel-stack">
           <Models api={api} sha={sha} models={preparation.models} refresh={resource.refresh} setChanging={markChanging} />
           {preparation.connections.length > 0 && <section className="panel" aria-labelledby="connections-heading">
-            <h2 id="connections-heading">Service connections</h2>
+            <h2 id="connections-heading">{t("connection.title")}</h2>
             <ul className="requirements">{preparation.connections.map((connection) => {
               const defaults = preparation.flow.setup?.connections[connection.name];
               if (defaults?.auth === "anonymous") return <li key={connection.name}>
                 <div className="requirement-heading">
-                  <strong>{connection.name}</strong>
-                  <span className="pill ready">No sign-in required</span>
+                  <strong dir="auto">{connection.name}</strong>
+                  <span className="pill ready">{t("connection.public")}</span>
                 </div>
-                <p className="subtle">{connection.url}</p>
+                <p className="subtle" dir="ltr">{connection.url}</p>
               </li>;
               return <Connection
                 key={connection.name} api={api} connection={connection} defaults={defaults}

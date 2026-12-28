@@ -1,3 +1,4 @@
+import { t, useLanguage, current } from "./i18n";
 import { useMemo, useEffect, useCallback } from "react";
 import {
   ReactFlow,
@@ -55,11 +56,12 @@ function FlowCard({ data }: NodeProps) {
       />
       {Boolean(data.boundary) && (
         <span className="flow-card-eyebrow">
-          Outside phase · {data.authored ? "open node ↗" : "unresolved target"}
+          {t("graph.outside")} ·{" "}
+          {data.authored ? t("graph.open") + " ↗" : t("graph.unresolved")}
         </span>
       )}
       {!data.authored && !data.boundary && (
-        <span className="flow-card-eyebrow">Directive / subflow reference</span>
+        <span className="flow-card-eyebrow">{t("graph.reference")}</span>
       )}
       <span className="flow-card-label">{String(data.label)}</span>
     </div>
@@ -118,10 +120,14 @@ function ViewportControls({ bounds, focus }: { bounds: Rect; focus: Rect }) {
   }, [bounds, focus, width, height, setViewport]);
   return (
     <>
-      <Panel position="top-left" className="graph-view-actions">
-        <button onClick={fit}>Fit graph</button>
-        <button onClick={read}>Read selected node</button>
-        <span>Drag to pan · Scroll to zoom</span>
+      <Panel
+        position="top-left"
+        className="graph-view-actions"
+        dir={current().dir}
+      >
+        <button onClick={fit}>{t("graph.fit")}</button>
+        <button onClick={read}>{t("graph.read")}</button>
+        <span>{t("graph.move")}</span>
       </Panel>
       <Controls showInteractive={false} showFitView={false} />
       <MiniMap
@@ -136,7 +142,7 @@ function ViewportControls({ bounds, focus }: { bounds: Rect; focus: Rect }) {
               : "var(--outline)"
         }
         maskColor="var(--minimap-mask)"
-        ariaLabel="Graph overview"
+        ariaLabel={t("graph.overview")}
       />
     </>
   );
@@ -155,9 +161,10 @@ export default function Graph({
   select: (id: string) => void;
   selected?: string;
 }) {
+  const language = useLanguage();
   const graph = useMemo(
     () => layoutGraph(plan, registry, visible),
-    [plan, registry, visible],
+    [plan, registry, visible, language],
   );
   const focus = useMemo(() => {
     const node =
@@ -175,7 +182,7 @@ export default function Graph({
         ...node,
         selected: node.data.sourceId === selected,
         data: { ...node.data, activate: () => select(node.data.sourceId) },
-        ariaLabel: `${node.data.boundary ? "Outside phase: " : ""}${node.data.label}`,
+        ariaLabel: `${node.data.boundary ? t("graph.outside") + ": " : ""}${node.data.label}`,
         focusable: false,
       })),
     [graph, selected, select],
@@ -184,6 +191,10 @@ export default function Graph({
     () =>
       graph.edges.map((edge) => ({
         ...edge,
+        ariaLabel: t("graph.connection", {
+          source: edge.data.original.source,
+          target: edge.data.original.target,
+        }),
         markerEnd: {
           type: MarkerType.ArrowClosed,
           color: colors[edge.data.kind],
@@ -211,35 +222,43 @@ export default function Graph({
   );
   return (
     <div className="flow-graph">
-      <div className="graph-legend" aria-label="Graph legend">
+      <div className="graph-legend" aria-label={t("graph.legend")}>
         <span>
-          <b>→</b> Left to right
+          <b>→</b> {t("graph.direction")}
         </span>
-        <span className="legend-transition">━ Transition</span>
-        <span className="legend-route">━ Route</span>
-        <span className="legend-recovery">┄ Error / limit / retry</span>
-        <span className="legend-return">┈ Resume / loop / call</span>
+        <span className="legend-transition">━ {t("graph.transition")}</span>
+        <span className="legend-route">━ {t("graph.route")}</span>
+        <span className="legend-recovery">┄ {t("graph.error")}</span>
+        <span className="legend-return">┈ {t("graph.resume")}</span>
       </div>
       <p className="graph-context">
-        Body/between references return to their caller. Select an outside-phase
-        node to inspect it.
+        {t("graph.context")}
         {graph.omittedConnections > 0 && (
           <strong>
             {" "}
-            {graph.omittedConnections} adjacent connections omitted at the 40
-            boundary-node limit; use All nodes.
+            {t("graph.omitted", { count: graph.omittedConnections })}
           </strong>
         )}
         {graph.elsewhereConnections > 0 && (
           <span>
             {" "}
-            {graph.elsewhereConnections} connections elsewhere in this flow; use
-            All nodes.
+            {t("graph.elsewhere", { count: graph.elsewhereConnections })}
           </span>
         )}
       </p>
-      <div className="graph-canvas">
+      {/* Graph coordinates and handles follow the authored left-to-right layout. */}
+      <div className="graph-canvas" dir="ltr">
         <ReactFlow
+          ariaLabelConfig={{
+            "controls.ariaLabel": t("graph.controls"),
+            "controls.zoomIn.ariaLabel": t("graph.zoomIn"),
+            "controls.zoomOut.ariaLabel": t("graph.zoomOut"),
+            "node.a11yDescription.default": t("graph.nodeHint"),
+            "node.a11yDescription.keyboardDisabled": t("graph.nodeHint"),
+            "edge.a11yDescription.default": t("graph.edgeHint"),
+            "minimap.ariaLabel": t("graph.overview"),
+            "handle.ariaLabel": t("graph.handle"),
+          }}
           key={JSON.stringify([plan.id, visible])}
           nodes={nodes}
           edges={edges}

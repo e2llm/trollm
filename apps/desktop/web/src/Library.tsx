@@ -1,3 +1,4 @@
+import { useNotice, t } from "./i18n";
 import { useCallback, useState, type FormEvent } from "react";
 import { flowPath, json, message, type Revision, type Api, type Flow, type Run } from "./api";
 import { flowHref, PageTitle, Problem, ReadFailure, runHref, runLabel, useResource } from "./common";
@@ -6,7 +7,7 @@ import type { PendingStart } from "./session";
 export function Library({ flows, revisions, api, refresh }: {
   flows: Flow[]; revisions: Revision[]; api: Api; refresh: () => void;
 }) {
-  const [error, setError] = useState("");
+  const [error, setError] = useNotice();
   const [saving, setSaving] = useState(false);
   async function activate(revision: Revision) {
     setSaving(true);
@@ -28,9 +29,9 @@ export function Library({ flows, revisions, api, refresh }: {
 
   return <>
     <PageTitle
-      title="Flow library"
-      description="Choose a flow, prepare its inputs, and follow it through to a report."
-      actions={<a className="button secondary" href="#import">Import flow</a>}
+      title={t("library.title")}
+      description={t("library.description")}
+      actions={<a className="button secondary" href="#import">{t("library.import")}</a>}
     />
     {error && <p role="alert">{error}</p>}
     {sorted.length ? (
@@ -38,35 +39,35 @@ export function Library({ flows, revisions, api, refresh }: {
         {sorted.map((flow) => (
           <li className={`panel flow-card${flow.id === "text-summary" ? " featured" : ""}`} key={flow.sha256}>
             <div>
-              <h2><a href={flowHref(flow.sha256)}>{flow.title}</a></h2>
-              {flow.description && <p>{flow.description}</p>}
+              <h2 dir="auto"><a href={flowHref(flow.sha256)}>{flow.title}</a></h2>
+              {flow.description && <p dir="auto">{flow.description}</p>}
             </div>
             {choices.get(flow.sha256)?.active && <details>
-              <summary>Installed revisions</summary>
-              <p>Choose which revision opens from the library. Saved runs keep their original revision.</p>
+              <summary>{t("library.revisions")}</summary>
+              <p>{t("library.revisionHint")}</p>
               {revisions.filter((r) => r.flowId === flow.id).sort((a, b) => b.version - a.version).map((r) =>
                 <div key={r.flowSha256} className="revision-choice">
-                  <a href={flowHref(r.flowSha256)}>{flows.find((f) => f.sha256 === r.flowSha256)?.title} · v{r.version} · {r.installationSha256.slice(0, 12)}</a>
-                  {r.active ? <strong>Active</strong> :
-                    <button className="secondary" disabled={saving} onClick={() => void activate(r)}>Make active</button>}
+                  <a dir="auto" href={flowHref(r.flowSha256)}>{flows.find((f) => f.sha256 === r.flowSha256)?.title} · v{r.version} · {r.installationSha256.slice(0, 12)}</a>
+                  {r.active ? <strong>{t("library.active")}</strong> :
+                    <button className="secondary" disabled={saving} onClick={() => void activate(r)}>{t("library.activate")}</button>}
                 </div>)}
             </details>}
             <div className="card-footer">
-              {flow.version && <span>Version {flow.version}</span>}
-              <a className="button secondary" href={flowHref(flow.sha256)} aria-label={`Open ${flow.title}`}>
-                Open flow <span aria-hidden="true">↗</span>
+              {flow.version && <span>{t("library.version", { version: flow.version })}</span>}
+              <a className="button secondary" href={flowHref(flow.sha256)} aria-label={t("library.open", { name: flow.title })}>
+                {t("library.openFlow")} <span aria-hidden="true">↗</span>
               </a>
             </div>
           </li>
         ))}
       </ul>
-    ) : <div className="panel"><p>Your library is empty. Import a flow bundle to get started.</p></div>}
+    ) : <div className="panel"><p>{t("library.empty")}</p></div>}
   </>;
 }
 
 export function ImportFlow({ api, installed }: { api: Api; installed: (flow: Flow) => void }) {
   const [file, setFile] = useState<File>();
-  const [error, setError] = useState("");
+  const [error, setError] = useNotice();
   const [busy, setBusy] = useState(false);
 
   async function submit(event: FormEvent) {
@@ -89,15 +90,15 @@ export function ImportFlow({ api, installed }: { api: Api; installed: (flow: Flo
   }
 
   return <>
-    <a className="back" href="#">← Flow library</a>
-    <PageTitle title="Import a flow" description="Add an uncompressed .tar flow bundle to your library." />
+    <a className="back" href="#"><span aria-hidden="true" className="back-arrow">←</span> {t("library.title")}</a>
+    <PageTitle title={t("import.title")} description={t("import.description")} />
     <form onSubmit={submit} className="panel form-stack narrow">
-      <p className="muted">Choose a bundle from an author you trust. A flow can use its granted tools to read or change data on connected services.</p>
-      <label>Flow bundle
+      <p className="muted">{t("import.trust")}</p>
+      <label>{t("import.bundle")}
         <input type="file" accept=".tar,application/x-tar" required disabled={busy} onChange={(event) => setFile(event.target.files?.[0])} />
       </label>
       {error && <Problem>{error}</Problem>}
-      <div className="actions"><button disabled={!file || busy}>{busy ? "Importing…" : "Import bundle"}</button></div>
+      <div className="actions"><button disabled={!file || busy}>{busy ? t("import.importing") : t("import.import")}</button></div>
     </form>
   </>;
 }
@@ -120,29 +121,29 @@ export function History({
   const [confirm, setConfirm] = useState(false);
 
   return <>
-    <PageTitle title="Run history" description="Open a saved run to read its progress or report." />
+    <PageTitle title={t("history.title")} description={t("history.description")} />
     {pending && <section className="notice" aria-labelledby="start-review">
-      <h2 id="start-review">Start could not be confirmed</h2>
-      <p>Review the recent runs below before starting again. The previous request may already have started a run.</p>
+      <h2 id="start-review">{t("history.unconfirmed")}</h2>
+      <p>{t("history.review")}</p>
       {confirm ? <>
-        <p>If you start another run, it could repeat actions from the earlier run. Continue only once you have checked its outcome.</p>
+        <p>{t("history.mayRepeat")}</p>
         <div className="actions">
-          <button type="button" className="secondary" disabled={!history.value || !!history.error} onClick={clearPending}>Allow new starts</button>
-          <button type="button" className="quiet" onClick={() => setConfirm(false)}>Keep blocked</button>
+          <button type="button" className="secondary" disabled={!history.value || !!history.error} onClick={clearPending}>{t("history.allow")}</button>
+          <button type="button" className="quiet" onClick={() => setConfirm(false)}>{t("history.block")}</button>
         </div>
-      </> : <button type="button" className="secondary" disabled={!history.value || !!history.error} onClick={() => setConfirm(true)}>I reviewed the history</button>}
+      </> : <button type="button" className="secondary" disabled={!history.value || !!history.error} onClick={() => setConfirm(true)}>{t("history.reviewed")}</button>}
     </section>}
-    {history.loading && <p role="status">Loading runs…</p>}
+    {history.loading && <p role="status">{t("history.loading")}</p>}
     {history.error && <ReadFailure text={history.error} retry={history.refresh} />}
     {history.value && (history.value.runs.length ? (
       <ul className="panel rows">
         {history.value.runs.map((run) => (
           <li key={run.id} className="list-row">
-            <a href={runHref(run.id)}>{flows.find((flow) => flow.sha256 === run.flowSha256)?.title ?? "Saved run"}</a>
+            <a dir="auto" href={runHref(run.id)}>{flows.find((flow) => flow.sha256 === run.flowSha256)?.title ?? t("history.saved")}</a>
             <span className={`pill ${run.phase}`}>{runLabel(run)}</span>
           </li>
         ))}
       </ul>
-    ) : <div className="panel"><p>No saved runs yet.</p></div>)}
+    ) : <div className="panel"><p>{t("history.empty")}</p></div>)}
   </>;
 }

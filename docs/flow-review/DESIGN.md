@@ -32,7 +32,7 @@ or create a document-length scrolling page.
 - Graph: auto-layout the current phase/subflow left to right, with fit/zoom/search.
   Open the phase containing the entry step when authored phases are available.
   Begin at readable scale around the selected/entry node; explicit Fit graph
-  provides the full overview, while Read selected node restores readable focus.
+  provides the full overview, and **Focus on selected node** makes the chosen step readable.
   A minimap and panning make longer paths navigable without microscopic labels.
   Each task card shows its execution mode. Model tasks list their granted tools.
   A direct tool task displays its fully bound call. Label verified, route, error, iteration, pause and resume

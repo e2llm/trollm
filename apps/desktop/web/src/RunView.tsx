@@ -1,3 +1,4 @@
+import { useNotice, notice, t } from "./i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { json, message, runPath, type Api, type PerfettoInfo, type Run, type RunEvent, type RunUpdates } from "./api";
 import { PageTitle, Problem, ReadFailure, runLabel, useResource } from "./common";
@@ -36,9 +37,9 @@ export function RunView({ api, id, title }: { api: Api; id: string; title: (sha:
   const page = useResource(load, pollRun);
   const [sending, setSending] = useState<Action>();
   const [waiting, setWaiting] = useState<Action>();
-  const [error, setError] = useState("");
+  const [error, setError] = useNotice();
   const [confirmCancel, setConfirmCancel] = useState(false);
-  const [copy, setCopy] = useState("");
+  const [copy, setCopy] = useNotice();
   const observation = page.value;
   const run = observation?.run;
   const terminal = run?.phase === "succeeded" || run?.phase === "failed";
@@ -73,9 +74,9 @@ export function RunView({ api, id, title }: { api: Api; id: string; title: (sha:
     if (!run?.report) return;
     try {
       await navigator.clipboard.writeText(run.report);
-      setCopy("Report copied.");
+      setCopy(notice("run.copied"));
     } catch {
-      setCopy("Clipboard access is unavailable. You can select and copy the report text.");
+      setCopy(notice("run.clipboard"));
     }
   }
 
@@ -85,37 +86,37 @@ export function RunView({ api, id, title }: { api: Api; id: string; title: (sha:
   const canCancel = !!run?.workerActive && (run.phase === "running" || run.phase === "paused");
 
   return <>
-    <a className="back" href="#history">← Run history</a>
-    {page.loading && !run && <p role="status">Loading run…</p>}
+    <a className="back" href="#history"><span aria-hidden="true" className="back-arrow">←</span> {t("history.title")}</a>
+    {page.loading && !run && <p role="status">{t("run.loading")}</p>}
     {page.error && <ReadFailure text={page.error} retry={page.refresh} />}
     {observation && run && <>
       <PageTitle title={title(run.flowSha256)} actions={<span className={`pill ${run.phase}`} role="status">{runLabel(run)}</span>} />
       {run.report && <section className="panel report-panel" aria-labelledby="report-heading">
         <div className="section-heading">
-          <h2 id="report-heading">Run report</h2>
-          <button className="secondary compact" onClick={() => void copyReport()}>Copy report</button>
+          <h2 id="report-heading">{t("run.report")}</h2>
+          <button className="secondary compact" onClick={() => void copyReport()}>{t("run.copy")}</button>
         </div>
-        <div className="report-text">{run.report}</div>
+        <div className="report-text" dir="auto">{run.report}</div>
         <div className="subtle" role="status">{copy}</div>
       </section>}
-      {run.phase === "succeeded" && !run.report && <p className="notice">The run finished without a saved report.</p>}
+      {run.phase === "succeeded" && !run.report && <p className="notice">{t("run.noReport")}</p>}
       {(!terminal || canResume) && <section className="panel" aria-labelledby="progress-heading">
-        <h2 id="progress-heading">Run progress</h2>
-        <div role="status" className="run-status">
+        <h2 id="progress-heading">{t("run.progress")}</h2>
+        <div role="status" dir="auto" className="run-status">
           {run.activity || statusText(run.phase)}
         </div>
-        {waiting === "pause" && <p className="muted" role="status">Pause requested. The run will pause at its next safe point.</p>}
-        {waiting === "cancel" && <p className="muted" role="status">Cancellation requested. The run is stopping.</p>}
+        {waiting === "pause" && <p className="muted" role="status">{t("run.pausing")}</p>}
+        {waiting === "cancel" && <p className="muted" role="status">{t("run.cancelling")}</p>}
         <div className="actions">
-          {canPause && <button className="secondary" disabled={disabled || !!waiting} onClick={() => void act("pause")}>Pause run</button>}
-          {canResume && <button disabled={disabled || !!waiting} onClick={() => void act("resume")}>Resume run</button>}
-          {canCancel && !confirmCancel && <button className="quiet" disabled={disabled || waiting === "cancel"} onClick={() => setConfirmCancel(true)}>Cancel run…</button>}
+          {canPause && <button className="secondary" disabled={disabled || !!waiting} onClick={() => void act("pause")}>{t("run.pause")}</button>}
+          {canResume && <button disabled={disabled || !!waiting} onClick={() => void act("resume")}>{t("run.resume")}</button>}
+          {canCancel && !confirmCancel && <button className="quiet" disabled={disabled || waiting === "cancel"} onClick={() => setConfirmCancel(true)}>{t("run.cancelPrompt")}</button>}
         </div>
         {confirmCancel && <div className="notice">
-          <p>Stop this run? Any changes already made in connected services will remain.</p>
+          <p>{t("run.stop")}</p>
           <div className="actions">
-            <button className="danger" disabled={disabled} onClick={() => void act("cancel")}>Cancel run</button>
-            <button className="secondary" onClick={() => setConfirmCancel(false)}>Keep run</button>
+            <button className="danger" disabled={disabled} onClick={() => void act("cancel")}>{t("run.cancel")}</button>
+            <button className="secondary" onClick={() => setConfirmCancel(false)}>{t("run.keep")}</button>
           </div>
         </div>}
       </section>}
@@ -137,7 +138,7 @@ function PerfettoPanel({ api, id }: { api: Api; id: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const viewerAbort = useRef<AbortController | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useNotice();
   const download = useRef<AbortController | null>(null);
   useEffect(() => () => download.current?.abort(), []);
 
@@ -186,7 +187,7 @@ function PerfettoPanel({ api, id }: { api: Api; id: string }) {
       const blob = await response.blob();
       if (controller.signal.aborted) return;
       if (!blob.size) {
-        setError("The trace file was empty. Try exporting it again.");
+        setError(notice("trace.exportAgain"));
         return;
       }
       const link = document.createElement("a");
@@ -217,54 +218,54 @@ function PerfettoPanel({ api, id }: { api: Api; id: string }) {
   }
 
   const info = trace.value;
-  if (trace.error) return <ReadFailure text={`Trace information unavailable. ${trace.error}`} retry={trace.refresh} />;
+  if (trace.error) return <ReadFailure text={t("trace.infoError", { error: trace.error })} retry={trace.refresh} />;
   if (!info || info.active || (!info.workers && !info.unavailable)) return null;
   const partial = info.incompleteWorkers || info.droppedBoundaries || info.droppedPolls;
   const viewerUrl = viewerAddress(info.viewerUrl);
   const canEmbed = info.viewerEmbedded === true && viewerUrl?.pathname === "/perfetto/";
   return <section className="panel panel-stack" aria-labelledby="trace-heading">
     <div className="section-heading">
-      <h2 id="trace-heading">Perfetto trace</h2>
+      <h2 id="trace-heading">{t("trace.title")}</h2>
       <div className="actions">
         {info.workers > 0 && canEmbed && !viewer && <button className="secondary compact" disabled={busy || viewerBusy || trace.loading || confirmDelete}
-          onClick={() => { setError(""); setViewer(viewerUrl!.href); }}>View in Perfetto</button>}
+          onClick={() => { setError(""); setViewer(viewerUrl!.href); }}>{t("trace.view")}</button>}
         {info.workers > 0 && <button className="secondary compact" disabled={busy || viewerBusy || trace.loading || confirmDelete}
-          onClick={() => void saveTrace()}>Download Perfetto trace</button>}
+          onClick={() => void saveTrace()}>{t("trace.download")}</button>}
         {!confirmDelete && <button className="quiet compact" disabled={busy || viewerBusy || !!viewer || trace.loading}
-          onClick={() => setConfirmDelete(true)}>Delete trace…</button>}
+          onClick={() => setConfirmDelete(true)}>{t("trace.deletePrompt")}</button>}
       </div>
     </div>
     {info.workers > 0 && viewerUrl && <p className="muted">
-      {canEmbed && <>View in Perfetto passes the trace to the trusted viewer at {viewerUrl.href} in your browser. </>}
-      <a href={viewerUrl.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Open viewer separately</a>
-      {" to open a downloaded trace."}
+      {canEmbed && <>{t("trace.share", { url: viewerUrl.href })} </>}
+      <a href={viewerUrl.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{t("trace.separate")}</a>
+      {" "}{t("trace.openHint")}
     </p>}
     {viewer && <div className="perfetto-frame">
       <div className="section-heading">
-        <button className="secondary compact" onClick={closeViewer}>Close viewer</button>
-        {viewerBusy && <p role="status">Opening Perfetto and transferring trace…</p>}
+        <button className="secondary compact" onClick={closeViewer}>{t("trace.close")}</button>
+        {viewerBusy && <p role="status">{t("trace.opening")}</p>}
       </div>
       <iframe
         key={viewer}
         ref={frame}
-        title="Perfetto trace viewer"
+        title={t("trace.viewer")}
         src={embeddedViewerAddress(viewer)}
         sandbox="allow-scripts allow-same-origin"
         referrerPolicy="no-referrer"
       />
     </div>}
     {info.workers > 0 && <p className="muted">
-      Saved activity from {info.workers} {info.workers === 1 ? "worker" : "workers"}.
-      Open the .pftrace file in Perfetto to inspect the timeline.
+      {t("trace.workers", { count: info.workers })} · {t("trace.inspect")}
     </p>}
-    {info.unavailable && <p className="notice">Some trace data could not be recorded or read.</p>}
-    {!!partial && <p className="notice">Partial trace · Incomplete workers {info.incompleteWorkers}
-      {" · "}Known dropped events {info.droppedBoundaries} · Missed polls {info.droppedPolls}</p>}
+    {info.unavailable && <p className="notice">{t("trace.unavailable")}</p>}
+    {!!partial && <p className="notice">{t("trace.partial", {
+      incomplete: info.incompleteWorkers, dropped: info.droppedBoundaries, missed: info.droppedPolls,
+    })}</p>}
     {confirmDelete && <div className="notice">
-      <p>Delete this run’s local trace data and stop recording on future resumes?</p>
+      <p>{t("trace.remove")}</p>
       <div className="actions">
-        <button className="danger" disabled={busy} onClick={() => void deleteTrace()}>Delete trace</button>
-        <button className="secondary" disabled={busy} onClick={() => setConfirmDelete(false)}>Keep trace</button>
+        <button className="danger" disabled={busy} onClick={() => void deleteTrace()}>{t("trace.delete")}</button>
+        <button className="secondary" disabled={busy} onClick={() => setConfirmDelete(false)}>{t("trace.keep")}</button>
       </div>
     </div>}
     {error && <Problem>{error}</Problem>}
@@ -273,20 +274,20 @@ function PerfettoPanel({ api, id }: { api: Api; id: string }) {
 
 function statusText(phase: Run["phase"]) {
   switch (phase) {
-    case "interrupted": return "The run stopped before it finished.";
-    case "paused": return "The run is paused.";
-    case "failed": return "Saved progress is available.";
-    default: return "The run is in progress.";
+    case "interrupted": return t("run.stopped");
+    case "paused": return t("run.pausedHint");
+    case "failed": return t("run.progressSaved");
+    default: return t("run.inProgress");
   }
 }
 
 function Activity({ events, omitted, more }: { events: RunEvent[]; omitted: number; more: boolean }) {
   return <details className="panel activity">
-    <summary>Technical activity</summary>
-    {omitted > 0 && <p className="muted">Earlier activity is omitted from this view.</p>}
+    <summary>{t("run.activity")}</summary>
+    {omitted > 0 && <p className="muted">{t("run.omitted")}</p>}
     {events.length > 0 ? <ol className="event-list">
       {events.map((event) => <li key={event.seq}><span>{event.type}</span><span>{event.text}</span></li>)}
-    </ol> : <p className="muted">No activity has been recorded yet.</p>}
-    {more && <p className="muted" role="status">Reading saved activity…</p>}
+    </ol> : <p className="muted">{t("run.noActivity")}</p>}
+    {more && <p className="muted" role="status">{t("run.reading")}</p>}
   </details>;
 }

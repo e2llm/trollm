@@ -51,8 +51,9 @@ internal fun ShareIntakeDialog(
                             TextButton(onClick = { onSelect(target) }) {
                                 Column {
                                     Text(target.setup.title)
-                                    if (matches.count { it.setup.title == target.setup.title } > 1) {
-                                        Text(nativeString(R.string.version_value_value, target.flow.version, target.flow.sha256.take(12)),
+                                    val duplicate = matches.count { it.setup.title == target.setup.title } > 1
+                                    target.revisionPrefix(duplicate)?.let { prefix ->
+                                        Text(nativeString(R.string.version_value_value, target.flow.version, prefix),
                                             style = MaterialTheme.typography.bodySmall)
                                     }
                                     if (target.usesRemote) {

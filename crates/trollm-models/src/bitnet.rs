@@ -37,9 +37,19 @@ impl BitNetSlot {
         options: LlamaCppOptions,
         sha256: &str,
     ) -> Result<Self> {
+        Self::from_verified_file_with_control(path, ctx, options, sha256, None)
+    }
+
+    pub fn from_verified_file_with_control(
+        path: &Path,
+        ctx: u32,
+        options: LlamaCppOptions,
+        sha256: &str,
+        control: Option<crate::ModelLoadControl>,
+    ) -> Result<Self> {
         ModelEngine::BitNet.validate_asset(sha256, ctx, Some(path.metadata()?.len()))?;
         Ok(Self {
-            inner: LlamaCppSlot::load(path, ctx, options, ModelEngine::BitNet)?,
+            inner: LlamaCppSlot::load(path, ctx, options, ModelEngine::BitNet, control)?,
         })
     }
 

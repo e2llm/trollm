@@ -19,7 +19,12 @@ async function load(url: string) {
 let instance: Promise<Exports> | undefined;
 self.onmessage = async ({ data }) => {
   try {
-    const wasm = await (instance ??= load(data.module));
+    // Concurrent requests share a single load. A failed first fetch must
+    // leave the next user action free to try again in this same worker.
+    const wasm = await (instance ??= load(data.module).catch((error) => {
+      instance = undefined;
+      throw error;
+    }));
     const input = new TextEncoder().encode(JSON.stringify(data.request));
     const ptr = wasm.request_buffer(input.length);
     if (!ptr)

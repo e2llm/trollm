@@ -10,6 +10,16 @@ Perfetto UI. To move a revision from the browser, download its file or
 [set up Send to phone](../../docs/PERSONAL-PAIRING.md) on a dedicated
 HTTPS installation. Publishing a revision requires explicit owner approval.
 
+Use the globe button in the browser header to choose one of 29 languages.
+English opens by default. The first menu option suggests a matching browser
+language. The browser remembers your selection when storage is available.
+The editor on Camp also follows the language you selected in Camp or the
+manuals. The editor inside the Android app follows the app language.
+
+Changing the interface language preserves the current draft, comments,
+prompts, package contents and original diagnostics. The bundled Perfetto
+viewer keeps its upstream interface.
+
 ## Review a flow
 
 ![A flow graph with the selected step's instructions open in the inspector](../../docs/screenshots/flow-review.png)
@@ -20,15 +30,16 @@ the two numbers come from and which calculator operation the runtime will
 call. You can explore a package and leave comments without downloading a
 model, signing in to MCP or starting any of its tools.
 
-Use a desktop window at least 1180 pixels wide. Pick a phase on the left,
-follow the arrows in the graph, and read the selected step on the right.
-**Fit graph** shows the whole route. **Read selected node** brings the
+Pick a phase, follow the arrows in the graph and read the selected step in
+the inspector. Windows at least 1180 pixels wide show these three panes side
+by side. On a smaller screen, scroll down to the graph and then the inspector.
+**Fit graph** shows the whole route. **Focus on selected node** brings the
 instructions back into view. For a review, use **Feedback** to collect
 comments for the author, then load the next package and open **Changes**
 to compare revisions. Run the flow in the Android or desktop app when
 you're ready. [Viewer design and package contracts](../../docs/flow-review/README.md)
 
-The 2.2.0 viewer uses the same pink mascot and board colors as the Android
+The viewer uses the same pink mascot and board colors as the Android
 app. Choose **System**, **Light** or **Dark** in the header. The browser
 remembers this color preference independently of the desktop app.
 For a timeline of what happened during execution, open the corresponding
@@ -94,7 +105,7 @@ in this mode to the selected host. Check the address before opening files.
    registries exist, choose the intended pair.
 2. Use the phase navigation and graph. Unassigned nodes remain available. Inspect
    transitions, tool grants, limits, recovery and prompts where behavior matters.
-   Details open on the right without moving the canvas. Package information and
+   Details open in the inspector. Package information and
    validation/root selection live in the Package tab. A valid package does not
    establish accurate model output.
 3. Attach comments to the relevant phase, node, task, file or field in Feedback. Export

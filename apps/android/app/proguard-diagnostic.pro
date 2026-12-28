@@ -1,4 +1,7 @@
-# JNA and UniFFI refer to names/fields at the native ABI boundary.
+# Shared by the diagnostic and optimized ordinary releases. JNA looks up
+# native entry points, callbacks and Structure fields by their exact names.
+# The generated UniFFI interface and these annotations belong to that ABI.
+-keepattributes RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,AnnotationDefault
 -keep class com.sun.jna.** { *; }
 -keep class uniffi.trollm_uniffi.** { *; }
 

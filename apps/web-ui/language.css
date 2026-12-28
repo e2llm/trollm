@@ -1,0 +1,70 @@
+/* Keep the globe and native names readable in either theme and text direction. */
+header .language-picker {
+  position: relative;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  flex: none;
+  color: #fff5f9;
+  font: 600 0.9rem/1.45 system-ui, sans-serif;
+}
+header .language-picker > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  padding: 0.38rem 0.65rem;
+  border: 1px solid #aa8f9f;
+  color: inherit;
+  list-style: none;
+  cursor: pointer;
+}
+.language-picker > summary::-webkit-details-marker { display: none; }
+.language-picker > summary:hover,
+.language-picker[open] > summary { background: #493142; }
+.language-picker summary:focus-visible { outline-color: #daff79; }
+.language-options {
+  position: absolute;
+  z-index: 20;
+  inset-inline-end: 0;
+  inset-block-start: calc(100% + 0.45rem);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(29rem, 100vw - 2rem);
+  max-height: min(60dvh, 32rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: #241824;
+  padding: 0.45rem;
+  border: 1px solid #aa8f9f;
+  box-shadow: 0 6px 20px #0004;
+}
+header .language-options button[data-language-choice] {
+  display: block;
+  background: transparent;
+  border: 1px solid transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0.5rem;
+  height: auto;
+  min-height: 44px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.language-options button::before, .language-options button::after { content: none; }
+header .language-options button[data-language-choice]:hover { background: #493142; }
+header .language-options button[aria-current] { color: #daff79; border-color: #daff79; }
+header .language-options button:focus-visible { outline: 2px solid #ff82bc; outline-offset: -3px; }
+@media (max-width: 60rem) {
+  .language-picker > summary bdi { display: none; }
+  .language-options {
+    position: fixed;
+    inset: 5.5rem 1rem auto;
+    margin: auto;
+    width: min(29rem, 100% - 2rem);
+    max-height: min(65dvh, 100dvh - 7rem);
+  }
+}
+@media (max-width: 24rem) {
+  .language-options { grid-template-columns: minmax(0, 1fr); }
+}

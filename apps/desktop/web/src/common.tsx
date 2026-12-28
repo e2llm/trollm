@@ -1,3 +1,4 @@
+import { useNotice, t } from "./i18n";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { message, type Run } from "./api";
 
@@ -6,7 +7,7 @@ export function useResource<T>(
   poll?: (value: T) => number | false,
 ) {
   const [value, setValue] = useState<T>();
-  const [error, setError] = useState("");
+  const [error, setError] = useNotice();
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => {
@@ -52,7 +53,7 @@ export function Problem({ children }: { children: ReactNode }) {
 export function ReadFailure({ text, retry }: { text: string; retry: () => void }) {
   return <div className="notice problem">
     <p role="alert">{text}</p>
-    <button type="button" className="quiet" onClick={retry}>Refresh</button>
+    <button type="button" className="quiet" onClick={retry}>{t("ui.refresh")}</button>
   </div>;
 }
 
@@ -68,8 +69,8 @@ export function PageTitle({
   return (
     <div className="page-title">
       <div>
-        <h1>{title}</h1>
-        {description && <p>{description}</p>}
+        <h1 dir="auto">{title}</h1>
+        {description && <p dir="auto">{description}</p>}
       </div>
       {actions && <div className="actions">{actions}</div>}
     </div>
@@ -78,11 +79,11 @@ export function PageTitle({
 
 export function runLabel(run: Run) {
   switch (run.phase) {
-    case "running": return "Running";
-    case "paused": return "Paused";
-    case "interrupted": return "Interrupted";
-    case "succeeded": return "Completed";
-    case "failed": return run.error === "Cancelled." ? "Cancelled" : "Failed";
+    case "running": return t("run.running");
+    case "paused": return t("run.paused");
+    case "interrupted": return t("run.interrupted");
+    case "succeeded": return t("run.completed");
+    case "failed": return run.error === "Cancelled." ? t("run.cancelled") : t("run.failed");
   }
 }
 

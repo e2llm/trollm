@@ -72,5 +72,34 @@ class SummaryMeasurements(unittest.TestCase):
                 self.check(dict(self.doc, attempts=bad))
 
 
+class SummaryMeasurementsV2(SummaryMeasurements):
+    def setUp(self):
+        super().setUp()
+        self.legacy = self.validator
+        schema = read(ROOT / "schemas/summary-measurements.v2.schema.json")
+        Draft202012Validator.check_schema(schema)
+        self.validator = Draft202012Validator(schema)
+        self.doc = read(ROOT / "schemas/fixtures/summary-measurements.v2.json")
+
+    def test_old_and_new_formats_are_disjoint_and_preserve_workload(self):
+        before = read(FIXTURE)
+        self.assertFalse(self.legacy.is_valid(self.doc))
+        self.assertFalse(self.validator.is_valid(before))
+        self.assertFalse(self.validator.is_valid(dict(self.doc, versionCode=94)))
+        self.assertFalse(self.legacy.is_valid(dict(self.doc, format=before["format"])))
+        self.assertFalse(self.validator.is_valid(dict(before, format=self.doc["format"])))
+        for name in ("profileId", "protocolId", "deadlineMs", "attempts"):
+            self.assertEqual(self.doc[name], before[name])
+
+    def test_hardware_keys_are_required_even_when_unknown(self):
+        for name in ("manufacturer", "model", "socManufacturer", "socModel"):
+            missing = dict(self.doc["device"])
+            del missing[name]
+            self.assertFalse(self.validator.is_valid(dict(self.doc, device=missing)))
+            for bad in ("", "Unknown", "bad\nname", "trailing ", " leading", "text\u202e", "x" * 129, 5):
+                self.assertFalse(self.validator.is_valid(dict(self.doc, device={**missing, name: bad})))
+            self.check(dict(self.doc, device={**missing, name: None}))
+
+
 if __name__ == "__main__":
     unittest.main()

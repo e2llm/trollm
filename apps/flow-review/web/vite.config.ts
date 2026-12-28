@@ -1,3 +1,4 @@
+import { catalogueChunks } from "../../web-ui/build.mts";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -45,6 +46,35 @@ function editorAssets(): Plugin {
   return {
     name: "trollm-editor-assets",
     apply: "build",
+    transformIndexHtml() {
+      // Camp can still serve an older, single-language editor. Advertise this
+      // build's exact language list only when every catalogue is complete.
+      const manifest = readFileSync(resolve("../../web-ui/manifest.json"));
+      const { locales } = JSON.parse(manifest.toString("utf8"));
+      const labels = (code: string) =>
+        JSON.parse(readFileSync(resolve("src/locales", code + ".json"), "utf8"));
+      const keys = Object.keys(labels("en"));
+      for (const { code } of locales) {
+        const data = labels(code);
+        if (
+          !keys.length ||
+          Object.keys(data).length !== keys.length ||
+          !keys.every(
+            (key) => typeof data[key] === "string" && data[key].trim(),
+          )
+        )
+          throw new Error("Incomplete language pack " + code);
+      }
+      return [
+        {
+          tag: "meta",
+          attrs: {
+            name: "trollm-editor-languages",
+            content: createHash("sha256").update(manifest).digest("hex"),
+          },
+        },
+      ];
+    },
     generateBundle() {
       const files = JSON.parse(
         readFileSync(resolve(assets, "receipt.json"), "utf8"),
@@ -65,6 +95,14 @@ export default defineConfig({
   base: "./",
   publicDir: assets,
   plugins: [editorAssets(), offlineFiles(), bundleInventoryPlugin()],
-  server: { proxy: { "/api": "http://127.0.0.1:8080" } },
-  build: { copyPublicDir: false, chunkSizeWarningLimit: 700 },
+  resolve: { dedupe: ["react", "react-dom"] },
+  server: {
+    fs: { allow: [".", "../../web-ui"] },
+    proxy: { "/api": "http://127.0.0.1:8080" },
+  },
+  build: {
+    rolldownOptions: catalogueChunks,
+    copyPublicDir: false,
+    chunkSizeWarningLimit: 700,
+  },
 });

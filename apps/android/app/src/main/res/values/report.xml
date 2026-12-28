@@ -29,7 +29,7 @@
     <string name="report_unsure">"Delivery could not be confirmed. Check your connection and try again. Nothing will be sent automatically."</string>
     <string name="report_retry">"Retry this report"</string>
     <string name="report_sending">"Sending report…"</string>
-    <string name="report_about_data">"Benchmark results stay on this device unless you export them. Sending a report is separate. If you send one, insitu support receives the passage you select, the reason, your optional note and a random receipt ID. The report does not include your run, connections, traces or account."</string>
+    <string name="report_about_data">"Benchmark results stay on this device unless you save a file or send them privately to Camp. Sending a report is separate. If you send one, insitu support receives the passage you select, the reason, your optional note and a random receipt ID. The report does not include your run, connections, traces or account."</string>
     <string name="report_policy">"Android privacy policy"</string>
     <string name="report_receipt">"Receipt ID"</string>
     <string name="report_page">"Answer page %1$d of %2$d"</string>

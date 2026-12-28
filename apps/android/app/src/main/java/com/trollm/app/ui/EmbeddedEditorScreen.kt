@@ -39,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -68,7 +69,7 @@ import uniffi.trollm_uniffi.InstallResult
 import uniffi.trollm_uniffi.PersonalBundleReview
 import uniffi.trollm_uniffi.TrollmRuntime
 
-private typealias EditorReply = (Boolean, String?, JSONObject?) -> Unit
+private typealias EditorReply = (Boolean, NativeMessage?, JSONObject?) -> Unit
 private data class ReviewRequest(val review: PersonalBundleReview, val reply: EditorReply)
 private data class ExportRequest(val bytes: ByteArray, val reply: EditorReply)
 
@@ -82,6 +83,7 @@ internal fun EmbeddedEditorScreen(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
+    val language = LocalConfiguration.current.locales[0].toLanguageTag()
     val scope = rememberCoroutineScope()
     val approvals = remember(runtime) { EmbeddedApprovalOwner { handle ->
         Dispatchers.IO.dispatch(EmptyCoroutineContext, Runnable { catchingOperation { runtime.cancelPersonalBundle(handle) } })
@@ -130,7 +132,7 @@ internal fun EmbeddedEditorScreen(
         }
         if (uri == null) {
             busy = false
-            request.reply(false, "Bundle save was cancelled.", null)
+            request.reply(false, nativeMessage(R.string.the_operation_was_cancelled), null)
         } else scope.launch {
             val saved = catchingOperation {
                 withContext(Dispatchers.IO) {
@@ -143,7 +145,8 @@ internal fun EmbeddedEditorScreen(
             }
             if (!approvals.active) return@launch
             busy = false
-            request.reply(saved.isSuccess, if (saved.isSuccess) null else "Could not save bundle. Your draft remains available.", null)
+            val error = if (saved.isSuccess) null else nativeMessage(R.string.editor_bundle_save_failed)
+            request.reply(saved.isSuccess, error, null)
         }
     }
 
@@ -155,7 +158,10 @@ internal fun EmbeddedEditorScreen(
                 reply(true, null, null)
             }
             is EditorAction.Review -> {
-                if (busy || review != null || approved != null) { reply(false, "Finish the current review first.", null); return }
+                if (busy || review != null || approved != null) {
+                    reply(false, nativeMessage(R.string.editor_finish_review), null)
+                    return
+                }
                 busy = true
                 scope.launch {
                     val result = catchingOperation {
@@ -171,22 +177,28 @@ internal fun EmbeddedEditorScreen(
                     if (result.isSuccess) {
                         reviewError = null
                         review = ReviewRequest(result.getOrThrow(), reply)
-                    } else reply(false, "The candidate could not be verified. Check its instructions, model and parent revision, then try again.", null)
+                    } else reply(false, nativeMessage(R.string.editor_candidate_unverified), null)
                 }
             }
             is EditorAction.Export -> {
-                if (busy || review != null) { reply(false, "Finish the current review first.", null); return }
+                if (busy || review != null) {
+                    reply(false, nativeMessage(R.string.editor_finish_review), null)
+                    return
+                }
                 busy = true
                 export = ExportRequest(action.bytes, reply)
                 catchingOperation { saver.launch("trollm-personal-flow.tar") }.onFailure {
                     export = null
                     busy = false
-                    reply(false, "The file picker could not open.", null)
+                    reply(false, nativeMessage(R.string.the_file_picker_could_not_open_try), null)
                 }
             }
             EditorAction.OpenInstalled -> {
                 val installed = approved
-                if (installed == null) { reply(false, "Review a revision first.", null); return }
+                if (installed == null) {
+                    reply(false, nativeMessage(R.string.editor_review_first), null)
+                    return
+                }
                 approved = null
                 reply(true, null, null)
                 onOpen(FlowInfo(sha256 = installed.flowSha256, id = installed.flowId, version = installed.flowVersion), installed.installationSha256)
@@ -224,7 +236,7 @@ internal fun EmbeddedEditorScreen(
         }, onCancel = {
             approvals.cancel()
             review = null
-            request.reply(false, "Review cancelled. Your draft is available.", null)
+            request.reply(false, nativeMessage(R.string.editor_review_cancelled), null)
         })
     }
     val close = {
@@ -261,12 +273,17 @@ internal fun EmbeddedEditorScreen(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 factory = { viewContext ->
                     EmbeddedWebHost(viewContext).apply {
-                        mount({ EmbeddedEditorView(viewContext, base, darkTheme, ::receive, ::rendererFailed) },
+                        mount({ EmbeddedEditorView(viewContext, base, darkTheme, language, ::receive, ::rendererFailed) },
                             EmbeddedEditorView::start, EmbeddedEditorView::release, ::rendererFailed)
                     }
                 },
                 onReset = null,
                 onRelease = { it.release() },
+                update = { host ->
+                    // A settings change must not remount the WebView or lose
+                    // an open draft, sample, or outstanding approval.
+                    (host.getChildAt(0) as? EmbeddedEditorView)?.updateLanguage(language)
+                },
             )
         }
     }
@@ -276,6 +293,7 @@ private class EmbeddedEditorView(
     context: Context,
     private val base: JSONObject?,
     private val darkTheme: Boolean,
+    private var language: String,
     private val receive: (EditorMessage, EditorReply) -> Unit,
     private val failed: () -> Unit,
 ) : WebView(context) {
@@ -341,9 +359,7 @@ private class EmbeddedEditorView(
                     received = true
                     receive(message) { ok, error, result ->
                         if (active) catchingOperation {
-                            val response = JSONObject().put("session", session).put("id", message.id).put("ok", ok)
-                            error?.let { response.put("error", it) }
-                            result?.let { response.put("result", it) }
+                            val response = messages.reply(message.id, ok, error, result)
                             nativePort.postMessage(WebMessage(response.toString()))
                         }.onFailure { reportFailure() }
                     }
@@ -351,6 +367,7 @@ private class EmbeddedEditorView(
             }, control)
             val init = JSONObject().put("channel", "trollm-editor").put("session", session)
                 .put("theme", if (darkTheme) "dark" else "light")
+                .put("language", language)
             base?.let { init.put("base", it) }
             postWebMessage(WebMessage(init.toString(), arrayOf(pair[1])), Uri.parse("https://$EDITOR_HOST"))
         } catch (failure: Throwable) {
@@ -358,6 +375,15 @@ private class EmbeddedEditorView(
             port = null
             throw failure
         }
+    }
+
+    fun updateLanguage(tag: String) {
+        if (!active || language == tag) return
+        language = tag
+        val nativePort = port ?: return // The initial message will use the new tag.
+        catchingOperation {
+            nativePort.postMessage(WebMessage(messages.language(tag).toString()))
+        }.onFailure { reportFailure() }
     }
 
     fun release() {

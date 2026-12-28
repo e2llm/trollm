@@ -126,6 +126,28 @@ test("a storage failure preserves the download path", async ({ page }) => {
   expect((await save(page)).toString()).toContain("trollm.flow-bundle.v1");
 });
 
+test("retrying a failed validator download reuses the open editor", async ({
+  page,
+  context,
+}) => {
+  await context.route("**/editor/trollm-flow.wasm", (route) =>
+    route.fulfill({ status: 503 }),
+  );
+  await page.goto("/");
+  const start = page.getByRole("button", { name: "Make a copy" });
+  await start.click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Reconnect and try again",
+  );
+  const worker = page.workers()[0];
+  expect(worker).toBeDefined();
+  await context.unroute("**/editor/trollm-flow.wasm");
+  await start.click();
+  await expect(page.getByLabel("Rendered instructions")).not.toBeEmpty();
+  expect(page.workers()[0]).toBe(worker);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
 test("a missing Wasm runtime leaves the starter available", async ({
   page,
 }) => {
@@ -324,7 +346,14 @@ test("an installed editor reopens a local draft offline without caching private 
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: /Offline briefing/ }).click();
     await expect(page.getByLabel("Flow name")).toHaveValue("Offline briefing");
-    expect((await save(page)).toString()).toContain("Offline briefing");
+    const bundle = await save(page);
+    expect(bundle.toString()).toContain("Offline briefing");
+    await page.locator(".language-picker summary").click();
+    await page.locator('[data-language-choice="he"]').click();
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+    await page.locator(".language-picker summary").click();
+    await page.locator('[data-language-choice="en"]').click();
+    expect((await save(page)).equals(bundle)).toBe(true);
     const paths = await page.evaluate(async () => {
       const keys = await caches.keys();
       const urls = await Promise.all(

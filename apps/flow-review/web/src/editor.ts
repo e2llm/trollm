@@ -1,3 +1,4 @@
+import { notice, NoticeError, workerMessage } from "./i18n";
 import type { Inspection } from "./model";
 
 export interface ModelPin {
@@ -57,11 +58,7 @@ function failed() {
   worker = undefined;
   for (const call of running.values()) {
     clearTimeout(call.timer);
-    call.fail(
-      new Error(
-        "Local validation stopped. Try a smaller file or use the self-hosted reviewer.",
-      ),
-    );
+    call.fail(new NoticeError(notice("editorError.stopped")));
   }
   running.clear();
 }
@@ -69,9 +66,7 @@ function failed() {
 export function call<T>(request: unknown): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     if (typeof Worker === "undefined" || typeof WebAssembly === "undefined")
-      throw new Error(
-        "This browser cannot run the editor. Download the starter or open your bundle in the self-hosted reviewer.",
-      );
+      throw new NoticeError(notice("editorError.unsupported"));
     if (!worker) {
       worker = new Worker(new URL("./flow.worker.ts", import.meta.url), {
         type: "module",
@@ -82,7 +77,8 @@ export function call<T>(request: unknown): Promise<T> {
         if (!request) return;
         running.delete(data.id);
         clearTimeout(request.timer);
-        if (data.reply.error) request.fail(new Error(data.reply.error));
+        if (data.reply.error)
+          request.fail(new NoticeError(workerMessage(data.reply.error)));
         else request.accept(data.reply);
       };
     }
@@ -102,9 +98,7 @@ export function call<T>(request: unknown): Promise<T> {
 
 export async function encode(file: Blob) {
   if (!file.size || file.size > 2 * 1024 * 1024)
-    throw new Error(
-      "Choose a nonempty bundle up to 2 MiB. For larger files, use the self-hosted reviewer.",
-    );
+    throw new NoticeError(notice("editorError.size"));
   const bytes = new Uint8Array(await file.arrayBuffer());
   let text = "";
   for (let i = 0; i < bytes.length; i += 16384)
@@ -179,7 +173,7 @@ function storage<T>(
       db.result.createObjectStore("drafts", { keyPath: "key" });
     db.onerror = () => reject(db.error);
     db.onblocked = () =>
-      reject(new Error("Close any other editor tabs and try again."));
+      reject(new NoticeError(notice("editorError.otherTabs")));
     db.onsuccess = () => {
       const handle = db.result;
       try {

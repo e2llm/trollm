@@ -1,3 +1,4 @@
+import { useNotice, notice, t, parts, current, productControls } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import { call, encode, download, type Saved, type Opened } from "./editor";
 import {
@@ -28,8 +29,8 @@ type Session = {
   revisions: Descriptor[];
 };
 function explain(error: unknown) {
-  if (error instanceof PersonalError) return error.message;
-  return "The server could not confirm this request. Your local draft is safe. Refresh before trying again.";
+  if (error instanceof PersonalError) return error.notice;
+  return notice("phone.unconfirmed");
 }
 function Connect({
   pending,
@@ -47,8 +48,8 @@ function Connect({
   const [service, setService] = useState<Service>();
   const [session, setSession] = useState<Session>();
   const [active, setActive] = useState(false);
-  const [problem, setProblem] = useState("");
-  const [info, setInfo] = useState("");
+  const [problem, setProblem] = useNotice();
+  const [info, setInfo] = useNotice();
   const [invite, setInvite] = useState<Invite>();
   const [projects, setProjects] = useState<Descriptor[]>([]);
   const [disconnect, setDisconnect] = useState<string>();
@@ -92,10 +93,7 @@ function Connect({
         const status = await personalStatus(signal);
         if (!signal.aborted) setService(status);
       } catch {
-        if (!signal.aborted)
-          setProblem(
-            "This installation has no available personal server. Download the bundle and open it on your phone.",
-          );
+        if (!signal.aborted) setProblem(notice("phone.unavailable"));
       }
     });
     return () => {
@@ -113,7 +111,7 @@ function Connect({
     const timeout = window.setTimeout(
       () => {
         setInvite(undefined);
-        setInfo("Invitation expired. Create another if needed.");
+        setInfo(notice("phone.expired"));
       },
       Math.max(0, invite.expiresAt * 1000 - Date.now()),
     );
@@ -142,10 +140,7 @@ function Connect({
         known.archiveSha256 !== checksum ||
         known.version !== pending.saved.document.version
       ) {
-        throw new PersonalError(
-          0,
-          "The published archive differs from this copy. Keep your local bundle and check the project.",
-        );
+        throw new PersonalError(0, t("phone.different"));
       }
       accept?.(pending.saved);
     }
@@ -161,9 +156,7 @@ function Connect({
       if (signal.aborted) return;
       const id = local?.id ?? all[0]?.projectId;
       if (!id) {
-        setInfo(
-          "No published projects yet. Open a draft and choose Send to phone under Try it.",
-        );
+        setInfo(notice("phone.noProjects"));
         return;
       }
       setProjects(all);
@@ -187,7 +180,7 @@ function Connect({
     );
     if (signal.aborted) return;
     await refresh(signal, session.publisher);
-    setInfo("Revision published. Paired phones can retrieve it now.");
+    setInfo(notice("phone.published"));
   }
   async function saveRemote(signal: AbortSignal, d: Descriptor) {
     if (!session) return;
@@ -228,16 +221,17 @@ function Connect({
       }}
     >
       <div className="editor-actions">
-        <h2 id="phone-title">{pending ? "Send to phone" : "Paired phones"}</h2>
-        <button onClick={close}>Close</button>
+        <h2 id="phone-title">
+          {pending ? t("phone.send") : t("phone.paired")}
+        </h2>
+        <button onClick={close}>{t("ui.close")}</button>
       </div>
-      <p className="phone-origin">{location.origin}</p>
+      <p className="phone-origin" dir="ltr">
+        {location.origin}
+      </p>
       {!session && service && (
         <>
-          <p>
-            Use the owner key for this personal installation. It stays in memory
-            while this dialog is open.
-          </p>
+          <p>{t("phone.ownerHint")}</p>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -246,8 +240,9 @@ function Connect({
             autoComplete="off"
           >
             <label>
-              Owner key
+              {t("phone.owner")}
               <input
+                dir="ltr"
                 type="password"
                 ref={input}
                 maxLength={64}
@@ -257,7 +252,7 @@ function Connect({
               />
             </label>
             <button className="primary-action" disabled={active}>
-              {pending ? "Review project" : "View projects"}
+              {pending ? t("phone.review") : t("phone.projects")}
             </button>
           </form>
         </>
@@ -266,7 +261,7 @@ function Connect({
         <fieldset disabled={active}>
           {!local && (
             <label>
-              Project
+              {t("phone.project")}
               <select
                 value={session.publisher.id}
                 onChange={(e) => changeProject(e.target.value)}
@@ -281,44 +276,37 @@ function Connect({
           )}
           {local && (
             <>
-              <h3>{local.settings.title}</h3>
+              <h3 dir="auto">{local.settings.title}</h3>
               <p>
-                Local version {local.version} ·{" "}
+                {t("phone.local", { version: local.version })} ·{" "}
                 <code>{local.revision.slice(0, 12)}</code>
               </p>
             </>
           )}
           {remote && (
             <p>
-              Latest on server · Version {remote.version} ·{" "}
+              {t("phone.latest", { version: remote.version })} ·{" "}
               <code>{remote.revision.slice(0, 12)}</code>
             </p>
           )}
           {local && pending && !published && (
             <>
-              <p>
-                Publish the instructions, model settings and flow bundle to this
-                server. Sample text, saved runs and credentials stay on your
-                device.
-              </p>
+              <p>{t("phone.publishHint")}</p>
               <details>
-                <summary>Review instructions</summary>
-                <pre>
+                <summary>{t("phone.instructions")}</summary>
+                <pre dir="auto">
                   {local.settings.before}
-                  <strong> [User input] </strong>
+                  <strong> [{t("editor.input")}] </strong>
                   {local.settings.after}
                 </pre>
               </details>
               {conflict && remote && (
                 <>
-                  <p role="alert">
-                    Another revision is current. Check it before publishing this
-                    copy. Both versions will remain available.
-                  </p>
+                  <p role="alert">{t("phone.conflict")}</p>
                   <button
                     onClick={() => void busy((s) => saveRemote(s, remote))}
                   >
-                    Download latest for review
+                    {t("phone.downloadLatest")}
                   </button>
                   <label className="phone-ack">
                     <input
@@ -326,7 +314,9 @@ function Connect({
                       checked={ack}
                       onChange={(e) => setAck(e.target.checked)}
                     />
-                    Make this copy current after {remote.revision.slice(0, 12)}
+                    {t("phone.acknowledge", {
+                      revision: remote.revision.slice(0, 12),
+                    })}
                   </label>
                 </>
               )}
@@ -335,18 +325,15 @@ function Connect({
                 disabled={conflict && !ack}
                 onClick={() => void busy(publish)}
               >
-                Publish revision
+                {t("phone.publish")}
               </button>
             </>
           )}
-          {published && <p>This revision is already on the server.</p>}
+          {published && <p>{t("phone.alreadyPublished")}</p>}
           {remote && (
             <>
-              <h3>Pair a phone</h3>
-              <p>
-                A paired phone can retrieve every revision of this project.
-                Installation and Start stay under your control.
-              </p>
+              <h3>{t("phone.pair")}</h3>
+              <p>{t("phone.pairHint")}</p>
               {!invite ? (
                 <button
                   onClick={() =>
@@ -356,22 +343,27 @@ function Connect({
                     })
                   }
                 >
-                  Create invitation
+                  {t("phone.create")}
                 </button>
               ) : (
                 <div>
                   <p>
-                    One use · Expires at{" "}
-                    {new Date(invite.expiresAt * 1000).toLocaleTimeString()}.
-                    Keep this code private.
+                    {t("phone.expiry", {
+                      time: new Date(
+                        invite.expiresAt * 1000,
+                      ).toLocaleTimeString(current().code),
+                    })}
                   </p>
                   <p>
-                    Open trollm on Android, choose{" "}
-                    <strong>Manage flows → Send to phone</strong> and paste this
-                    invitation. Verify the server before approving.
+                    {parts("phone.invite", {
+                      sendToPhone: (
+                        <strong key="send">{productControls().sendToPhone}</strong>
+                      ),
+                    })}
                   </p>
                   <textarea
-                    aria-label="One-use invitation"
+                    dir="ltr"
+                    aria-label={t("phone.invitation")}
                     rows={4}
                     value={JSON.stringify(invite)}
                     readOnly
@@ -384,26 +376,26 @@ function Connect({
                         await navigator.clipboard.writeText(
                           JSON.stringify(invite),
                         );
-                        setInfo("Invitation copied.");
+                        setInfo(notice("phone.copied"));
                       } catch {
-                        setInfo("Select and copy the invitation above.");
+                        setInfo(notice("phone.copyHint"));
                       }
                     }}
                   >
-                    Copy invitation
+                    {t("phone.copy")}
                   </button>
                   <button onClick={() => setInvite(undefined)}>
-                    Hide code
+                    {t("phone.hide")}
                   </button>
                 </div>
               )}
-              <h3>Paired phones</h3>
-              {!session.grants.length && (
-                <p>No paired phones yet. Refresh after pairing.</p>
-              )}
+              <h3>{t("phone.paired")}</h3>
+              {!session.grants.length && <p>{t("phone.noDevices")}</p>}
               {session.grants.map((g) => (
                 <div className="editor-actions" key={g.grantId}>
-                  <code>Device {g.deviceId.slice(0, 12)}</code>
+                  <code>
+                    {t("phone.device", { number: g.deviceId.slice(0, 12) })}
+                  </code>
                   {disconnect === g.grantId ? (
                     <>
                       <button
@@ -411,37 +403,35 @@ function Connect({
                           void busy(async (signal) => {
                             await session.publisher.revoke(signal, g);
                             await refresh(signal, session.publisher);
-                            setInfo(
-                              "Access revoked. Installed copies remain on that phone.",
-                            );
+                            setInfo(notice("phone.revoked"));
                           })
                         }
                       >
-                        Confirm revoke
+                        {t("phone.confirm")}
                       </button>
                       <button onClick={() => setDisconnect(undefined)}>
-                        Cancel
+                        {t("ui.cancel")}
                       </button>
                     </>
                   ) : (
                     <button onClick={() => setDisconnect(g.grantId)}>
-                      Revoke access
+                      {t("phone.revoke")}
                     </button>
                   )}
                 </div>
               ))}
               <details>
                 <summary>
-                  Published revisions ({session.revisions.length})
+                  {t("phone.revisions", { count: session.revisions.length })}
                 </summary>
                 {session.revisions.map((d) => (
                   <div className="editor-actions" key={d.revision}>
                     <span>
-                      Version {d.version} ·{" "}
+                      {t("ui.version", { version: d.version })} ·{" "}
                       <code>{d.revision.slice(0, 12)}</code>
                     </span>
                     <button onClick={() => void busy((s) => saveRemote(s, d))}>
-                      Download
+                      {t("phone.download")}
                     </button>
                   </div>
                 ))}
@@ -451,11 +441,11 @@ function Connect({
           <button
             onClick={() => void busy((s) => refresh(s, session.publisher))}
           >
-            Refresh
+            {t("ui.refresh")}
           </button>
         </fieldset>
       )}
-      {active && <p role="status">Checking the personal server…</p>}
+      {active && <p role="status">{t("phone.checking")}</p>}
       {problem && (
         <p className="editor-error" role="alert">
           {problem}

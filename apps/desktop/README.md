@@ -39,9 +39,15 @@ desktop passphrase. It protects saved connection credentials and unlocks the
 app again after a restart. Use your E2LLM account separately for browser flows
 that need it.
 
-The 2.2.0 web interface uses the Android mascot and board colors. Choose
-**System**, **Light** or **Dark** in the header. The browser remembers your
-choice for this desktop.
+Use the globe button in the header to choose one of 29 interface languages.
+You can do this before signing in or during a run. English opens by default.
+A matching browser language appears first in the menu. The browser remembers
+your choice for this origin when local storage is available. You can also
+choose **System**, **Light** or **Dark** for the color theme.
+
+Language changes work offline. Flow names, authored input labels, prompts,
+model responses and raw diagnostics keep their original text. The embedded
+Perfetto viewer uses its upstream interface.
 
 Docker stores installed flows, models, credentials and run history in the
 named volume `trollm-desktop-data`. Model weights are downloaded separately.
@@ -392,6 +398,10 @@ npm --prefix apps/desktop/web ci
 npm --prefix apps/desktop/web run typecheck
 npm --prefix apps/desktop/web run build
 ```
+
+The web build includes the [shared language menu](../web-ui/README.md)
+and the catalogues in [web/src/locales](web/src/locales/). Keep the repository
+layout when building outside a container.
 
 Install Playwright Chromium, or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to a
 local Chromium executable. The default browser suite starts a local Vite

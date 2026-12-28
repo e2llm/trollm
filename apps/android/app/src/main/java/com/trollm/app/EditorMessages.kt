@@ -51,6 +51,18 @@ internal class EditorMessages(private val session: String) {
         return EditorMessage(id, action)
     }
 
+    // A configuration event never consumes a request ID or carries a reply.
+    fun language(tag: String): JSONObject =
+        JSONObject().put("session", session).put("event", "language").put("language", tag)
+
+    /** Resolve app-owned copy at dispatch, including a locale change while
+     * the picker was open. Keep protocol fields and diagnostic text intact. */
+    fun reply(id: Long, ok: Boolean, error: NativeMessage?, result: JSONObject?): JSONObject =
+        JSONObject().put("session", session).put("id", id).put("ok", ok).apply {
+            error?.let { put("error", it.text()) }
+            result?.let { put("result", it) }
+        }
+
     private fun archive(request: JSONObject): ByteArray {
         val encoded = request.getString("archive")
         require(encoded.length in 1..MAX_BASE64)

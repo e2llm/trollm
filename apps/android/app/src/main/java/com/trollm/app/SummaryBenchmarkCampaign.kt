@@ -1,12 +1,16 @@
 package com.trollm.app
 
+import java.text.Normalizer
 import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 
 internal const val BENCHMARK_PROTOCOL = "summary-30-v1"
 internal const val BENCHMARK_PROFILE = "android-phone-v1"
-internal const val BENCHMARK_FORMAT = "trollm.summary-measurements.v1"
+internal const val BENCHMARK_FORMAT = "trollm.summary-measurements.v2"
+private const val LEGACY_FORMAT = "trollm.summary-measurements.v1"
+private const val JOURNAL_V1 = "trollm.summary-benchmark-journal.v1"
+private const val JOURNAL_V2 = "trollm.summary-benchmark-journal.v2"
 internal const val BENCHMARK_WORKLOAD_SIZE = 180
 internal const val BENCHMARK_MAX_ATTEMPTS = 1_800
 internal const val BENCHMARK_MAX_EXPORT_BYTES = 2 * 1024 * 1024
@@ -65,13 +69,70 @@ internal data class SummaryBenchmarkBuild(val appVersion: String, val versionCod
     }
 }
 
-internal data class SummaryBenchmarkDevice(val androidApi: Int, val abi: String, val ramMiB: Long?) {
+/** Hardware is reported by Android, never derived from a model name. A null
+ * record means a legacy journal. A new journal always has all four fields,
+ * even when this build of Android did not supply any usable values. */
+internal data class BenchmarkHardware(
+    val manufacturer: String?,
+    val model: String?,
+    val socManufacturer: String?,
+    val socModel: String?,
+) {
+    init {
+        require(listOf(manufacturer, model, socManufacturer, socModel).all { it == label(it) })
+    }
+
+    fun writeTo(device: JSONObject) {
+        device.put("manufacturer", manufacturer ?: JSONObject.NULL)
+            .put("model", model ?: JSONObject.NULL)
+            .put("socManufacturer", socManufacturer ?: JSONObject.NULL)
+            .put("socModel", socModel ?: JSONObject.NULL)
+    }
+
+    companion object {
+        private val forbidden = Regex("[\\p{Cc}\\p{Cf}\\p{Cs}\\p{Zl}\\p{Zp}\uFFFD]")
+
+        internal fun label(value: String?): String? = value?.let {
+            Normalizer.normalize(it.trim(), Normalizer.Form.NFC).takeIf { text ->
+                text.isNotEmpty() && !text.equals("unknown", ignoreCase = true) &&
+                    !forbidden.containsMatchIn(text) && text.toByteArray(Charsets.UTF_8).size <= 128
+            }
+        }
+
+        fun capture(manufacturer: String?, model: String?, socManufacturer: String?, socModel: String?) =
+            BenchmarkHardware(label(manufacturer), label(model), label(socManufacturer), label(socModel))
+
+        fun parse(device: JSONObject): BenchmarkHardware {
+            fun field(name: String) = device.get(name).takeUnless { it === JSONObject.NULL } as String?
+            return BenchmarkHardware(field("manufacturer"), field("model"), field("socManufacturer"), field("socModel"))
+        }
+    }
+}
+
+internal data class SummaryBenchmarkDevice(
+    val androidApi: Int,
+    val abi: String,
+    val ramMiB: Long?,
+    val hardware: BenchmarkHardware? = null,
+) {
     init {
         require(androidApi in 33..999 && abi in setOf("arm64-v8a", "x86_64"))
         require(ramMiB == null || (ramMiB in 1024L..1_048_576L && ramMiB % 1024L == 0L))
     }
 
     fun json() = JSONObject().put("androidApi", androidApi).put("abi", abi).put("ramMiB", ramMiB ?: JSONObject.NULL)
+        .also { hardware?.writeTo(it) }
+
+    companion object {
+        fun parse(device: JSONObject, legacy: Boolean): SummaryBenchmarkDevice {
+            val result = SummaryBenchmarkDevice(
+                checkNotNull(device.nullableInt("androidApi")), device.sourceString("abi"), device.nullableLong("ramMiB"),
+                if (legacy) null else BenchmarkHardware.parse(device),
+            )
+            require(JsonValues.keys(device) == JsonValues.keys(result.json()))
+            return result
+        }
+    }
 }
 
 internal enum class BenchmarkOutcome(val wire: String, val terminal: Boolean) {
@@ -89,7 +150,36 @@ internal enum class BenchmarkOutcome(val wire: String, val terminal: Boolean) {
 
 internal enum class BenchmarkPause {
     USER, UNAVAILABLE, POWER, RESERVE, HEAT, MEMORY, SERVICE_TIMEOUT, RECOVERED,
-    MODEL_BLOCKED, ATTEMPT_LIMIT, STORAGE, WORKER_BUSY, START_ERROR,
+    MODEL_BLOCKED, ATTEMPT_LIMIT, STORAGE, WORKER_BUSY, START_ERROR, WORKER_ERROR,
+}
+
+internal val benchmarkSafetyPauses = setOf(BenchmarkPause.POWER, BenchmarkPause.RESERVE, BenchmarkPause.HEAT,
+    BenchmarkPause.UNAVAILABLE, BenchmarkPause.MEMORY)
+
+internal data class BenchmarkDecision(val outcome: BenchmarkOutcome, val pause: BenchmarkPause?)
+
+/** A user stop observed after native return must preserve its terminal
+ * result. Unsafe conditions invalidate that attempt. A missing worker
+ * response has no model outcome and must remain retryable. */
+internal fun benchmarkDecision(
+    pathAvailable: Boolean,
+    native: BenchmarkOutcome?,
+    stop: BenchmarkPause?,
+    unsafe: BenchmarkPause?,
+): BenchmarkDecision {
+    val outcome = when {
+        unsafe != null || stop in benchmarkSafetyPauses -> BenchmarkOutcome.INTERRUPTED
+        native != null -> native
+        stop != null -> BenchmarkOutcome.INTERRUPTED
+        !pathAvailable -> BenchmarkOutcome.BLOCKED
+        else -> BenchmarkOutcome.INTERRUPTED
+    }
+    val pause = unsafe ?: stop ?: when (outcome) {
+        BenchmarkOutcome.BLOCKED -> BenchmarkPause.MODEL_BLOCKED
+        BenchmarkOutcome.INTERRUPTED -> if (native == null) BenchmarkPause.WORKER_ERROR else BenchmarkPause.RECOVERED
+        else -> null
+    }
+    return BenchmarkDecision(outcome, pause)
 }
 
 internal data class BenchmarkMeasurements(
@@ -163,8 +253,8 @@ internal data class BenchmarkAttempt(
 
     companion object {
         fun parse(row: JSONObject) = BenchmarkAttempt(
-            SummaryBenchmarkCell(row.getInt("number"), row.getString("configId"), row.getString("taskId")),
-            row.getInt("attemptNumber"), BenchmarkOutcome.parse(row.getString("outcome")),
+            SummaryBenchmarkCell(checkNotNull(row.nullableInt("number")), row.sourceString("configId"), row.sourceString("taskId")),
+            checkNotNull(row.nullableInt("attemptNumber")), BenchmarkOutcome.parse(row.sourceString("outcome")),
             row.get("finish").takeUnless { it == JSONObject.NULL } as String?, BenchmarkMeasurements.parse(row),
         )
     }
@@ -182,6 +272,9 @@ internal data class SummaryBenchmarkCampaign(
 ) {
     init {
         require(validCampaignId(id) && deadlineMs in BENCHMARK_DEADLINES_MS)
+        // The final v1 Android build was code 94. An older journal stays v1
+        // when reopened, and a v2 campaign must never be exported as v1.
+        require((build.versionCode <= 94) == (device.hardware == null))
         require(attempts.size <= BENCHMARK_MAX_ATTEMPTS)
     }
 
@@ -231,14 +324,14 @@ internal data class SummaryBenchmarkCampaign(
         .put("deadlineMs", deadlineMs).put("device", device.json())
         .put("attempts", JSONArray(attempts.map { it.json() }))
 
-    fun storageJson(): JSONObject = header().put("format", "trollm.summary-benchmark-journal.v1")
+    fun storageJson(): JSONObject = header().put("format", if (device.hardware == null) JOURNAL_V1 else JOURNAL_V2)
         .put("pause", pause?.name ?: JSONObject.NULL)
 
     /** This projection cannot include local replies, prompts, traces, paths or
      * hardware identifiers. Only the versioned measurement contract is emitted. */
     fun exportBytes(): ByteArray {
         require(pending == null)
-        return header().put("format", BENCHMARK_FORMAT).toString().toByteArray(Charsets.UTF_8).also {
+        return header().put("format", if (device.hardware == null) LEGACY_FORMAT else BENCHMARK_FORMAT).toString().toByteArray(Charsets.UTF_8).also {
             require(it.size <= BENCHMARK_MAX_EXPORT_BYTES)
         }
     }
@@ -249,15 +342,16 @@ internal data class SummaryBenchmarkCampaign(
 
         fun parse(raw: String, profile: SummaryBenchmarkProfile): SummaryBenchmarkCampaign {
             val json = JSONObject(raw)
-            require(json.getString("format") == "trollm.summary-benchmark-journal.v1")
+            val format = json.sourceString("format")
+            require(format == JOURNAL_V1 || format == JOURNAL_V2)
             require(json.getString("protocolId") == BENCHMARK_PROTOCOL && json.getString("profileId") == BENCHMARK_PROFILE)
             val device = json.getJSONObject("device")
             val attempts = json.getJSONArray("attempts")
             require(attempts.length() <= BENCHMARK_MAX_ATTEMPTS)
             return SummaryBenchmarkCampaign(json.getString("campaignId"),
-                SummaryBenchmarkBuild(json.getString("appVersion"), json.getInt("versionCode"), json.getString("sourceRevision")),
-                SummaryBenchmarkDevice(device.getInt("androidApi"), device.getString("abi"), device.nullableLong("ramMiB")),
-                json.getLong("deadlineMs"), (0 until attempts.length()).map { BenchmarkAttempt.parse(attempts.getJSONObject(it)) },
+                SummaryBenchmarkBuild(json.sourceString("appVersion"), checkNotNull(json.nullableInt("versionCode")), json.sourceString("sourceRevision")),
+                SummaryBenchmarkDevice.parse(device, format == JOURNAL_V1),
+                checkNotNull(json.nullableLong("deadlineMs")), (0 until attempts.length()).map { BenchmarkAttempt.parse(attempts.getJSONObject(it)) },
                 json.get("pause").takeUnless { it == JSONObject.NULL }?.let { BenchmarkPause.valueOf(it as String) },
             ).validate(profile)
         }

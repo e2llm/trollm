@@ -121,7 +121,7 @@ test("real API mounted starter, graph, feedback, prompt revision and tar inspect
   ).toBeVisible();
   await page.getByRole("tab", { name: /Feedback/ }).click();
   await expect(
-    page.getByText(/earlier revision; review manually/),
+    page.getByText(/earlier revision, review manually/),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: /Execution validation passed/ }),

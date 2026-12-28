@@ -3,6 +3,13 @@
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$root"
+optimization=()
+if [[ "$#" == 1 && "$1" == --optimization ]]; then
+    optimization=(-Ptrollm.ordinaryOptimization=true)
+elif [[ "$#" != 0 ]]; then
+    echo 'Usage: rehearse_public_apk.sh [--optimization]' >&2
+    exit 2
+fi
 
 : "${ANDROID_HOME:?Set ANDROID_HOME to the pinned Android SDK}"
 : "${TROLLM_SOURCE_REVISION:?Set TROLLM_SOURCE_REVISION to the upstream release build-info sourceCommit}"
@@ -26,7 +33,13 @@ if [[ $(node --version) != 'v22.22.2' ]] || ! command -v npm >/dev/null; then
     exit 1
 fi
 
-python3 scripts/release_version.py --check
+# The wrapper and wrapperless recipes must choose the same profile from
+# the checked source. Older public releases keep their historical default.
+version_code=$(python3 scripts/release_version.py --check | python3 -Ic 'import json,sys; print(json.load(sys.stdin)["versionCode"])')
+[[ "$version_code" =~ ^[1-9][0-9]{0,9}$ ]]
+if (( version_code >= 95 )); then
+    optimization=(-Ptrollm.ordinaryOptimization=true)
+fi
 python3 scripts/android/make_starter_bundles.py --check
 
 cd apps/android
@@ -44,7 +57,7 @@ fi
 flags=(--no-daemon --console=plain --max-workers=2 --no-configuration-cache
     '-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8'
     -Pkotlin.compiler.execution.strategy=in-process -Ptrollm.rustFeatures=llama
-    -Ptrollm.androidBuildType=release -Ptrollm.unsignedOrdinary=true)
+    -Ptrollm.androidBuildType=release -Ptrollm.unsignedOrdinary=true "${optimization[@]}")
 "$gradle_executable" "${flags[@]}" --init-script ../../scripts/android-sbom.gradle :app:exportAndroidNotices
 notices=app/build/generated/third-party-notices/assets
 python3 ../../scripts/android/make_apk_notices.py --backend llama \

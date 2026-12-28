@@ -18,6 +18,13 @@ adds [29 interface languages](docs/INSTALL-ANDROID.md#choose-a-language),
 [reporting a generated answer](docs/ANDROID-DATA.md#report-an-answer)
 and a [six-configuration phone benchmark](docs/SUMMARY-BENCHMARK-ANDROID.md).
 
+**In the 2.5.2 source**, [Linux Desktop](apps/desktop/README.md) and
+[Flow Editor](docs/FLOW-EDITOR.md#choose-a-language) have the same 29
+interface languages as Android. On Android, open **Settings → About trollm**
+to check the build. You can [offer a saved benchmark to Camp](docs/SUMMARY-BENCHMARK-ANDROID.md#contribute-to-bench)
+when the release and service support it, or keep the measurements file
+on your phone. A release download lists the features available in that build.
+
 Try a small language model on your phone with a task you already know how to
 check. **Summarize text** can shorten a note. **Check a total** can pick two
 prices out of a sentence, use a calculator and tell you whether they fit your
@@ -48,7 +55,8 @@ These screens show trollm 2.5.0 on Android 16. Tap a picture to enlarge it.
 Choose **Measurements only** for timing or **Measurements and text** to
 inspect the saved prompt as well.
 
-1. **Open the flow library.** Install the signed APK on Android 13 or newer.
+1. **Open the flow library.** Install the [latest signed APK](https://github.com/e2llm/trollm/releases/latest/download/app-release.apk)
+   on Android 13 or newer.
    [Choose your APK](docs/INSTALL-ANDROID.md) · [Public releases](https://github.com/e2llm/trollm/releases)
 2. **Try a short passage.** Open **Summarize text**, paste a few sentences or
    tap **Use editable example**. You can also select text in another
@@ -60,8 +68,9 @@ inspect the saved prompt as well.
    copy it or use **Share result** on a flow that offers it. **Run history**
    lets you come back to the same result.
 
-**Manage flows → About trollm** shows the installed version, Android
-update code, build type and source revision. The website has its own release
+Open **Settings → About trollm** in 2.5.2 or **Manage flows → About trollm**
+in 2.5.0 to see the installed version, Android update code, build type
+and source revision. The website has its own release
 version in the footer. [Version and build identity](docs/VERSIONING.md)
 
 Want a first run without a model download? Import **Inspect shared files**

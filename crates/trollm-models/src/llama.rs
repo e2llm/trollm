@@ -99,7 +99,16 @@ impl LlamaCppSlot {
 
     /// Like [`LlamaCppSlot::new`], with explicit sampling options.
     pub fn with_options(path: &Path, ctx: u32, options: LlamaCppOptions) -> Result<Self> {
-        Self::load(path, ctx, options, crate::ModelEngine::LlamaCpp)
+        Self::with_load_control(path, ctx, options, None)
+    }
+
+    pub fn with_load_control(
+        path: &Path,
+        ctx: u32,
+        options: LlamaCppOptions,
+        control: Option<crate::ModelLoadControl>,
+    ) -> Result<Self> {
+        Self::load(path, ctx, options, crate::ModelEngine::LlamaCpp, control)
     }
 
     pub(crate) fn load(
@@ -107,6 +116,7 @@ impl LlamaCppSlot {
         ctx: u32,
         options: LlamaCppOptions,
         engine: crate::ModelEngine,
+        control: Option<crate::ModelLoadControl>,
     ) -> Result<Self> {
         if ctx == 0 || ctx > i32::MAX as u32 {
             bail!(
@@ -116,6 +126,20 @@ impl LlamaCppSlot {
         }
         let backend = shared_backend()?;
         let model_params = LlamaModelParams::default();
+        // Both CPU adapters use the same synchronous loader. This callback
+        // checks tensor boundaries. It cannot interrupt a blocked read or
+        // any metadata work before llama.cpp reports its first progress.
+        let model_params = match control {
+            Some(control) => {
+                if !control.can_continue(std::time::Instant::now()) {
+                    bail!("model load interrupted before reading tensors");
+                }
+                model_params.with_progress_callback(move |_| {
+                    control.can_continue(std::time::Instant::now())
+                })
+            }
+            None => model_params,
+        };
         #[cfg(feature = "bitnet")]
         let model_params = if engine == crate::ModelEngine::BitNet {
             let mut params = Box::pin(model_params.with_n_gpu_layers(0));
@@ -229,6 +253,7 @@ impl ModelSlot for LlamaCppSlot {
                 configured_batch_threads: Some(ctx_params.n_threads_batch()),
                 ..Default::default()
             };
+            timer.checked(deadline.check())?;
             let mut ctx = timer.checked({
                 let _phase = observer.observe(crate::ModelEvent::Setup("Create context"));
                 self.model
@@ -238,6 +263,7 @@ impl ModelSlot for LlamaCppSlot {
             timer.diagnostics.settings.batch_tokens = Some(ctx.n_batch());
             timer.diagnostics.settings.micro_batch_tokens = Some(ctx.n_ubatch());
 
+            timer.checked(deadline.check())?;
             let template = timer.checked(self.local_chat_template())?;
             let bos = timer.checked(
                 String::from_utf8(if vocab.bos().0 >= 0 {

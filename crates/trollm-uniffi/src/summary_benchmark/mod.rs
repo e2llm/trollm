@@ -379,6 +379,10 @@ impl SummaryBenchmarkSession {
             model.engine,
             Some(&model.sha256),
             false,
+            Some(trollm_models::ModelLoadControl::new(
+                self.stopped.clone(),
+                started + self.deadline,
+            )),
         );
         measured.load_ms = Some(elapsed_ms(load_started));
         let Ok(mut slot) = slot else {
@@ -504,6 +508,18 @@ impl TrollmRuntime {
         {
             return Err(TrollmError::Run("unsupported Summary-30 deadline".into()));
         }
+        self.admit_summary_benchmark(deadline_ms, preflight)
+    }
+}
+
+impl TrollmRuntime {
+    // Both the short configuration checks and full campaigns use this
+    // admission path. A stop request does not retire a still-live session.
+    fn admit_summary_benchmark(
+        &self,
+        deadline_ms: u64,
+        preflight: bool,
+    ) -> Result<Arc<SummaryBenchmarkSession>, TrollmError> {
         let _admission = self.resume_lock.lock().unwrap();
         self.check_frozen_replay_overlap()?;
         if self.runs.has_active() {
@@ -524,9 +540,7 @@ impl TrollmRuntime {
         *self.summary_benchmark.lock().unwrap() = Arc::downgrade(&session);
         Ok(session)
     }
-}
 
-impl TrollmRuntime {
     pub(crate) fn has_active_summary_benchmark(&self) -> bool {
         self.summary_benchmark.lock().unwrap().upgrade().is_some()
     }
@@ -641,17 +655,7 @@ mod tests {
         let root =
             std::env::temp_dir().join(format!("trollm-summary-lease-{}", uuid::Uuid::new_v4()));
         let runtime = TrollmRuntime::new(root.to_str().unwrap().into(), None).unwrap();
-        let session = Arc::new(SummaryBenchmarkSession {
-            #[cfg(feature = "llama")]
-            base: runtime.base.clone(),
-            #[cfg(feature = "llama")]
-            android_storage: None,
-            deadline: Duration::from_secs(60),
-            preflight: false,
-            stopped: Arc::new(AtomicBool::new(false)),
-            call_lock: Mutex::new(()),
-        });
-        *runtime.summary_benchmark.lock().unwrap() = Arc::downgrade(&session);
+        let session = runtime.admit_summary_benchmark(60_000, false).unwrap();
         assert!(runtime.has_active_run());
         assert!(
             matches!(runtime.start_run("a".repeat(64), String::new()), Err(TrollmError::Run(message)) if message.contains("Summary-30"))
@@ -665,6 +669,52 @@ mod tests {
             "a stop request must retain the worker's lease"
         );
         drop(session);
+        assert!(!runtime.has_active_run());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn competing_summary_starts_cannot_replace_a_live_or_stopping_session() {
+        let root = std::env::temp_dir().join(format!(
+            "trollm-summary-contention-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let runtime = TrollmRuntime::new(root.to_str().unwrap().into(), None).unwrap();
+        let barrier = std::sync::Barrier::new(2);
+        let outcomes = std::thread::scope(|scope| {
+            let start = |preflight| {
+                barrier.wait();
+                runtime.admit_summary_benchmark(300_000, preflight)
+            };
+            let check = scope.spawn(move || start(true));
+            let campaign = start(false);
+            [check.join().unwrap(), campaign]
+        });
+        let mut active = outcomes.into_iter().filter_map(Result::ok);
+        let session = active.next().expect("one worker must win admission");
+        assert!(active.next().is_none());
+        session.request_stop();
+        let worker = session.clone();
+        drop(session);
+        for preflight in [false, true] {
+            assert!(matches!(runtime.admit_summary_benchmark(300_000,preflight),
+                Err(TrollmError::Run(message)) if message.contains("Summary-30")));
+        }
+        let cleanup = || {
+            runtime
+                .summary_benchmark_cleanup(Default::default(), vec![], false, true)
+                .unwrap()
+                .reason
+        };
+        assert_eq!(cleanup(), cleanup::SummaryBenchmarkCleanupReason::Busy);
+        drop(worker);
+        assert_eq!(
+            cleanup(),
+            cleanup::SummaryBenchmarkCleanupReason::NoOwnedFiles
+        );
+        let next = runtime.admit_summary_benchmark(60_000, false).unwrap();
+        assert!(runtime.has_active_run());
+        drop(next);
         assert!(!runtime.has_active_run());
         std::fs::remove_dir_all(root).unwrap();
     }

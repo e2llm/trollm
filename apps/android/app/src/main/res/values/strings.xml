@@ -164,6 +164,11 @@
     <string name="could_not_list_detailed_archive_files">"Could not list detailed archive files."</string>
     <string name="the_editor_closed_or_could_not_load">"The editor closed or could not load."</string>
     <string name="this_exact_revision_could_not_be_reopened">"This exact revision could not be reopened in the editor."</string>
+    <string name="editor_bundle_save_failed">"Could not save bundle. Your draft remains available."</string>
+    <string name="editor_finish_review">"Finish the current review first."</string>
+    <string name="editor_candidate_unverified">"The candidate could not be verified. Check its instructions, model and parent revision, then try again."</string>
+    <string name="editor_review_first">"Review a revision first."</string>
+    <string name="editor_review_cancelled">"Review cancelled. Your draft is available."</string>
     <string name="the_bundle_save_could_not_continue_after">"The bundle save could not continue after reopening. Choose Save bundle again."</string>
     <string name="the_approval_could_not_be_committed_return">"The approval could not be committed. Return to the draft and review again."</string>
     <string name="leave_the_editor">"Leave the editor?"</string>

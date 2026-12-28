@@ -1283,3 +1283,34 @@ the current authored instructions/evidence. Explicit runtime bindings, graph edg
 mutation journaling and persisted state are unchanged. Unopted legacy prompt assembly
 is unchanged. Recovery keeps the failure origin and mutation outcome across nodes;
 see [adaptive flows](ADAPTIVE-FLOWS.md#step-instructions-and-recovery-context).
+
+## 19. Android benchmark sessions and contributions
+
+Both the short configuration check and the full Summary-30 campaign share
+one admission path. Under the runtime’s start and resume lock the bridge
+checks for a live benchmark, frozen replay and active workers before
+recording a new session. An outstanding session keeps its claim even after
+a stop request. A model file must remain available until the worker has
+returned and the last session owner has released it.
+
+The loader checks cancellation and the deadline at progress callbacks
+in both local engines. Verification and generation have their own check
+points. A blocked read can still delay a stop. Keep the controls in the
+stopping state until the worker actually returns. A saved checkpoint
+identifies the build and hardware for that campaign. Older campaigns
+can be viewed and exported without guessing the missing device fields.
+
+[Phone measurements](SUMMARY-BENCHMARK-ANDROID.md) have a distinct
+publication path. The app can compare saved campaigns locally or export
+a JSON file without a login. A direct transfer requires a separate user
+action. The browser handles sign-in. A verified Android link returns the
+authorization code and the app checks the transaction and account. The
+browser request contains no measurements.
+
+Before sending, the app verifies the chosen campaign still matches the
+reviewed document. It records the pending digest and owner before the
+write. If the outcome is uncertain, a receipt lookup on the same account
+comes first. Only a confirmed absence permits an explicit retry. A private
+receipt leaves the publication decision with the owner in Camp and a
+separate reviewer. The public phone results stay distinct from scored
+lab campaigns. See the [Android data guide](ANDROID-DATA.md).

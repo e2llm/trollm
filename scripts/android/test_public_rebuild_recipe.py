@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -32,7 +33,12 @@ class PublicRebuildRecipe(unittest.TestCase):
         self.executable(self.bin / 'cargo', 'echo "cargo-ndk 3.5.4"')
         self.executable(self.bin / 'node', 'echo v22.22.2')
         self.executable(self.bin / 'npm', 'exit 0')
-        self.executable(self.bin / 'python3', 'exit 0')
+        self.executable(self.bin / 'python3', '''
+if [[ "$1" == -Ic ]]; then exec "$RECIPE_TEST_PYTHON" "$@"; fi
+if [[ "$1" == scripts/release_version.py && "$2" == --check ]]; then
+    printf '{"versionCode":%s}\\n' "${RECIPE_TEST_CODE:-95}"
+fi
+''')
         self.gradle_driver = '''
 if [[ ${1:-} == --version ]]; then
     echo "Gradle ${RECIPE_TEST_GRADLE_VERSION:-8.11.1}"
@@ -51,7 +57,7 @@ esac
         self.executable(self.bin / 'gradle', self.gradle_driver)
         self.env = {'PATH': str(self.bin) + os.pathsep + os.defpath,
                     'ANDROID_HOME': str(self.sdk), 'TROLLM_SOURCE_REVISION': 'a' * 40,
-                    'RECIPE_TEST_TRACE': str(self.root / 'trace')}
+                    'RECIPE_TEST_TRACE': str(self.root / 'trace'), 'RECIPE_TEST_PYTHON': sys.executable}
 
     @staticmethod
     def executable(path, content):
@@ -73,6 +79,7 @@ esac
         self.assertNotIn('gradle version', self.trace())
         self.assertIn('-Ptrollm.rustFeatures=llama', self.trace())
         self.assertIn('-Ptrollm.unsignedOrdinary=true', self.trace())
+        self.assertEqual(self.trace().count('-Ptrollm.ordinaryOptimization=true'), 2)
         self.assertIn(':app:assembleRelease', self.trace())
 
     def test_explicit_verified_gradle_can_build_after_wrapper_is_removed(self):
@@ -83,7 +90,19 @@ esac
         self.assertNotIn('./gradlew ', self.trace())
         self.assertIn(':app:exportAndroidNotices', self.trace())
         self.assertIn('-Ptrollm.unsignedOrdinary=true', self.trace())
+        self.assertEqual(self.trace().count('-Ptrollm.ordinaryOptimization=true'), 2)
         self.assertIn(':app:assembleRelease', self.trace())
+
+    def test_legacy_source_codes_keep_their_earlier_profile(self):
+        result = self.execute(RECIPE_TEST_CODE='94')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(':app:assembleRelease', self.trace())
+        self.assertNotIn('ordinaryOptimization', self.trace())
+
+    def test_invalid_version_cannot_silently_select_the_legacy_profile(self):
+        result = self.execute(RECIPE_TEST_CODE='null')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.trace(), '')
 
     def test_explicit_wrong_gradle_is_rejected_before_build(self):
         result = self.execute(TROLLM_GRADLE_EXECUTABLE='gradle', RECIPE_TEST_GRADLE_VERSION='8.11')

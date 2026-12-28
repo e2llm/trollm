@@ -3,9 +3,6 @@
 [hidden] {
   display: none !important;
 }
-body:has(.review-workspace:not([hidden])) {
-  min-width: 1180px;
-}
 .review-workspace {
   display: flex;
   flex-direction: column;
@@ -108,6 +105,7 @@ body:has(.review-workspace:not([hidden])) {
   filter: brightness(1.1);
 }
 .studio h1 {
+  text-wrap: balance;
   font-size: clamp(1.8rem, 5vw, 3.1rem);
   line-height: 1.1;
   font-weight: 750;
@@ -181,7 +179,7 @@ body:has(.review-workspace:not([hidden])) {
   max-width: 53ch;
 }
 .editor-home .editor-box button {
-  flex-shrink: 0;
+  max-width: 100%;
 }
 .drafts {
   margin-top: 2.2rem;
@@ -196,7 +194,7 @@ body:has(.review-workspace:not([hidden])) {
 }
 .studio .draft-title {
   flex: 1;
-  text-align: left;
+  text-align: start;
   padding: 0.8rem 0;
   background: none;
   border: none;
@@ -221,6 +219,7 @@ body:has(.review-workspace:not([hidden])) {
 }
 .steps {
   display: flex;
+  flex-wrap: wrap;
   gap: 1.3rem;
   border-bottom: 1px solid var(--line);
   margin: 1.4rem 0;
@@ -324,7 +323,7 @@ body:has(.review-workspace:not([hidden])) {
   background: var(--surface);
 }
 .work-grid ol {
-  padding-left: 1.5rem;
+  padding-inline-start: 1.5rem;
   margin: 0;
 }
 .work-grid li + li {
@@ -334,7 +333,7 @@ body:has(.review-workspace:not([hidden])) {
   flex-wrap: wrap;
 }
 .editor-actions .primary-action {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .preview {
   background: var(--subtle);
@@ -411,7 +410,8 @@ body:has(.review-workspace:not([hidden])) {
 }
 @media (max-width: 720px) {
   .studio > header {
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 0.25rem;
     padding: 6px 14px;
   }
@@ -421,8 +421,22 @@ body:has(.review-workspace:not([hidden])) {
   .studio .header-actions {
     gap: 0.25rem;
   }
+  .studio .header-actions:not(.display-controls) {
+    grid-column: 1 / -1;
+    order: 3;
+  }
   .studio .header-actions a {
-    padding: 0.7rem 0.45rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    align-self: stretch;
+    min-width: min-content;
+    max-width: 100%;
+    overflow-wrap: break-word;
+    hyphens: auto;
+    flex: 1;
+    text-align: center;
+    padding: 0.7rem 0.25rem;
   }
   .studio .brand {
     font-size: 1.25rem;
@@ -480,25 +494,6 @@ body:has(.review-workspace:not([hidden])) {
     gap: 0.5rem;
   }
 }
-@media (max-width: 470px) {
-  .studio > header {
-    display: grid;
-    grid-template-columns: 1fr auto;
-  }
-  .studio .header-actions {
-    grid-column: span 2;
-    justify-content: space-between;
-  }
-  .studio .theme-control {
-    position: absolute;
-    inset: 6px 14px auto auto;
-  }
-  .studio .header-actions a {
-    text-align: center;
-    flex: 1;
-  }
-}
-
 .phone-editor {
   min-height: 100dvh;
 }
@@ -526,7 +521,7 @@ body:has(.review-workspace:not([hidden])) {
   overflow: auto;
   overflow-wrap: anywhere;
   overscroll-behavior: contain;
-  color: var(--board-text);
+  color: var(--text);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 18px;
@@ -583,7 +578,7 @@ body:has(.review-workspace:not([hidden])) {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--raised);
-  color: var(--board-text);
+  color: var(--text);
 }
 .publish-phone .phone-ack {
   display: flex;

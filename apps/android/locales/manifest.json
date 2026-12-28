@@ -56,6 +56,24 @@
           "passed": 4,
           "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
           "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        },
+        "gemini-4-neon": {
+          "input": "a139fa8f53d5c75e1bedba8597684cf22fd07c522e8877049ca26320140587d4",
+          "request": "5989de57c19d4404def5f567e2a09d8ee66efb47cb6bc146df0c634dcaa3635b",
+          "response": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "actualAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6"
+        },
+        "gemini-4-hydrogen": {
+          "input": "4b1fbfa5874d1cd9527d343da670d94cc4b16c6cdc1ea14e5e432f4a395df490",
+          "request": "89137a8027ed3a83c7e72aed781edbe80c9136c5bbf3ae6a3ae1b4a496a6b171",
+          "response": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "actualAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3"
         }
       }
     },
@@ -98,6 +116,24 @@
           "passed": 4,
           "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
           "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
+        },
+        "gemini-4-neon": {
+          "input": "66563d49e77dcd306204ea84c6f60c8e5042471429f1c4bfdde6fb054db4fbaa",
+          "request": "9b8db930c1b94bc80e7a8af792610bd07eb4babb38b3f6ffeb236c41241681ac",
+          "response": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
+        },
+        "gemini-4-hydrogen": {
+          "input": "c99c2ac076ef0c49e67b4bd9ff159f5dcea4d84e7dda52b57d9363f18c45ffad",
+          "request": "f22baa3606a98bc4d60af74ca15defe06c4cc9e9027f40ea57d26821603d3c32",
+          "response": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
         }
       }
     },
@@ -137,6 +173,24 @@
           "passed": 4,
           "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
           "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        },
+        "gemini-4-neon": {
+          "input": "79212beb489f6b290c89b5c58ebd105f0779182b151c51358069be1c55937cbc",
+          "request": "53431b997a20fcdf2050780b3984836598c3fadf76709c3592c806d4488ae28e",
+          "response": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
+        },
+        "gemini-4-hydrogen": {
+          "input": "9393a59af58afd8280c3010afd2cf52b3a07f4d216ee79d2b21846c271d60f95",
+          "request": "e6d5a4865a31733b3f30ca5e2074bdbb512575d1520379d2ee7cb5d9a08b2ec6",
+          "response": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "actualAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9"
         }
       }
     },
@@ -179,6 +233,24 @@
           "passed": 4,
           "expectedAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
           "actualAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9"
+        },
+        "gemini-4-neon": {
+          "input": "0be277398f8c9ede53d4ed71586bfc21c1c94dfc94ec0ef1eec282c6493f5a4d",
+          "request": "e7657e42e5431912961a9881b98e30d9e5d416b4497d2478d7b95c25d6ed7a00",
+          "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        },
+        "gemini-4-hydrogen": {
+          "input": "478822bf5afbcd174474491c227fe9d58fda0d565172677d5170de07bcfc0732",
+          "request": "bda673bb37dbe78be906a15eb6386987d1a522348ba294a02fe51d168e393147",
+          "response": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "actualAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6"
         }
       }
     },
@@ -240,6 +312,24 @@
           "passed": 4,
           "expectedAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
           "actualAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3"
+        },
+        "gemini-4-neon": {
+          "input": "19bcde299c94f175b666c232d08aa79223124787081fc11fba94f2708c29e8c4",
+          "request": "961f163f32bc43089a44e410298ecb55ec246bf255a7311c631720c29813d08f",
+          "response": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
+        },
+        "gemini-4-hydrogen": {
+          "input": "32b58de69a57f8f1bd8f9ce12930d4b6b64a2df454261def1421c5bef3a9a1c8",
+          "request": "cdda444d612499e5b6bf77cf8f86f2701edd85d1ba8418e05d4fe52fcaa0178e",
+          "response": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
         }
       }
     },
@@ -281,6 +371,24 @@
           "passed": 4,
           "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
           "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
+        },
+        "gemini-4-neon": {
+          "input": "437b3a1e6f231b642aeeaf980223cd5e5383f0978b31bbed550f981313637f6f",
+          "request": "147161a091d63a4c744457fd609dddd258c14b25441e9a41417c77aa6555d037",
+          "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        },
+        "gemini-4-hydrogen": {
+          "input": "5647633dc50c9357a51c1d8e311a03bffd5eb001b0b38e58aa98fcd7202a99ad",
+          "request": "5bbd193235d9183ab666cde899c4b1f16641a36ede457cf239cf8821988f451a",
+          "response": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "actualAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9"
         }
       }
     },
@@ -324,6 +432,24 @@
           "passed": 4,
           "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
           "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        },
+        "gemini-4-neon": {
+          "input": "d0b63c55207cb78f1e6a56278211f1a4b3e9825a1a1566500b5ea7059bc4a8ce",
+          "request": "f35cf5f3c3b25eaeee86feaa7bcabb6ef148cb69cf5df1f6e4e6127c42e0ebd1",
+          "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        },
+        "gemini-4-hydrogen": {
+          "input": "13decbbde37438b7830b3a65e107a5987d50ee80a91a1da4f0722417eeb8ad07",
+          "request": "022854a7515d3297f6e5cd56241b761dda3a92f2a8d043427aae47f252a6009d",
+          "response": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "actualAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3"
         }
       }
     },
@@ -364,6 +490,24 @@
           "passed": 4,
           "expectedAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
           "actualAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6"
+        },
+        "gemini-4-neon": {
+          "input": "a42b8930759239d595674d30d0630bafa6d006278a8df01e2b55ef4c161efe79",
+          "request": "0364204b1eeeca7458d3d34c60f6c4ecdd00c3624d62528ba55b411441c8d339",
+          "response": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
+        },
+        "gemini-4-hydrogen": {
+          "input": "80781b991ccd73a2e21e9e5c2ca04f5ad62ff81f0a911d81e36c3c8db5789320",
+          "request": "63f5983d649e419adb88f42efe833bffb9993b9fed26ca298f098aa958e8adf7",
+          "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
         }
       }
     },
@@ -403,6 +547,24 @@
         "kimi-k3.1-pro": {
           "input": "d1bf1471915c165ac2036b5eab67a3192681c70e231218075bd1e1281e75b6c7",
           "request": "2f5d39e4b2d405bc73ff3545a11c831dbcc15c5f21ced40f6012c27557ede2c1",
+          "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        },
+        "gemini-4-neon": {
+          "input": "938843f4e1f140e33f98eb65a6fde169d10f09000ae363dec993a5a6fe675482",
+          "request": "d58f7ae0b471f99ab01dcc3adf67f862fc933582a101c24112e0748818738f0d",
+          "response": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
+        },
+        "gemini-4-hydrogen": {
+          "input": "fe0fd427a3337c75ad671559c9ae3b0da4e72347f73ba36970a82939f061dc3a",
+          "request": "4d8882ae32a5a27279088ac0b093ca4fd2e43bf5173a49f0b56e083dcff1d9a6",
           "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
           "cases": 4,
           "passed": 4,
@@ -449,6 +611,24 @@
           "passed": 4,
           "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
           "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        },
+        "gemini-4-neon": {
+          "input": "faeba79fc4dacff6fb4910a8438d251a64ebfdd841f3856da56b0a61f1bb1a2e",
+          "request": "9417aed8d494b8c088e9aff733d2c8dbe643bcd2ae492b88484ea55a0730f06e",
+          "response": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "actualAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9"
+        },
+        "gemini-4-hydrogen": {
+          "input": "b18c16f5df95c56b3473c5efe6ecf24b1ec9a3d158d7011f0df8e09c346aaccd",
+          "request": "34b73e45859f5bd88656b57bb603fd2364cee519d331039fbbf0dc8ed946597c",
+          "response": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
         }
       }
     },
@@ -486,6 +666,24 @@
         "kimi-k3.1-pro": {
           "input": "de12ecd70d419a7623b6b8c35e4d8f7d6ec5431ea2fefe9ac0724ca7e1a9ba74",
           "request": "d5f0039c3523803954fda25792cd9b8fd1457a6d1e108eeba9068e88a53b54ab",
+          "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        },
+        "gemini-4-neon": {
+          "input": "7ea53b1d5f703b873b287782119154d8d4e57c8becbac754dc5334b0f6471cf0",
+          "request": "9b57a7c089717a2d45c7c64667b573d570660f21a4c6960fb8253ad057d71df5",
+          "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        },
+        "gemini-4-hydrogen": {
+          "input": "225448c8e1d3adb3a6efcf4b4cf2a3be1f2fcc7f056eb954c1bcc15153b13d2d",
+          "request": "3300ccab149850339ec830ecdbe90ef2829b0b26410e20627cec8779770f010f",
           "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
           "cases": 4,
           "passed": 4,
@@ -533,6 +731,24 @@
           "passed": 5,
           "expectedAnswersSha256": "e0e43ddfd7ef2b50f628cef0931ac050881517ed90b052ec6ca587094fbf97ae",
           "actualAnswersSha256": "e0e43ddfd7ef2b50f628cef0931ac050881517ed90b052ec6ca587094fbf97ae"
+        },
+        "gemini-4-neon": {
+          "input": "6a16612d2359af135be64cf03792dd68f8a4def21b6c2779b2a21c8f07030b68",
+          "request": "8985fc87830084a03167167ed8dde9d3f5a8bb12f13e7f820fd919fc29c4fe2a",
+          "response": "8e1e68f89a9ce7235bd4c396682273be745d1a67d6b7a0de36ba005ce039f737",
+          "cases": 5,
+          "passed": 5,
+          "expectedAnswersSha256": "8e1e68f89a9ce7235bd4c396682273be745d1a67d6b7a0de36ba005ce039f737",
+          "actualAnswersSha256": "8e1e68f89a9ce7235bd4c396682273be745d1a67d6b7a0de36ba005ce039f737"
+        },
+        "gemini-4-hydrogen": {
+          "input": "2d1672a14fa420f6ac6b4c3f481e661ff4043db1831bce39ef206f9246869c6d",
+          "request": "698f0e624c0d586067797693b6fe81c70597667d63b148fc033aac9384f80617",
+          "response": "8e1e68f89a9ce7235bd4c396682273be745d1a67d6b7a0de36ba005ce039f737",
+          "cases": 5,
+          "passed": 5,
+          "expectedAnswersSha256": "8e1e68f89a9ce7235bd4c396682273be745d1a67d6b7a0de36ba005ce039f737",
+          "actualAnswersSha256": "8e1e68f89a9ce7235bd4c396682273be745d1a67d6b7a0de36ba005ce039f737"
         }
       }
     },
@@ -573,6 +789,24 @@
           "passed": 4,
           "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
           "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
+        },
+        "gemini-4-neon": {
+          "input": "4dcf27b984e4de057964d393daa6cf70fa17d7e3810bd82f465ff4a57b98d9eb",
+          "request": "75d12ec89d559533d4777d24880e8fad3e7bd86488e7596f4d5cf09f42edcb02",
+          "response": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "actualAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3"
+        },
+        "gemini-4-hydrogen": {
+          "input": "6997842d9c0bbf509e489ca90a15ee240c0527a613ce77b5ef3dcf02b503786d",
+          "request": "399e62b94508d4959112f86a27650f19595522b92533710c1d0bbdde8d6bb5f6",
+          "response": "8b908772e1fbd69985291eca3b772f7bd4b382241db1cd10c2e553d3f9e9d0b7",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "actualAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6"
         }
       }
     },
@@ -614,6 +848,24 @@
           "passed": 4,
           "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
           "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
+        },
+        "gemini-4-neon": {
+          "input": "84517f24760b84e1ff6cb898e89783f7d1f2646bbb0789f151aeb152944f5e5c",
+          "request": "7413b03be8b533b7cba66d82dde5b02fd3a3d7762be02bc007a9875c29bfb14c",
+          "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        },
+        "gemini-4-hydrogen": {
+          "input": "faa5067308a4d9d45b06d72f89d2e1129983bf81892d6fa0df97eac0dcf8d854",
+          "request": "7edd640b4876bb6896caea51644191391248cbe289f7b47b6d623135587851cf",
+          "response": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "actualAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3"
         }
       }
     },
@@ -649,6 +901,24 @@
         "kimi-k3.1-pro": {
           "input": "f1f35ed6de158e380c7465bbd600e8db9794cfa3ce1d6f6d336317019438579b",
           "request": "86fd14e795409c48b87130e70f6a60152dc4e87263fa687ea1dac1ba2097245e",
+          "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        },
+        "gemini-4-neon": {
+          "input": "42044757fbcfcc15315a68d08206eed1769977cb31fa19754212cf24838df526",
+          "request": "7f9bfc6a20123c538452f284670ae93f5b4fa317ca691426d5f1c4e02a98ceea",
+          "response": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
+        },
+        "gemini-4-hydrogen": {
+          "input": "bd3ab69e09235d5f6d9adab68b824cc025d6720915a99c80af3c4aa0d4b55e21",
+          "request": "430f0b3384e1f46f98fd93c6f141f6ac67289d0b3da791047e2ca6c00c8b4035",
           "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
           "cases": 4,
           "passed": 4,
@@ -696,6 +966,24 @@
           "passed": 4,
           "expectedAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
           "actualAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3"
+        },
+        "gemini-4-neon": {
+          "input": "17cfae121f1e5cdcd4c7136d5c67a5b6b80bb5781a65d4c83a134fa9670d9d6f",
+          "request": "1a211032e6003d42203fbc859b90be5efbcfbec62f46f8a2a0460e52710361e4",
+          "response": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
+        },
+        "gemini-4-hydrogen": {
+          "input": "4fa21332d8f516000efdba591fe4ecc42403880d55c7b5e75c3c794f635513f2",
+          "request": "20c817432bf7ad5a4e242067b0beb487c40fd8cc4d096bd557c92978374e7463",
+          "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
         }
       }
     },
@@ -731,6 +1019,24 @@
         "kimi-k3.1-pro": {
           "input": "6bb22a54ceb8bf8a1ea60dfb0f29266475cf164c8a9f39ec4ee5dcdcd50c2c1c",
           "request": "f2b91babe4686536f94aa71d3f7b4ef6a36c8fe34866104f0099124109b52db4",
+          "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        },
+        "gemini-4-neon": {
+          "input": "2a56d7f0bd6718415c661d49d8097afea06e56aaa2c95805700b0eff47debf46",
+          "request": "c3b4473a7a637e29ded08a2ad419fda8d73639520b54d30cf3d80111b4477e80",
+          "response": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
+        },
+        "gemini-4-hydrogen": {
+          "input": "d22f248a1ee212bca2cc98010419412599cd319c4273a803a109ac2b91425ade",
+          "request": "4bf86c715a630d3b8511e460c8e70f466d27aa8100c2e564b1efc36881a90da4",
           "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
           "cases": 4,
           "passed": 4,
@@ -772,6 +1078,24 @@
         "kimi-k3.1-pro": {
           "input": "b3366be06b4f4f4fe834c1309cede8e563d4df39221012569058753a21b20bd5",
           "request": "8322ae92145749a77ecffab91fbe48846450fd72a64a2d86f7fc6894164339f3",
+          "response": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
+        },
+        "gemini-4-neon": {
+          "input": "1dc2bfbaa19d610033d43b3a8d79f457d9b235430f0ce279d7fc374a7d125adb",
+          "request": "187380396cef6b72b9fa3164dc9dd2650882113648901697e0138f4fe090be5d",
+          "response": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "actualAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9"
+        },
+        "gemini-4-hydrogen": {
+          "input": "a57cca6e204d7addcbe872326c5d46f58bf7997e3b69d614d1d39ae03c90a95b",
+          "request": "c150a998b24dc990b7cb57ddee630bd353a1d0a179fa3df6c3d6187a9dc4d3f7",
           "response": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
           "cases": 4,
           "passed": 4,
@@ -820,6 +1144,24 @@
           "passed": 4,
           "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
           "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
+        },
+        "gemini-4-neon": {
+          "input": "8cc285d6b94c2ae6b7fe356cfe5d052f97efa6c057bc914ab922157a89f31834",
+          "request": "eb222042b22a41e7ff4bd7f5f80e00b3ef2058eaab0aed110e01a5e951429e81",
+          "response": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
+          "actualAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6"
+        },
+        "gemini-4-hydrogen": {
+          "input": "89c2a73549c9a39ac63eff61ea820f3c26b84544a78c1b64d572046eca2baa94",
+          "request": "7c23ff49c27e360b4dc53a51abc017c6d214677e8e6615ed07171aa08badbcb7",
+          "response": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
         }
       }
     },
@@ -861,6 +1203,24 @@
           "passed": 4,
           "expectedAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
           "actualAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9"
+        },
+        "gemini-4-neon": {
+          "input": "70c5eb27103b79a8dc74babf23e1b862af7f1878ffb33deaa8f883b32d80728d",
+          "request": "0b111ec5774e28488d9de6497046cae505be29c1564b98e72c8a973e78033774",
+          "response": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
+        },
+        "gemini-4-hydrogen": {
+          "input": "20bbf1cc8b8a9c20c59c1b06207c04c3c9e92df5beb45820ecc5704cdf206e72",
+          "request": "f6380ed238226a0a357ec20a42463db959c615a0ebe810fd08fd9c2eccbf0366",
+          "response": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
         }
       }
     },
@@ -902,6 +1262,24 @@
           "passed": 4,
           "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
           "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
+        },
+        "gemini-4-neon": {
+          "input": "b7d0b860f1f5af19bcd9a8099dca929828f10df05cf2649701a4d5ae7b8105cc",
+          "request": "37d45be5f4566d1c2b1a65472a357d8506883257b600f70355d3ad166ae63dba",
+          "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        },
+        "gemini-4-hydrogen": {
+          "input": "be422afc1b54ef7468ab333450f345d4b8390dd02d602f447ab7631a9ced94e2",
+          "request": "01cdf7dd4fddc8365a178eb73d3c232e12a2002bd8a078eb4ca6329413ce7e3b",
+          "response": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
+          "actualAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9"
         }
       }
     },
@@ -942,6 +1320,24 @@
           "passed": 4,
           "expectedAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
           "actualAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9"
+        },
+        "gemini-4-neon": {
+          "input": "ec99332dde63c4178c90c4af92f9e3c6da89dc73805ce12dce5d878b082f1771",
+          "request": "5e5cafbbbf740f8663fc4fe183dbe32947b5ecf6240df85c61fb9852c7d7fe11",
+          "response": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
+        },
+        "gemini-4-hydrogen": {
+          "input": "86f39388e135fde0540a27b10d2ea93cb9357dfb8f777c5b187a0698f7486933",
+          "request": "e3866a453b7c57b2ecee9abe21560632328b60066fab70f0212af9dfe6e66180",
+          "response": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
         }
       }
     },
@@ -983,6 +1379,24 @@
           "passed": 4,
           "expectedAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
           "actualAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6"
+        },
+        "gemini-4-neon": {
+          "input": "7ba055fa2fdd402e00d74feb61f6fce68d453b89e91dcba09d448914b7e9cea6",
+          "request": "8c5136f0cb96092c953d3eabb6b879baedfb1e88e0eb21ea91f93791b89d9ce3",
+          "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        },
+        "gemini-4-hydrogen": {
+          "input": "a96007fc672b421ec32451867900617c8daf9769db133c316eb4d03700441cbe",
+          "request": "cf9841c9aee248954f164c56cde4543177cbadb021eb86d7268fa22cd4056ed2",
+          "response": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
         }
       }
     },
@@ -1026,6 +1440,24 @@
           "passed": 4,
           "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
           "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
+        },
+        "gemini-4-neon": {
+          "input": "e7c45418b7102db3782e8e74a0a3d83a8788502d46e7d54fc3106bb21db84bbb",
+          "request": "e0a5865bcdca2aca101e59c38a3570f311e5f33ba59145c3598ad8114f54b531",
+          "response": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "actualAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3"
+        },
+        "gemini-4-hydrogen": {
+          "input": "cfeeec796183fd506936100344d2fb84c21bc1b649342babb581778dfb36f0f5",
+          "request": "dc97c5eea543c3619a624bbc55009e613a698e20db00edaa423e63973253ef95",
+          "response": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "actualAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3"
         }
       }
     },
@@ -1067,6 +1499,24 @@
           "passed": 4,
           "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
           "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
+        },
+        "gemini-4-neon": {
+          "input": "b3917711eef7ff096f6585b21f73edc32c5d87f49230eaf985f103749517c8a2",
+          "request": "157b2cb1153100cb422d2d9546303d64011db0799562dda6930cd828c58da8cd",
+          "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
+        },
+        "gemini-4-hydrogen": {
+          "input": "802a4301e1ca60e1d8df9eceb0f40a7b1607911791170e143de9cb0335d0f9cc",
+          "request": "e65812feead10f9bafaaa25f5918bc8d8e065df70ce7204aa31b9f7e7045bb6f",
+          "response": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "actualAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3"
         }
       }
     },
@@ -1110,6 +1560,24 @@
           "passed": 4,
           "expectedAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
           "actualAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3"
+        },
+        "gemini-4-neon": {
+          "input": "1cfa64cab632deead33c9b9d3eb2b7858c478a3731fc32fe73562e6b42d20c7d",
+          "request": "88f9ba6456e3329e364c4422504e02a257eb1741250943e93f95b33e9987b9f4",
+          "response": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
+        },
+        "gemini-4-hydrogen": {
+          "input": "4440ef16fe4799b7cfec45ff371512b023717807c5ba26071fb320da4b1f4fac",
+          "request": "652a89b7a3d5d7a857972bde72ca737ce97bbadeb52ff0aa4f093591f8375c10",
+          "response": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
         }
       }
     },
@@ -1150,6 +1618,24 @@
           "passed": 4,
           "expectedAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6",
           "actualAnswersSha256": "83d8605aba064830accaf65271ea371ff4384da217ce8cf9034af99e3178b6c6"
+        },
+        "gemini-4-neon": {
+          "input": "9815dd21ab60d7306f9a9c33141d6361cc1019175d0ecc42039eb16116c92a29",
+          "request": "262b70006cec9ecf26f472751c467da83a3d68082e200a993f689aad50d015fc",
+          "response": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3",
+          "actualAnswersSha256": "8969b6ad0519efbe4ce84ae077039a250dbffcc5c4a42a2c49c57339565ebac3"
+        },
+        "gemini-4-hydrogen": {
+          "input": "6876a3c5ffa9b0daaea231daf28c115ba8a67bc13d12ca250619ebda32aee723",
+          "request": "1b5cb3da0c5c84531aca1beb4c14ef7ca885f38b9ad2dee81240b11bb8f2dc3a",
+          "response": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962",
+          "actualAnswersSha256": "6fbe9536646da9653082dfddc366f012117d2056809649268821cdca555f8962"
         }
       }
     },
@@ -1193,6 +1679,24 @@
           "passed": 4,
           "expectedAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9",
           "actualAnswersSha256": "9f52fc75b618147da0f4e2c5f91f5be650882236e63c8d71dce1b2da3db156e9"
+        },
+        "gemini-4-neon": {
+          "input": "13b05052321dd1919d389693db613635bf7b912732ed8bcef9486a05b0649e3a",
+          "request": "475cebfb6a28d2feefcc48ad50d986c2b206f59584002be8089b18ad16338e0e",
+          "response": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425",
+          "actualAnswersSha256": "778c2de1b558322b7680c07003da54de04eae1738016fcddec73be70e14ef425"
+        },
+        "gemini-4-hydrogen": {
+          "input": "8a093f0a90459798cd1c79cab175b1ef8ce59af140e48e779321a10babe4a9d6",
+          "request": "fe3055ece44249ee5ac5e3ce759f504f7412798a3e92af27f5f2b67c5924ab5d",
+          "response": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "cases": 4,
+          "passed": 4,
+          "expectedAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932",
+          "actualAnswersSha256": "5537a60bf6a2020e533b6fc7b86fb2cd8ce371802808948e3d9a2d9c276df932"
         }
       }
     }

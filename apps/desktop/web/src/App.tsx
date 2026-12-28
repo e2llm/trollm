@@ -1,3 +1,4 @@
+import { useNotice, notice, t, useLanguage, menu, LanguagePicker } from "./i18n";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError, json, message, request, type Api, type Bootstrap, type Flow, type Revision, type Run } from "./api";
 import { flowHref, PageTitle, Problem, ReadFailure, runHref, useResource } from "./common";
@@ -39,7 +40,7 @@ function ThemePicker() {
   }, [theme]);
 
   return <label className="theme-picker">
-    <select aria-label="Color theme" value={theme} onChange={(event) => {
+    <select aria-label={t("ui.theme")} value={theme} onChange={(event) => {
       const choice = event.target.value;
       setTheme(choice);
       try {
@@ -48,9 +49,9 @@ function ThemePicker() {
         // The choice still applies to this page.
       }
     }}>
-      <option value="system">System</option>
-      <option value="light">Light</option>
-      <option value="dark">Dark</option>
+      <option value="system">{t("ui.system")}</option>
+      <option value="light">{t("ui.light")}</option>
+      <option value="dark">{t("ui.dark")}</option>
     </select>
   </label>;
 }
@@ -63,9 +64,10 @@ function Frame({
   signOut?: () => void;
   children: ReactNode;
 }) {
+  const language = useLanguage();
   const content = useRef<HTMLElement>(null);
   const previous = useRef(route);
-  const brand = <><img src={fuzz} width="44" height="44" alt="" />trollm<span>Desktop</span></>;
+  const brand = <><img src={fuzz} width="44" height="44" alt="" />trollm<span>{t("ui.desktop")}</span></>;
   const viewingHistory = route === "#history" || route?.startsWith("#run/");
 
   useEffect(() => {
@@ -80,24 +82,25 @@ function Frame({
     <a className="skip-link" href="#main" onClick={(event) => {
       event.preventDefault();
       content.current?.focus();
-    }}>Skip to content</a>
+    }}>{t("ui.skip")}</a>
     <header className="top-bar">
       <div className="shell bar-content">
         {signOut ? <a className="brand" href="#">{brand}</a> : <div className="brand">{brand}</div>}
-        {signOut && <nav aria-label="Main navigation">
-          <a href="#" aria-current={viewingHistory ? undefined : route === "" ? "page" : "location"}>Flows</a>
-          <a href="#history" aria-current={route === "#history" ? "page" : viewingHistory ? "location" : undefined}>History</a>
+        {signOut && <nav aria-label={t("ui.navigation")}>
+          <a href="#" aria-current={viewingHistory ? undefined : route === "" ? "page" : "location"}>{t("ui.flows")}</a>
+          <a href="#history" aria-current={route === "#history" ? "page" : viewingHistory ? "location" : undefined}>{t("ui.history")}</a>
         </nav>}
         <div className="bar-actions">
           {bootstrap && <div className={`backend ${bootstrap.backend}`}>
             <span className="status-dot" aria-hidden="true" />
-            {bootstrap.hostedModelsConfigured ? "Hosted models configured" :
-              bootstrap.backend === "bitnet" ? "Local models · llama.cpp and BitNet" :
-              bootstrap.backend === "llama" ? "Local models" :
-              bootstrap.backend === "stub" ? "Simulated models" : "Models unavailable"}
+            {bootstrap.hostedModelsConfigured ? t("ui.hostedConfigured") :
+              bootstrap.backend === "bitnet" ? t("ui.bitnet") :
+              bootstrap.backend === "llama" ? t("ui.localModels") :
+              bootstrap.backend === "stub" ? t("ui.simulatedModels") : t("ui.unavailableModels")}
           </div>}
+          <LanguagePicker language={language} label={t("ui.language")} {...menu} />
           <ThemePicker />
-          {signOut && <button className="sign-out quiet" onClick={signOut}>Sign out</button>}
+          {signOut && <button className="sign-out quiet" onClick={signOut}>{t("ui.signOut")}</button>}
         </div>
       </div>
     </header>
@@ -115,7 +118,7 @@ function SignIn({
 }) {
   const [passphrase, setPassphrase] = useState("");
   const [confirmation, setConfirmation] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useNotice();
   const [busy, setBusy] = useState(false);
   const setup = bootstrap.needsSetup;
 
@@ -124,7 +127,7 @@ function SignIn({
     if (busy) return;
     setError("");
     if (setup && passphrase !== confirmation) {
-      setError("The two passphrases must match.");
+      setError(notice("session.mismatch"));
       return;
     }
     setBusy(true);
@@ -141,23 +144,23 @@ function SignIn({
   }
 
   return <div className="welcome">
-    <PageTitle title={setup ? "Set up trollm" : "Unlock trollm"} description={setup
-      ? "Create a passphrase to protect saved connection credentials on this computer."
-      : "Enter your desktop passphrase to open your flows and saved runs."} />
+    <PageTitle title={setup ? t("session.setup") : t("session.unlockTitle")} description={setup
+      ? t("session.createHint")
+      : t("session.unlockHint")} />
     <form className="panel form-stack" onSubmit={submit}>
-      <label>{setup ? "New passphrase" : "Passphrase"}
+      <label>{setup ? t("session.newPassphrase") : t("session.passphrase")}
         <input type="password" autoComplete={setup ? "new-password" : signInAutocomplete} required
           value={passphrase} onChange={(event) => setPassphrase(event.target.value)} disabled={busy}
           aria-describedby={setup ? "passphrase-hint" : undefined} />
       </label>
-      {setup && <p className="subtle" id="passphrase-hint">Use a long, unique passphrase.</p>}
-      {setup && <label>Confirm passphrase
+      {setup && <p className="subtle" id="passphrase-hint">{t("session.passphraseHint")}</p>}
+      {setup && <label>{t("session.confirm")}
         <input type="password" autoComplete="new-password" required value={confirmation}
           onChange={(event) => setConfirmation(event.target.value)} disabled={busy} />
       </label>}
       {error && <Problem>{error}</Problem>}
       <div className="actions">
-        <button disabled={busy}>{busy ? "Opening…" : setup ? "Create passphrase" : "Unlock"}</button>
+        <button disabled={busy}>{busy ? t("session.opening") : setup ? t("session.create") : t("session.unlock")}</button>
       </div>
     </form>
   </div>;
@@ -212,13 +215,13 @@ function Desktop({
   }
 
   async function start(flowSha256: string, input: string, recordToolCalls: boolean, recordPerfetto: boolean) {
-    if (pendingRef.current) return "Review the earlier start in run history.";
+    if (pendingRef.current) return notice("start.review");
     let newRequest: PendingStart;
     try {
       newRequest = { requestId: crypto.randomUUID(), flowSha256 };
       recordPending(newRequest);
     } catch {
-      return "The browser could not keep track of a new run request. Check that browser storage is available.";
+      return notice("start.storage");
     }
     setStarting(true);
     try {
@@ -242,17 +245,17 @@ function Desktop({
     } catch (error) {
       if (error instanceof ApiError && knownStartRejections.has(error.code)) {
         recordPending(null);
-        return error.message;
+        return error.notice;
       }
       window.location.hash = "history";
-      return "The start could not be confirmed. Review run history.";
+      return notice("start.unconfirmed");
     } finally {
       setStarting(false);
     }
   }
 
   const flows = library.value?.flows ?? [];
-  const title = (sha: string) => flows.find((flow) => flow.sha256 === sha)?.title ?? "Saved run";
+  const title = (sha: string) => flows.find((flow) => flow.sha256 === sha)?.title ?? t("history.saved");
   let body: ReactNode;
   if (route.kind === "history") {
     body = <History api={api} flows={flows} pending={starting ? null : pending} clearPending={() => recordPending(null)} />;
@@ -272,14 +275,14 @@ function Desktop({
     }} />;
   } else {
     body = <>
-      {library.loading && !library.value && <p role="status">Loading flows…</p>}
+      {library.loading && !library.value && <p role="status">{t("library.loading")}</p>}
       {library.error && <ReadFailure text={library.error} retry={library.refresh} />}
       {library.value && <Library flows={flows} revisions={library.value.revisions ?? []} api={api} refresh={library.refresh} />}
     </>;
   }
 
   return <Frame bootstrap={bootstrap} route={hash} signOut={signOut}>
-    {starting && route.kind !== "flow" && <p role="status" className="notice">Sending the start request…</p>}
+    {starting && route.kind !== "flow" && <p role="status" className="notice">{t("start.sending")}</p>}
     {body}
   </Frame>;
 }
@@ -287,7 +290,7 @@ function Desktop({
 function Session() {
   const bootstrap = useResource(loadBootstrap);
   const [token, setToken] = useState(readToken);
-  const [sessionError, setSessionError] = useState("");
+  const [sessionError, setSessionError] = useNotice();
 
   const authenticate = useCallback((token: string) => {
     saveToken(token);
@@ -300,7 +303,7 @@ function Session() {
     } catch (error) {
       if (error instanceof ApiError && error.status === 401 && readToken() === token) {
         authenticate("");
-        setSessionError("Your session ended. Unlock trollm again to continue.");
+        setSessionError(notice("session.ended"));
       }
       throw error;
     }
@@ -311,13 +314,13 @@ function Session() {
     try {
       await request("/session", { method: "DELETE" }, token);
     } catch {
-      setSessionError("This browser signed out. The desktop service did not confirm the sign-out request.");
+      setSessionError(notice("session.signOutUnconfirmed"));
     }
   }
 
   if (!bootstrap.value) {
     return <Frame>{bootstrap.error ? <ReadFailure text={bootstrap.error} retry={bootstrap.refresh} /> :
-      <p role="status">Connecting to trollm…</p>}</Frame>;
+      <p role="status">{t("session.connecting")}</p>}</Frame>;
   }
   if (token) return <Desktop bootstrap={bootstrap.value} api={api} signOut={() => void signOut()} />;
   return <Frame bootstrap={bootstrap.value}>
@@ -330,12 +333,13 @@ function Session() {
 }
 
 export function App() {
+  useLanguage();
   const oauth = new URLSearchParams(window.location.search).get("oauth");
   if (oauth === "connected" || oauth === "failed") {
     return <Frame><div className="welcome"><PageTitle
-      title={oauth === "connected" ? "Connection saved" : "Sign-in could not be completed"}
-      description={oauth === "connected" ? "Return to the trollm tab to continue, then close this tab." :
-        "Return to the trollm tab and request a new sign-in."}
+      title={oauth === "connected" ? t("session.saved") : t("session.failed")}
+      description={oauth === "connected" ? t("session.return") :
+        t("session.retry")}
     /></div></Frame>;
   }
   return <Session />;

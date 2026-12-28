@@ -1,6 +1,6 @@
 # Use and build trollm on Android
 
-In trollm 2.5.0, **Manage flows → Create from example** opens the local
+Choose **Manage flows → Create from example** to open the local
 flow editor. Choose **Try on this phone**, review and install the revision,
 and use the normal native setup before Start. **Revisions** reopens an older
 copy or changes the active default. **View timeline** and **View in Perfetto**
@@ -10,8 +10,10 @@ and System tracks start expanded. Turning the phone keeps your selection,
 zoom and any groups you folded.
 [Customize a flow](../../docs/FLOW-EDITOR.md) · [Explore recorded time](../../docs/PERFETTO.md)
 
-**Manage flows → About trollm** displays the version, Android update code,
-build type and source revision. **Send to phone** supports scoped pairing and
+In 2.5.2, **Settings → About trollm** displays the version, Android update
+code, build type and source revision. **Settings → Your data** explains what
+the app saves and sends. In 2.5.0 both entries are under **Manage flows**.
+**Send to phone** supports scoped pairing and
 published revisions from a personal HTTPS installation. An installed revision
 works locally even after the workspace disconnects.
 [Pair a personal workspace](../../docs/PERSONAL-PAIRING.md)
@@ -38,7 +40,11 @@ llama.cpp. The example and verified model download work through the regular
 flow library. [Run BitNet on Android](../../docs/BITNET.md#try-it-on-android)
 
 Choose **Benchmark this phone** in the library to prepare six pinned model
-configurations, run Summary-30 and save private measurements.
+configurations, run Summary-30 and save private measurements. In 2.5.2,
+**Compare or contribute** compares saved campaigns on this phone without an
+account. **Check contribution access** lets you check eligibility before
+downloading models. Direct sending requires Camp support and a verified
+return link. You can always save a file and open it in Camp yourself.
 [Run Summary-30](../../docs/SUMMARY-BENCHMARK-ANDROID.md)
 
 ## Work on the app

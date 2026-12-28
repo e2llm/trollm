@@ -34,7 +34,12 @@ internal data class ShareTarget(
     val text: String? = null,
     val installation: String? = null,
     val usesRemote: Boolean = false,
-)
+) {
+    // Match the installed revision shown by the library and the export.
+    // An older target may only identify its root plan.
+    fun revisionPrefix(duplicateTitle: Boolean): String? =
+        (installation ?: flow.sha256.takeIf { duplicateTitle })?.take(12)
+}
 
 internal fun FlowSetup.matchShare(flow: FlowInfo, incoming: IncomingShare): ShareTarget? =
     sharing?.receive?.firstNotNullOfOrNull { mapping ->

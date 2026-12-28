@@ -20,7 +20,7 @@ The app runs on Android 13 or later. Model files download separately.
 | --- | --- |
 | No installation | Choose an available store option or install the signed GitHub APK below. |
 | trollm 2.4.1 or earlier | Install [the project’s 2.5.0 APK](https://github.com/e2llm/trollm/releases/download/v2.5.0/app-release.apk) over your existing copy and tap **Update**. Verify your saved work before changing channels. |
-| trollm 2.5.0 (94) | Keep it installed. Google Play needs a higher version code to offer an update. |
+| trollm 2.5.0 (94) | Keep it installed. When the project publishes its signed 2.5.2 APK (95), open it and tap **Update**. It carries the same signing history as the project’s 2.5.0 APK. Google Play needs a higher version code to offer an update. |
 
 The project changed its signing certificate in 2.5.0. The direct APK
 includes the signed history linking the old and new certificates. The
@@ -30,7 +30,7 @@ If Android refuses the update, keep the app installed and
 deletes local models, flows and run history.
 
 To install directly, expand **Assets** in the
-[GitHub release](https://github.com/e2llm/trollm/releases/tag/v2.5.0)
+[GitHub release](https://github.com/e2llm/trollm/releases/latest)
 and download `app-release.apk`. Open it and tap **Install** or **Update**.
 If Android asks, allow installation from the browser or file manager you
 used. Keep Play Protect enabled.
@@ -38,22 +38,23 @@ used. Keep Play Protect enabled.
 
 Open **trollm** from the launcher. Look for the pink, furry mascot with
 two lime eyes. Android can tint it when themed icons are enabled.
-**Manage flows → About trollm** shows the installed version, update code,
-build type and source revision. Use **Copy build details** when reporting
+In 2.5.2, **Settings → About trollm** shows the installed version, update
+code, build type and source revision. In 2.5.0 look under **Manage flows**. Use **Copy build details** when reporting
 an issue with that installed build. Older APKs also show their version in
 Android's **App info**.
 
 ## Choose a language
 
-In 2.5.0, open **Settings → Language** from the flow library. Choose
+Open **Settings → Language** from the flow library. Choose
 **Follow system** or select a language by its own name. The Android
 interface has 29 language choices, including Japanese. You can also
 change the app language in Android's settings. The choice is available
 offline and applies to this Android profile.
 
 Your instructions, imported files, previous results and downloaded models
-stay the same. Flow Editor and the full Perfetto viewer have their own
-interfaces in English. Some models handle a language better than others.
+stay the same. In 2.5.2, the embedded Flow Editor follows the app
+language. The full Perfetto viewer uses English. Some models handle a
+language better than others.
 Try a short note with a known answer before relying on a result.
 
 ## First run

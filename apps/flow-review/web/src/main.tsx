@@ -1,3 +1,4 @@
+import { t, useLanguage, menu, LanguagePicker } from "./i18n";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { App, ColorTheme } from "./App";
@@ -24,6 +25,7 @@ function tab() {
         : "edit";
 }
 function Workspace() {
+  const language = useLanguage();
   const [page, setPage] = useState(tab);
   const [review, setReview] = useState<"catalog" | "review" | undefined>(() =>
     page === "catalog" || page === "review" ? page : undefined,
@@ -48,22 +50,29 @@ function Workspace() {
               <img src={fuzz} width="42" height="42" alt="" />
               trollm
             </a>
-            <nav aria-label="Workspace" className="header-actions">
+            <nav aria-label={t("ui.workspace")} className="header-actions">
               <a
                 aria-current={page === "edit" ? "page" : undefined}
                 href="#edit"
               >
-                Edit
+                {t("ui.edit")}
               </a>
-              <a href="#review">Review</a>
+              <a href="#review">{t("ui.review")}</a>
               <a
                 aria-current={page === "traces" ? "page" : undefined}
                 href="#traces"
               >
-                Traces
+                {t("ui.traces")}
               </a>
-              {!reviewing && <ColorTheme />}
             </nav>
+            <div className="header-actions display-controls">
+              <LanguagePicker
+                language={language}
+                label={t("ui.language")}
+                {...menu}
+              />
+              <ColorTheme />
+            </div>
           </header>
         )}
         <div className="studio-main" role="main" hidden={page !== "edit"}>
@@ -75,9 +84,10 @@ function Workspace() {
           </div>
         )}
         <footer>
-          Local processing · <a href="editor/LICENSE.txt">Editor licenses</a> ·{" "}
-          <a href="third-party-notices.txt">Web licenses</a> ·{" "}
-          <a href="perfetto/LICENSE.txt">Perfetto license</a>
+          {t("ui.local")} ·{" "}
+          <a href="editor/LICENSE.txt">{t("ui.editorLicenses")}</a> ·{" "}
+          <a href="third-party-notices.txt">{t("ui.webLicenses")}</a> ·{" "}
+          <a href="perfetto/LICENSE.txt">{t("ui.perfettoLicense")}</a>
         </footer>
       </div>
       {review && (

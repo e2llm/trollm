@@ -236,7 +236,7 @@ describe("review page", () => {
       ),
     );
     feedback();
-    await screen.findByText(/earlier revision; review manually/);
+    await screen.findByText(/earlier revision, review manually/);
     expect(screen.getByText("Clarify the budget")).toBeTruthy();
   });
   it("preserves an unsaved draft's revision, node and excerpt across selection and reload", async () => {
@@ -298,7 +298,7 @@ describe("review page", () => {
       .closest("article")!;
     expect(article.textContent).toContain("node:main/start");
     expect(article.textContent).toContain("Original revision: revision-1");
-    expect(article.textContent).toContain("earlier revision; review manually");
+    expect(article.textContent).toContain("earlier revision, review manually");
     feedback();
     fireEvent.change(screen.getByLabelText("Comment"), {
       target: { value: "New revision comment" },

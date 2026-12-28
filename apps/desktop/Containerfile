@@ -10,6 +10,7 @@ WORKDIR /src/apps/desktop/web
 COPY apps/desktop/web/package*.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund --fetch-retries=2 --fetch-timeout=60000
 COPY apps/desktop/web/ ./
+COPY apps/web-ui/ /src/apps/web-ui/
 COPY scripts/make_desktop_web_notices.mjs /src/scripts/
 COPY apps/flow-review/web/scripts/build-notices.mjs /src/apps/flow-review/web/scripts/
 # CI rewrites this literal per job so the checks execute on a cache hit.

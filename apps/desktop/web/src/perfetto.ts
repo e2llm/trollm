@@ -1,9 +1,10 @@
+import { notice, type Notice } from "./i18n";
 import { ApiError, type Api } from "./api";
 
 const maxBuffer = 32 * 1024 * 1024;
 const handshakeTimeout = 60_000;
 const idleTransferTimeout = 120_000;
-const failure = (message: string) => new ApiError(message, 0, "VIEWER_UNAVAILABLE");
+const failure = (message: Notice) => new ApiError(message, 0, "VIEWER_UNAVAILABLE");
 
 /** Recheck the server's operator-selected address before making any connection. */
 export function viewerAddress(address?: string): URL | undefined {
@@ -24,7 +25,7 @@ export function viewerAddress(address?: string): URL | undefined {
 export function embeddedViewerAddress(address: string): string {
   const url = viewerAddress(address);
   if (!url || url.pathname !== "/perfetto/") {
-    throw failure("The configured viewer is outside the approved Perfetto directory.");
+    throw failure(notice("trace.directory"));
   }
   url.hash = "!/?mode=embedded";
   return url.href;
@@ -47,14 +48,14 @@ function ready(frame: HTMLIFrameElement, target: Window, origin: string, signal:
     const receive = (e: MessageEvent) => {
       if (available(frame, target) && e.source === target && e.origin === origin && e.data === "PONG") finish();
     };
-    const abort = () => finish(failure("Opening the viewer was cancelled."));
+    const abort = () => finish(failure(notice("trace.cancelled")));
     const send = () => {
-      if (!available(frame, target)) return finish(failure("Viewer closed. You can still download the trace."));
+      if (!available(frame, target)) return finish(failure(notice("trace.closedDownload")));
       target.postMessage("PING", origin);
     };
     const ping = window.setInterval(send, 200);
     const timeout = window.setTimeout(() => finish(failure(
-      "The configured viewer did not respond. Download the trace to open it manually.",
+      notice("trace.timeout"),
     )), handshakeTimeout);
     window.addEventListener("message", receive);
     signal.addEventListener("abort", abort, { once: true });
@@ -74,14 +75,14 @@ async function boundedBuffer(stream: ReadableStream<Uint8Array>) {
       size += value.byteLength;
       if (size > maxBuffer) {
         await reader.cancel();
-        throw failure("This browser cannot stream this trace. Download the file instead.");
+        throw failure(notice("trace.stream"));
       }
       chunks.push(value);
     }
   } finally {
     reader.releaseLock();
   }
-  if (!size) throw failure("The trace is empty.");
+  if (!size) throw failure(notice("trace.empty"));
   const bytes = new Uint8Array(size);
   let offset = 0;
   for (const chunk of chunks) {
@@ -99,7 +100,7 @@ export async function openViewer(
 ) {
   const origin = new URL(embeddedViewerAddress(address)).origin;
   const target = frame.contentWindow;
-  if (!target || !available(frame, target)) throw failure("The viewer is unavailable.");
+  if (!target || !available(frame, target)) throw failure(notice("trace.noViewer"));
   await ready(frame, target, origin, signal);
 
   // Hold the transfer until EOF or cancellation, with bounded backpressure.
@@ -118,10 +119,10 @@ export async function openViewer(
   const progress = () => {
     window.clearTimeout(timeout);
     timeout = window.setTimeout(() => controller.abort(failure(
-      "Trace transfer stopped progressing. Download the trace to open it manually.",
+      notice("trace.stalled"),
     )), idleTransferTimeout);
   };
-  const abort = () => controller.abort(signal.reason ?? failure("Viewer closed."));
+  const abort = () => controller.abort(signal.reason ?? failure(notice("trace.closed")));
   const interrupted = () => {
     failed(controller.signal.reason);
     void reader?.cancel().catch(() => {});
@@ -137,14 +138,14 @@ export async function openViewer(
     });
     if (!response.body || controller.signal.aborted || !available(frame, target)) {
       await response.body?.cancel();
-      throw failure("Trace transfer interrupted. You can still download the trace.");
+      throw failure(notice("trace.interrupted"));
     }
     const source = response.body.getReader();
     reader = source;
     // Verify that there is a nonempty trace before signalling the viewer.
     let next = await source.read();
     while (!next.done && !next.value.byteLength) next = await source.read();
-    if (next.done) throw failure("The trace is empty.");
+    if (next.done) throw failure(notice("trace.empty"));
     let first: Uint8Array | undefined = next.value;
     progress();
     const stream = new ReadableStream<Uint8Array>({
@@ -166,18 +167,18 @@ export async function openViewer(
         }
       },
       cancel(reason) {
-        failed(failure("Trace transfer interrupted. You can still download the trace."));
+        failed(failure(notice("trace.interrupted")));
         return source.cancel(reason);
       },
     }, { highWaterMark: 0 });
-    if (controller.signal.aborted || !available(frame, target)) throw failure("Viewer closed.");
+    if (controller.signal.aborted || !available(frame, target)) throw failure(notice("trace.closed"));
     const meta = { title: "trollm run", localOnly: true, shareable: false };
     try {
       target.postMessage({ perfetto: { ...meta, stream } }, origin, [stream]);
     } catch {
-      if (stream.locked) throw failure("Could not transfer this trace. Download it to open it manually.");
+      if (stream.locked) throw failure(notice("trace.transfer"));
       const buffer = await boundedBuffer(stream);
-      if (controller.signal.aborted || !available(frame, target)) throw failure("Viewer closed.");
+      if (controller.signal.aborted || !available(frame, target)) throw failure(notice("trace.closed"));
       target.postMessage({ perfetto: { ...meta, buffer } }, origin, [buffer]);
     }
     await completion;

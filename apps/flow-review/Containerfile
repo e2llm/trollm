@@ -47,6 +47,7 @@ WORKDIR /src/apps/flow-review/web
 COPY apps/flow-review/web/package*.json ./
 RUN npm ci --no-audit --no-fund --fetch-retries=2 --fetch-timeout=60000
 COPY apps/flow-review/web/ ./
+COPY apps/web-ui/ /src/apps/web-ui/
 COPY --from=server /out/browser-assets/ ./node_modules/.cache/trollm-editor/
 # Keep the receipt and built inventory in this same workdir. A cached prebuild
 # audit alone cannot qualify newly built assets.

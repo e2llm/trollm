@@ -138,7 +138,8 @@ LIMIT 20
 
 ## Compare the same workload on two phones
 
-1. On each phone, open **Manage flows → About trollm**. Record the app,
+1. On each phone, open **Settings → About trollm** in 2.5.2 or
+   **Manage flows → About trollm** in 2.5.0. Record the app,
    editor and viewer builds. Use the same flow revision, model digest,
    context and generation settings. Record the initial thermal state and
    whether each device is charging.

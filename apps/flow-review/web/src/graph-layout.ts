@@ -1,25 +1,6 @@
+import { t } from "./i18n";
 import dagre from "@dagrejs/dagre";
-import {
-  edgesOf,
-  graphLabel,
-  type Edge,
-  type Plan,
-  type Registry,
-} from "./model";
-
-export type ConnectionKind =
-  | "transition"
-  | "route"
-  | "recovery"
-  | "return"
-  | "call";
-export function connectionKind(edge: Edge): ConnectionKind {
-  if (/Error|retry|onLimit/.test(edge.label)) return "recovery";
-  if (/resume/.test(edge.label)) return "return";
-  if (/^(body|between):/.test(edge.label)) return "call";
-  if (edge.label.startsWith("route:")) return "route";
-  return "transition";
-}
+import { edgesOf, graphLabel, type Plan, type Registry } from "./model";
 
 /** Keep adjacent phase boundaries and complete synthetic directive/call chains. */
 export function sliceGraph(plan: Plan, visible: string[], boundaryLimit = 40) {
@@ -102,12 +83,10 @@ export function layoutGraph(
     return false;
   };
   const ordered = [...slice.edges].sort(
-    (a, b) =>
-      Number(a.label.startsWith("route:")) -
-      Number(b.label.startsWith("route:")),
+    (a, b) => Number(a.kind === "route") - Number(b.kind === "route"),
   );
   ordered.forEach((edge, i) => {
-    const kind = connectionKind(edge);
+    const { kind } = edge;
     if (
       kind === "recovery" ||
       kind === "return" ||
@@ -161,7 +140,7 @@ export function layoutGraph(
   const edges = slice.edges.map((edge, i) => {
     const source = renderIds.get(edge.source)!,
       target = renderIds.get(edge.target)!;
-    const kind = connectionKind(edge);
+    const { kind } = edge;
     const loop =
       source === target || positions.get(target)!.x <= positions.get(source)!.x;
     const elevated = loop || kind === "recovery" || kind === "return";
@@ -172,7 +151,7 @@ export function layoutGraph(
       type: elevated ? "returnLane" : "smoothstep",
       sourceHandle: elevated ? "return-out" : "out",
       targetHandle: elevated ? "return-in" : "in",
-      label: `${edge.label}${loop && !/retry|resume/.test(edge.label) ? " · loop/back" : ""}`,
+      label: `${edge.label}${loop && !edge.retry && kind !== "return" ? " · " + t("graph.loop") : ""}`,
       data: { original: edge, kind, lane: i % 8, loop, roof },
     };
   });

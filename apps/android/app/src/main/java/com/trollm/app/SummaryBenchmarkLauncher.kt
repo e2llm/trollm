@@ -111,6 +111,14 @@ internal object SummaryBenchmarkLauncher {
     }
 
     @Synchronized
+    fun saved(id: String) {
+        val value = mutable.value
+        if (!value.active && value.campaignId == id && value.pauseReason == BenchmarkPause.STORAGE) {
+            mutable.value = value.copy(pauseReason = null)
+        }
+    }
+
+    @Synchronized
     fun finish(ticket: String, pause: BenchmarkPause?) {
         val value = mutable.value
         if (value.ticket != ticket) return

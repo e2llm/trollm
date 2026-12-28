@@ -1632,6 +1632,7 @@ fn run_native(
             pack.engine,
             Some(&pack.model_sha256),
             true,
+            None,
         );
         trace.end();
         let load_ms = elapsed_ms(load_started);

@@ -605,12 +605,14 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
-def read_native_elf(readelf, path):
+def read_native_elf(readelf, path, abi=DIAGNOSTIC_ABI):
     with path.open('rb') as stream:
         header = stream.read(20)
-    if (len(header) != 20 or header[:7] != b'\x7fELF\x02\x01\x01'
-            or header[16:20] != b'\x03\x00\xb7\x00'):
-        raise ValueError('Native symbol pairing requires an AArch64 ELF shared object')
+    elf_class, machine = ELF_ARCHITECTURES[abi]
+    if (len(header) != 20 or header[:7] != b'\x7fELF' + bytes([elf_class, 1, 1])
+            or header[16:20] != struct.pack('<HH', 3, machine)):
+        architecture = 'AArch64' if abi == DIAGNOSTIC_ABI else abi
+        raise ValueError(f'Native symbol pairing requires an {architecture} ELF shared object')
     output = run_tool([readelf, '-W', '-S', '-l', '-n', path], 'Native ELF inspection')
     sections = {}
     for name, kind, address, offset, size, flags in re.findall(
@@ -653,10 +655,17 @@ def write_symbol_image(source, output, metadata_sections):
     file_size = source.stat().st_size
     with source.open('rb') as stream, output.open('wb') as dest:
         header = stream.read(64)
-        program_offset, section_offset = struct.unpack_from('<QQ', header, 32)
+        if len(header) < 52 or header[4] not in (1, 2):
+            raise ValueError('Native symbol ELF has malformed headers')
+        wide = header[4] == 2
+        if wide and len(header) != 64:
+            raise ValueError('Native symbol ELF has malformed headers')
+        program_offset, section_offset = struct.unpack_from(
+            '<QQ' if wide else '<II', header, 32 if wide else 28)
         header_size, program_size, program_count, section_size, section_count = (
-            struct.unpack_from('<HHHHH', header, 52))
-        if (header_size, program_size, section_size) != (64, 56, 64):
+            struct.unpack_from('<HHHHH', header, 52 if wide else 40))
+        expected = (64, 56, 64) if wide else (52, 32, 40)
+        if (header_size, program_size, section_size) != expected:
             raise ValueError('Native symbol ELF has malformed headers')
         regions = [(0, header_size), (program_offset, program_size * program_count),
                    (section_offset, section_size * section_count)]
@@ -675,33 +684,68 @@ def write_symbol_image(source, output, metadata_sections):
                 size -= len(chunk)
 
 
+def check_executable_bytes(original, sections, packaged, packaged_sections):
+    def executable(inventory):
+        return {k for k, value in inventory.items() if {'X', 'A'} <= set(value[4])}
+
+    names = executable(sections)
+    if '.text' not in names or names != executable(packaged_sections):
+        raise ValueError('Different executable section inventory')
+    with original.open('rb') as left, packaged.open('rb') as right:
+        for name in names:
+            kind, address, offset, size, _ = sections[name]
+            apk_kind, apk_address, apk_offset, apk_size, _ = packaged_sections[name]
+            if kind != 'PROGBITS' or (kind, address, size) != (apk_kind, apk_address, apk_size):
+                raise ValueError('Different executable section layout')
+            left.seek(offset)
+            right.seek(apk_offset)
+            while size:
+                length = min(size, 1024 * 1024)
+                chunk = left.read(length)
+                if len(chunk) != length or right.read(length) != chunk:
+                    raise ValueError('Different executable section bytes')
+                size -= length
+
+
 def make_native_symbols(apk, apk_digest, unstripped, output, ndk_bin):
+    return bridge_symbols(apk, apk_digest, unstripped, output, ndk_bin, DIAGNOSTIC_ABI, diagnostic=True)
+
+
+def bridge_symbols(apk, apk_digest, unstripped, output, ndk_bin, abi, *, diagnostic):
+    if abi not in ABIS or (diagnostic and abi != DIAGNOSTIC_ABI):
+        raise ValueError('Unsupported bridge ABI')
+    library = f'lib/{abi}/libtrollm_uniffi.so'
+    artifact = 'diagnostic APK' if diagnostic else 'ordinary APK'
     with TemporaryDirectory(dir=output.parent) as temp_dir:
         temp = Path(temp_dir)
         packaged = temp / 'packaged.so'
         with ZipFile(apk) as archive:
-            if archive.namelist().count(DIAGNOSTIC_LIBRARY) != 1:
-                raise ValueError('Expected one trollm native library in diagnostic APK')
-            with archive.open(DIAGNOSTIC_LIBRARY) as source, packaged.open('wb') as dest:
+            if (archive.namelist().count(library) != 1 or
+                    not 0 < archive.getinfo(library).file_size <= 256 * 1024 * 1024):
+                raise ValueError(f'Expected one trollm native library in {artifact}')
+            with archive.open(library) as source, packaged.open('wb') as dest:
                 shutil.copyfileobj(source, dest)
 
         readelf = ndk_bin / 'llvm-readelf'
-        validate_android_trace_imports(readelf, packaged)
-        apk_build_id, apk_sections, apk_load_delta = read_native_elf(readelf, packaged)
+        if diagnostic:
+            validate_android_trace_imports(readelf, packaged)
+        apk_build_id, apk_sections, apk_load_delta = read_native_elf(readelf, packaged, abi)
         if any(name == '.symtab' or name.startswith(('.debug', '.zdebug', '.gnu_debug'))
                for name in apk_sections):
-            raise ValueError('Diagnostic APK native library must be stripped')
-        source_build_id, source_sections, _ = read_native_elf(readelf, unstripped)
+            raise ValueError(f'{artifact} native library must be stripped')
+        source_build_id, source_sections, _ = read_native_elf(readelf, unstripped, abi)
         if source_build_id != apk_build_id:
-            raise ValueError('Native symbols have a different ELF build ID from the diagnostic APK')
+            raise ValueError(f'Native symbols have a different ELF build ID from the {artifact}')
         executable_sections = {name for name, section in source_sections.items()
                                if 'X' in section[4] and 'A' in section[4]}
+        if not diagnostic:
+            check_executable_bytes(unstripped, source_sections, packaged, apk_sections)
         extracted = temp / 'extracted.so'
         keep = sorted(executable_sections | {'.note.gnu.build-id'})
         run_tool([ndk_bin / 'llvm-objcopy', '--strip-debug',
                   *(f'--only-section={section}' for section in keep), unstripped, extracted],
                  'Native symbol extraction')
-        build_id, sections, load_delta = read_native_elf(readelf, extracted)
+        build_id, sections, load_delta = read_native_elf(readelf, extracted, abi)
         if build_id != apk_build_id or load_delta != apk_load_delta:
             raise ValueError('Native symbol ELF identity or executable load mapping differs from the APK')
         allowed_tables = {'.symtab', '.strtab', '.shstrtab'}
@@ -719,7 +763,7 @@ def make_native_symbols(apk, apk_digest, unstripped, output, ndk_bin):
         companion = temp / 'libtrollm_uniffi.so'
         metadata = (allowed_tables | {'.note.gnu.build-id'}) & sections.keys()
         write_symbol_image(extracted, companion, (sections[name] for name in metadata))
-        sanitized_id, _, sanitized_load_delta = read_native_elf(readelf, companion)
+        sanitized_id, _, sanitized_load_delta = read_native_elf(readelf, companion, abi)
         if (sanitized_id, sanitized_load_delta) != (apk_build_id, apk_load_delta):
             raise ValueError('Sanitized native symbol ELF no longer matches the APK')
         symbol_output = run_tool([readelf, '-W', '-s', companion], 'Native function symbol inspection')
@@ -736,12 +780,12 @@ def make_native_symbols(apk, apk_digest, unstripped, output, ndk_bin):
                 if b'/' in names or b'\\' in names:
                     raise ValueError('Native symbol ELF has path-like names')
 
-        info = {'schemaVersion': 1, 'apkSha256': apk_digest, 'abi': DIAGNOSTIC_ABI,
-                'apkLibrary': DIAGNOSTIC_LIBRARY, 'elfBuildId': build_id,
+        info = {'schemaVersion': 1, 'apkSha256': apk_digest, 'abi': abi,
+                'apkLibrary': library, 'elfBuildId': build_id,
                 'functionSymbols': len(functions), 'contents': 'function symbol table and ELF layout'}
         staged = temp / 'native-symbols.zip'
         with ZipFile(staged, 'w', compression=ZIP_DEFLATED) as archive:
-            archive.write(companion, DIAGNOSTIC_LIBRARY)
+            archive.write(companion, library)
             archive.writestr('symbols-info.json', json.dumps(info, indent=2) + '\n')
         staged.chmod(0o600)
         staged.replace(output)

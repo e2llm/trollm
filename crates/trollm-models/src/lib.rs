@@ -22,6 +22,8 @@ use std::time::Instant;
 
 #[cfg(any(feature = "llama", test))]
 mod deadline;
+#[cfg(feature = "llama")]
+pub use deadline::ModelLoadControl;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ModelEngine {

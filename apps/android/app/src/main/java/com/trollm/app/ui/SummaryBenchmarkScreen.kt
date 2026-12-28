@@ -56,6 +56,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.trollm.app.BENCHMARK_DEADLINES_MS
 import com.trollm.app.BENCHMARK_RESULTS_SPACE
 import com.trollm.app.BENCHMARK_WORKLOAD_SIZE
+import com.trollm.app.BenchController
+import com.trollm.app.BenchIssue
 import com.trollm.app.BenchmarkAttempt
 import com.trollm.app.BenchmarkOutcome
 import com.trollm.app.BenchmarkPause
@@ -71,6 +73,7 @@ import com.trollm.app.SummaryBenchmarkProfile
 import com.trollm.app.SummaryBenchmarkRequest
 import com.trollm.app.SummaryBenchmarkSafety
 import com.trollm.app.SummaryBenchmarkStorage
+import com.trollm.app.benchDigest
 import com.trollm.app.benchmarkByteQuantity
 import com.trollm.app.currentBenchmarkBuild
 import com.trollm.app.currentBenchmarkDevice
@@ -96,6 +99,8 @@ internal fun SummaryBenchmarkScreen(onBack: () -> Unit) {
     val (notificationsEnabled, _) = rememberRunNotifications()
     val worker by SummaryBenchmarkLauncher.worker.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val contribution = remember(context.applicationContext) { BenchController.get(context) }
+    val handoff by contribution.state.collectAsStateWithLifecycle()
     val storage = remember(context.applicationContext) { SummaryBenchmarkStorage.get(context) }
     var profile by remember { mutableStateOf<SummaryBenchmarkProfile?>(null) }
     var available by remember { mutableStateOf(false) }
@@ -106,6 +111,7 @@ internal fun SummaryBenchmarkScreen(onBack: () -> Unit) {
     var allowMetered by rememberSaveable { mutableStateOf(false) }
     var pendingExport by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingExportUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingExportDigest by rememberSaveable { mutableStateOf<String?>(null) }
     var historyOpen by remember { mutableStateOf(false) }
     var deleteId by rememberSaveable { mutableStateOf<String?>(null) }
     var reply by remember { mutableStateOf<String?>(null) }
@@ -114,6 +120,7 @@ internal fun SummaryBenchmarkScreen(onBack: () -> Unit) {
     var saved by remember { mutableStateOf(SummaryBenchmarkHistory(emptyList(), emptyList())) }
     val history = saved.campaigns
     var refresh by remember { mutableLongStateOf(0L) }
+    var historyLoaded by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var safety by remember { mutableStateOf<SummaryBenchmarkSafety?>(null) }
     var nativeBusy by remember { mutableStateOf(false) }
@@ -129,7 +136,15 @@ internal fun SummaryBenchmarkScreen(onBack: () -> Unit) {
                 pinned to (runtime.summaryBenchmarkAvailable() && BuildConfig.BITNET_I2S && !BuildConfig.DIAGNOSTIC && build != null && device != null)
             }
         }.onSuccess { (pinned, supported) -> profile = pinned; available = supported }
-            .onFailure { message = R.string.benchmark_storage_error }
+            .onFailure { message = R.string.benchmark_worker_error }
+    }
+
+    LaunchedEffect(contribution) { contribution.restore() }
+    LaunchedEffect(handoff.review) {
+        handoff.review?.let { review ->
+            selectedId = review.campaign.id
+            creatingNew = false
+        }
     }
 
     val pinned = profile
@@ -137,14 +152,20 @@ internal fun SummaryBenchmarkScreen(onBack: () -> Unit) {
         pinned?.let { SummaryBenchmarkPreparation.get(context, it) }
     }
     val prepared = preparation?.state?.collectAsStateWithLifecycle()?.value
-    LaunchedEffect(preparation, available, lifecycle) {
+    LaunchedEffect(preparation, available, lifecycle, handoff.open, worker.active, refresh) {
+        if (handoff.open && !worker.active) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            // Inspect the file store once on entry and on explicit changes.
+            // Download batches monitor themselves. Only restored transfers
+            // need repeated inspection from the screen.
+            if (available && !SummaryBenchmarkLauncher.active) preparation?.refresh()
             while (true) {
                 withContext(Dispatchers.IO) {
                     SummaryBenchmarkSafety.read(context) to runCatching { RuntimeHolder.get(context).hasActiveRun() }.getOrDefault(true)
                 }.let { (observed, running) -> safety = observed; nativeBusy = running }
-                if (available && !SummaryBenchmarkLauncher.active) preparation?.refresh()
                 delay(2_000)
+                if (available && !SummaryBenchmarkLauncher.active &&
+                    preparation?.state?.value?.models?.values?.any { it.downloading } == true) preparation.refresh()
             }
         }
     }
@@ -153,13 +174,13 @@ internal fun SummaryBenchmarkScreen(onBack: () -> Unit) {
     // call the UI avoids rereading all archived campaign journals.
     LaunchedEffect(pinned, worker.active, worker.campaignId, refresh) {
         if (pinned == null) return@LaunchedEffect
+        historyLoaded = false
         val loaded = withContext(Dispatchers.IO) {
-            val ids = if (worker.active) listOfNotNull(worker.campaignId) else storage.ids()
-            readBenchmarkHistory(ids) { id ->
-                SummaryBenchmarkLauncher.whenIdle { storage.recover(id, pinned) } ?: storage.read(id, pinned)
-            }
-        }
+            if (worker.active) readBenchmarkHistory(listOfNotNull(worker.campaignId)) { id -> storage.read(id, pinned) }
+            else SummaryBenchmarkLauncher.whenIdle { storage.history(pinned) } ?: return@withContext null
+        } ?: return@LaunchedEffect
         saved = loaded
+        historyLoaded = true
         if (worker.active && worker.campaignId != null) {
             selectedId = worker.campaignId
             creatingNew = false
@@ -170,7 +191,8 @@ internal fun SummaryBenchmarkScreen(onBack: () -> Unit) {
 
     LaunchedEffect(pinned, if (worker.preflight) worker.change else 0L) {
         if (pinned != null && build != null) preflight = withContext(Dispatchers.IO) {
-            SummaryBenchmarkPreflight(context, build).read(pinned, worker.active && worker.preflight)
+            runCatching { SummaryBenchmarkPreflight(context, build).read(pinned, worker.active && worker.preflight) }
+                .getOrDefault(emptyMap())
         }
     }
 
@@ -179,7 +201,8 @@ internal fun SummaryBenchmarkScreen(onBack: () -> Unit) {
     val modelsReady = pinned != null && prepared?.paths?.keys == pinned.models.keys
     val conditionsReady = safety?.let { it.pauseReason() == null } == true
     val canStart = available && modelsReady && prepared?.space?.enough == true && conditionsReady &&
-        !worker.active && !nativeBusy && prepared.batch == false && prepared.verifying == null && !busy
+        !worker.active && !nativeBusy && prepared.batch == false && prepared.verifying == null && !busy &&
+        historyLoaded && !saved.inventoryFailed && saved.unsaved.isEmpty() && !handoff.busy && pendingExport == null
 
     fun start(preflightOnly: Boolean) {
         if (!canStart || busy) return
@@ -187,6 +210,7 @@ internal fun SummaryBenchmarkScreen(onBack: () -> Unit) {
             if (busy || SummaryBenchmarkLauncher.active) return@withModelWarning
             busy = true
             scope.launch {
+                var preparingJournal = !preflightOnly
                 try {
                     val request = withContext(Dispatchers.IO) {
                         val id = if (preflightOnly) null else {
@@ -202,6 +226,7 @@ internal fun SummaryBenchmarkScreen(onBack: () -> Unit) {
                         }
                         SummaryBenchmarkRequest(id, prepared.paths)
                     }
+                    preparingJournal = false
                     if (request.campaignId != null) {
                         selectedId = request.campaignId
                         creatingNew = false
@@ -209,7 +234,7 @@ internal fun SummaryBenchmarkScreen(onBack: () -> Unit) {
                     message = null
                     SummaryBenchmarkLauncher.launch(context, request)
                 } catch (_: Exception) {
-                    message = R.string.benchmark_start_error
+                    message = if (preparingJournal) R.string.benchmark_storage_error else R.string.benchmark_start_error
                     refresh++
                 } finally { busy = false }
             }
@@ -218,7 +243,10 @@ internal fun SummaryBenchmarkScreen(onBack: () -> Unit) {
 
     val save = rememberLauncherForActivityResult(remember { CreateLocalEvidenceDocument("application/json") }) { uri ->
         pendingExportUri = uri?.toString()
-        if (uri == null) pendingExport = null
+        if (uri == null) {
+            pendingExport = null
+            pendingExportDigest = null
+        }
     }
     LaunchedEffect(pinned, pendingExportUri) {
         val id = pendingExport
@@ -227,8 +255,9 @@ internal fun SummaryBenchmarkScreen(onBack: () -> Unit) {
             busy = true
             message = try {
                 withContext(Dispatchers.IO) {
-                    val campaign = SummaryBenchmarkLauncher.whenIdle { storage.recover(id, pinned) } ?: storage.read(id, pinned)
+                    val campaign = checkNotNull(SummaryBenchmarkLauncher.whenIdle { storage.snapshot(id, pinned) })
                     val bytes = campaign.exportBytes()
+                    check(benchDigest(bytes) == pendingExportDigest)
                     context.contentResolver.openOutputStream(uri, "w")?.use { it.write(bytes) }
                         ?: error("Cannot open output")
                 }
@@ -238,26 +267,54 @@ internal fun SummaryBenchmarkScreen(onBack: () -> Unit) {
             } catch (_: Exception) { R.string.benchmark_export_error }
             pendingExport = null
             pendingExportUri = null
+            pendingExportDigest = null
             busy = false
         }
+    }
+
+    fun export(campaign: SummaryBenchmarkCampaign) {
+        if (busy || pendingExport != null || SummaryBenchmarkLauncher.active) return
+        busy = true
+        scope.launch {
+            try {
+                pendingExportDigest = withContext(Dispatchers.IO) { benchDigest(campaign.exportBytes()) }
+                pendingExport = campaign.id
+                save.launch("summary-30-${campaign.id}.json")
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                pendingExport = null
+                pendingExportDigest = null
+                message = R.string.benchmark_export_error
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    if (handoff.open && !worker.active) {
+        BenchContributionScreen(handoff, contribution, history)
+        return
     }
 
     deleteId?.let { id ->
         AlertDialog(onDismissRequest = { deleteId = null },
             title = { Text(stringResource(R.string.benchmark_campaign_delete_title)) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(id)
                     Text(stringResource(R.string.benchmark_campaign_delete_message))
+                    Text(stringResource(R.string.benchmark_delete_transfer))
                 }
             },
             confirmButton = { TextButton(onClick = {
                 deleteId = null
                 scope.launch {
                     busy = true
-                    runCatching { withContext(Dispatchers.IO) { checkNotNull(SummaryBenchmarkLauncher.whenIdle { storage.delete(id); true }) } }
-                        .onFailure { message = R.string.benchmark_storage_error }
-                    if (selectedId == id) selectedId = null
+                    runCatching {
+                        contribution.deleteCampaign(id)
+                    }.onFailure { message = R.string.benchmark_storage_error }
+                        .onSuccess { if (selectedId == id) selectedId = null }
                     refresh++
                     busy = false
                 }
@@ -319,6 +376,24 @@ internal fun SummaryBenchmarkScreen(onBack: () -> Unit) {
             Text(stringResource(R.string.benchmark_description))
             Text(stringResource(R.string.benchmark_profile), style = MaterialTheme.typography.bodySmall)
             message?.let { Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+            if (!handoff.open && handoff.issue == BenchIssue.STORAGE) {
+                Text(stringResource(R.string.benchmark_auth_storage_error), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
+        }
+        if (!worker.active) item {
+            if (worker.preflight || selected == null) worker.pauseReason?.let {
+                Text(stringResource(it.labelRes()), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
+            SecondaryAction(stringResource(R.string.benchmark_access), { contribution.open() }, enabled = !busy && !handoff.busy)
+        }
+        if (!worker.active && historyLoaded) item {
+            if (saved.inventoryFailed) Text(stringResource(R.string.benchmark_storage_error))
+            saved.campaigns.firstOrNull { it.id in saved.unsaved && it.id != selectedId }?.let { unsaved ->
+                Text(stringResource(R.string.benchmark_results_unsaved), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                SecondaryAction(campaignLabel(unsaved), { selectedId = unsaved.id; creatingNew = false }, enabled = !busy)
+            }
+            Text(saved.retainedBytes?.let { stringResource(R.string.benchmark_retained, displaySize(it)) }
+                ?: stringResource(R.string.benchmark_retained_unknown), style = MaterialTheme.typography.bodySmall)
         }
         if (saved.count > 0) item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -333,7 +408,7 @@ internal fun SummaryBenchmarkScreen(onBack: () -> Unit) {
                     }
                     DropdownMenuItem(text = { Text(stringResource(R.string.benchmark_new_campaign)) }, onClick = {
                         selectedId = null; creatingNew = true; historyOpen = false
-                    }, enabled = !saved.full)
+                    }, enabled = !saved.full && saved.unsaved.isEmpty() && !saved.inventoryFailed)
                 }
                 if (saved.full) Text(stringResource(R.string.benchmark_campaign_limit))
             }
@@ -371,18 +446,40 @@ internal fun SummaryBenchmarkScreen(onBack: () -> Unit) {
                         Text(stringResource(R.string.benchmark_interrupted_counts, attempts.count { it.outcome == BenchmarkOutcome.BLOCKED },
                             attempts.count { it.outcome == BenchmarkOutcome.INTERRUPTED }))
                     }
-                    val pause = if (worker.campaignId == selected?.id || worker.preflight) worker.pauseReason else null
-                    (pause ?: selected?.pause)?.let { Text(stringResource(it.labelRes())) }
+                    val pause = if (!worker.preflight && worker.campaignId == selected?.id) worker.pauseReason else null
+                    if (!worker.active) (pause ?: selected?.pause)?.let { Text(stringResource(it.labelRes())) }
                     if (worker.active) {
+                        if (worker.pausing) Text(stringResource(R.string.benchmark_pending_stop),
+                            Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                         PrimaryAction(stringResource(if (worker.pausing) R.string.benchmark_pausing else R.string.benchmark_pause),
                             { SummaryBenchmarkLauncher.pause() }, enabled = !worker.pausing, icon = R.drawable.ic_pause)
                     }
-                    if (selected != null && !worker.active) {
+                    if (selected != null && !worker.active && historyLoaded) {
                         if (!currentBuildMatches) Text(stringResource(R.string.benchmark_retry_build))
-                        SecondaryAction(stringResource(R.string.benchmark_export), {
-                            pendingExport = selected.id
-                            save.launch("summary-30-${selected.id}.json")
-                        }, enabled = !busy && selected.pending == null, icon = R.drawable.ic_download)
+                        if (selected.id in saved.unsaved && pinned != null) {
+                            Text(stringResource(R.string.benchmark_results_unsaved), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                            PrimaryAction(stringResource(R.string.benchmark_save_again), {
+                                busy = true
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) {
+                                            checkNotNull(SummaryBenchmarkLauncher.whenIdle {
+                                                storage.retrySave(selected.id, pinned)
+                                                SummaryBenchmarkLauncher.saved(selected.id)
+                                            })
+                                        }
+                                        message = null
+                                    } catch (_: Exception) { message = R.string.benchmark_results_unsaved }
+                                    finally { refresh++; busy = false }
+                                }
+                            }, enabled = !busy)
+                        }
+                        BenchmarkDeviceDetails(selected.device)
+                        SecondaryAction(stringResource(R.string.benchmark_compare_contribute), { contribution.open(selected) },
+                            enabled = !busy && !handoff.busy && selected.pending == null && selected.id !in saved.unsaved &&
+                                selected.attempts.isNotEmpty())
+                        SecondaryAction(stringResource(R.string.benchmark_export), { export(selected) },
+                            enabled = !busy && pendingExport == null && selected.pending == null, icon = R.drawable.ic_download)
                         Text(stringResource(R.string.benchmark_export_note), style = MaterialTheme.typography.bodySmall)
                         SecondaryAction(stringResource(R.string.benchmark_delete_campaign), { deleteId = selected.id }, enabled = !busy, destructive = true)
                     }
@@ -412,12 +509,18 @@ internal fun SummaryBenchmarkScreen(onBack: () -> Unit) {
                 prepared?.space?.let { space ->
                     Text(pluralStringResource(R.plurals.benchmark_storage_missing,
                         benchmarkByteQuantity(space.missingBytes), displaySize(space.missingBytes), space.missingBytes))
+                    val retained = prepared.paths.keys.sumOf { pinned.models.getValue(it).sizeBytes }
+                    Text(stringResource(R.string.benchmark_retained_models, displaySize(retained)))
                     Text(stringResource(R.string.benchmark_storage_required, displaySize(space.externalNeeded)))
                     Text(stringResource(R.string.benchmark_storage_available, displaySize(space.externalAvailable)))
                     Text(stringResource(R.string.benchmark_storage_internal, displaySize(BENCHMARK_RESULTS_SPACE)))
                     if (!space.enough) Text(stringResource(R.string.benchmark_storage_low))
                 } ?: Text(stringResource(if (prepared?.inspectionFailed == true)
                     R.string.could_not_inspect_existing_android_downloads else R.string.benchmark_storage_checking))
+                if (!worker.active) SecondaryAction(stringResource(R.string.benchmark_inspect_again), {
+                    message = null
+                    refresh++
+                }, enabled = !busy && prepared?.batch == false && prepared.verifying == null)
             }
             items(pinned.models.entries.toList(), key = { it.key }) { (id, model) ->
                 val state = prepared?.models?.get(id)
@@ -515,12 +618,13 @@ internal fun SummaryBenchmarkScreen(onBack: () -> Unit) {
                         Text(pluralStringResource(R.plurals.benchmark_time_budget, hours, hours))
                     }
                     Text(stringResource(R.string.benchmark_profile_settings), style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.benchmark_deadline_note), style = MaterialTheme.typography.bodySmall)
                     if (selected?.attemptLimitReached == true) Text(stringResource(R.string.benchmark_attempt_limit))
                     if (!worker.active && nativeBusy) Text(stringResource(R.string.benchmark_worker_busy))
                     if (selected?.complete == true || selected?.attemptLimitReached == true || !currentBuildMatches) {
                         SecondaryAction(stringResource(R.string.benchmark_new_campaign), {
                             selectedId = null; creatingNew = true
-                        }, enabled = !worker.active && !saved.full)
+                        }, enabled = !worker.active && !saved.full && saved.unsaved.isEmpty() && !saved.inventoryFailed)
                     } else {
                         PrimaryAction(stringResource(if (selected == null) R.string.benchmark_start else R.string.benchmark_resume),
                             { start(false) }, enabled = canStart && (selected != null || !saved.full), icon = R.drawable.ic_play)
@@ -544,7 +648,7 @@ internal fun SummaryBenchmarkScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun campaignLabel(campaign: SummaryBenchmarkCampaign): String = nativeString(
+internal fun campaignLabel(campaign: SummaryBenchmarkCampaign): String = nativeString(
     R.string.benchmark_campaign_label, (campaign.deadlineMs / 1000).toInt(), campaign.finishedCells, campaign.id.take(8),
 )
 
@@ -556,6 +660,7 @@ private fun BenchmarkAttemptRow(attempt: BenchmarkAttempt, onReply: () -> Unit) 
             Text(nativeString(R.string.benchmark_attempt_entry, cell.number, cell.configId, cell.taskId, attempt.attemptNumber),
                 style = MaterialTheme.typography.titleSmall)
             Text(stringResource(attempt.outcome.labelRes()))
+            if (attempt.outcome == BenchmarkOutcome.FAILED) Text(stringResource(R.string.benchmark_model_failed))
             attempt.measurements.elapsedMs?.let { Text(stringResource(R.string.benchmark_elapsed, it)) }
             attempt.measurements.outputTokens?.let { Text(stringResource(R.string.benchmark_output_tokens, it)) }
             if (attempt.outcome != BenchmarkOutcome.RUNNING && attempt.measurements.outputTokens != null) {
@@ -588,6 +693,7 @@ private fun BenchmarkPause.labelRes(): Int = when (this) {
     BenchmarkPause.STORAGE -> R.string.benchmark_storage_error
     BenchmarkPause.WORKER_BUSY -> R.string.benchmark_worker_busy
     BenchmarkPause.START_ERROR -> R.string.benchmark_start_error
+    BenchmarkPause.WORKER_ERROR -> R.string.benchmark_worker_error
 }
 
 private fun SummaryBenchmarkCleanup.cleanupReasonRes(): Int = when (reason) {

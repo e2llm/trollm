@@ -92,6 +92,7 @@ import com.trollm.app.showRemoteMutationWarning
 import com.trollm.app.UnconfirmedForeground
 import com.trollm.app.personalFlowId
 import com.trollm.app.ForegroundReadGate
+import com.trollm.app.needsOwnershipPoll
 import com.trollm.app.presentRun
 import com.trollm.app.runFailureRecovery
 import com.trollm.app.runCommandControls
@@ -659,7 +660,14 @@ private fun SavedRunScreen(
 
     // An unreadable or blocked evidence projection must not hide the worker
     // controls. This poll uses native ownership only and never resumes a run.
-    LaunchedEffect(runtime, runId, lifecycle) {
+    val checkOwnership = needsOwnershipPoll(observation?.workerActive,
+        acceptedCommand != null || submittingCommand != null, independentCancelSubmitting || independentCancel != null)
+    LaunchedEffect(runtime, runId, lifecycle, checkOwnership) {
+        if (!checkOwnership) {
+            independentWorker = null
+            progressStalled = false
+            return@LaunchedEffect
+        }
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
                 val acceptedAtRead = acceptedCommand

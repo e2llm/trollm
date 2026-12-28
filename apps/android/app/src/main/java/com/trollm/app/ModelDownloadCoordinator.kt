@@ -4,6 +4,8 @@ import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
+import android.system.Os
+import android.system.OsConstants
 import java.io.File
 import org.json.JSONObject
 import uniffi.trollm_uniffi.SummaryBenchmarkCleanup
@@ -96,28 +98,72 @@ class ModelDownloadCoordinator private constructor(context: Context) {
             preferences.getLong("verified.${model.sha256}.size", -1) != file.length() ||
             preferences.getLong("verified.${model.sha256}.mtime", -1) != file.lastModified()
         ) return null
+        // Code 94 did not record a file identity. Reverify its exclusive
+        // downloads once without assuming a checksum proves ownership.
+        val verified = preferences.getString("verified.${model.sha256}.file", null)
+        if (verified != null) {
+            if (verified.isBlank() || verified != benchmarkFileIdentity(file)) return null
+        } else if (preferences.getBoolean("benchmark-exclusive.${model.sha256}", false)) return null
         return file
     }
 
-    private fun receipt(model: ModelRequirement, file: File) = receipt(model.sha256, file)
-
-    private fun receipt(hash: String, file: File) {
-        val edit = preferences.edit().putString("verified.$hash.path", file.canonicalPath)
-            .putLong("verified.$hash.size", file.length())
-            .putLong("verified.$hash.mtime", file.lastModified())
+    private fun receipt(
+        hash: String, file: File, checked: ModelFileSnapshot,
+        claim: BenchmarkFileStamp? = null, published: Boolean = false,
+    ) {
+        // Store exactly the file we checked. A successful read of an old
+        // file descriptor says nothing about a replacement at this path.
+        val current = checked.confirm(modelFileSnapshot(file), published)
+        val edit = preferences.edit().putString("verified.$hash.path", current.cachePath)
+            .putLong("verified.$hash.size", current.metadata.size)
+            .putLong("verified.$hash.mtime", current.metadata.modifiedMs)
+            .putString("verified.$hash.file", current.stamp?.identity.orEmpty())
             .remove("error.$hash")
-        if (benchmarkOwnsVerifiedTransfer(
-                preferences.getLong("benchmark-transfer.$hash", -1), preferences.getLong("download.$hash", -1),
-                file.canonicalFile == File(root.canonicalFile, "$hash.gguf"),
-            )) edit.putBoolean("benchmark-exclusive.$hash", true)
+        // A surviving transfer ID alone cannot establish that an existing
+        // final was installed by that transfer.
+        val acquired = published && benchmarkOwnsVerifiedTransfer(
+            preferences.getLong("benchmark-transfer.$hash", -1), preferences.getLong("download.$hash", -1),
+            file.canonicalFile == File(root.canonicalFile, "$hash.gguf"),
+        )
+        if (acquired || preferences.getBoolean("benchmark-exclusive.$hash", false)) {
+            val ownership = benchmarkOwnershipAfterVerification(
+                if (published) checked.stamp else claim, current.stamp, published, acquired,
+            )
+            // An empty ownership stamp permanently retains this file, even
+            // after another successful checksum check or a process restart.
+            edit.putBoolean("benchmark-exclusive.$hash", true)
+                .putString("benchmark-file.$hash", ownership.orEmpty())
+        }
         edit.commit()
+    }
+
+    /** Consume the original claim before hashing. Only a stable, matching
+     * file may regain it. An interrupted check or a replacement must never
+     * turn an updated readiness receipt into fresh deletion authority. */
+    private fun claimForReverification(model: ModelRequirement, file: File): BenchmarkFileStamp? {
+        val hash = model.sha256
+        if (!preferences.getBoolean("benchmark-exclusive.$hash", false)) return null
+        val prior = preferences.getString("benchmark-file.$hash", null)
+        if (prior == "") return null
+        if (!preferences.edit().putString("benchmark-file.$hash", "").commit()) return null
+        if ((prior == null && preferences.contains("verified.$hash.file")) ||
+            preferences.contains("download.$hash") || preferences.contains("benchmark-transfer.$hash") ||
+            file.canonicalFile != File(root.canonicalFile, "$hash.gguf") || file.length() != model.sizeBytes) return null
+        val stamp = benchmarkFileStamp(file) ?: return null
+        val recorded = BenchmarkFileMetadata(preferences.getString("verified.$hash.path", null),
+            preferences.getLong("verified.$hash.size", -1), preferences.getLong("verified.$hash.mtime", -1))
+        val observed = BenchmarkFileMetadata(file.canonicalPath, file.length(), file.lastModified())
+        return benchmarkReverificationClaim(prior, stamp, recorded, observed)
     }
 
     // Any ordinary flow's model inspection relinquishes exclusivity, even
     // when the owner only reviewed setup and did not start inference.
     private fun protectSharedModels(hashes: Iterable<String>) {
         val edit = preferences.edit()
-        hashes.forEach { hash -> edit.remove("benchmark-transfer.$hash").remove("benchmark-exclusive.$hash") }
+        hashes.forEach { hash ->
+            edit.remove("benchmark-transfer.$hash").remove("benchmark-exclusive.$hash")
+                .remove("benchmark-file.$hash")
+        }
         edit.commit()
     }
 
@@ -136,10 +182,7 @@ class ModelDownloadCoordinator private constructor(context: Context) {
                 val expectedSize = preferences.getLong("size.$hash", -1)
                 val final = File(root, "$hash.gguf")
                 val candidate = if (final.exists()) final else File(root, "$hash.download")
-                val coroutine = currentCoroutineContext()
-                ModelFiles.verify(candidate, expectedSize, hash) { coroutine.ensureActive() }
-                if (candidate != final) ModelFiles.publish(candidate, final)
-                receipt(hash, final)
+                verifyDownload(candidate, final, expectedSize, hash)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -151,9 +194,12 @@ class ModelDownloadCoordinator private constructor(context: Context) {
         }
     }
 
-    private suspend fun verify(model: ModelRequirement, file: File) {
+    private suspend fun verifyDownload(
+        candidate: File, final: File, size: Long, hash: String, claim: BenchmarkFileStamp? = null,
+    ) {
         val coroutine = currentCoroutineContext()
-        ModelFiles.verify(file, model.sizeBytes, model.sha256) { coroutine.ensureActive() }
+        val checked = verifyModelCandidate(candidate, final, size, hash) { coroutine.ensureActive() }
+        receipt(hash, final, checked, claim, published = candidate != final)
     }
 
     suspend fun inspect(setup: FlowSetup, onVerifying: suspend (String) -> Unit = {}): Map<String, State> =
@@ -178,20 +224,20 @@ class ModelDownloadCoordinator private constructor(context: Context) {
                     val final = File(root, "${model.sha256}.gguf")
                     val legacy = File(app.filesDir, "trollm/models/$slot.gguf")
                     val id = preferences.getLong("download.${model.sha256}", -1)
+                    val claim = claimForReverification(model, final)
                     if (final.exists()) {
                         val rejected = preferences.getLong("rejected.${model.sha256}.mtime", -1) == final.lastModified() &&
                             preferences.getLong("rejected.${model.sha256}.size", -1) == final.length()
                         if (!rejected) {
                             onVerifying(slot)
                             try {
-                                verify(model, final)
-                                receipt(model, final)
+                                verifyDownload(final, final, model.sizeBytes, model.sha256, claim)
                                 states[slot] = State(path = final.canonicalPath, total = model.sizeBytes)
                                 forgetTransfer(model.sha256)
                                 continue
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (_: Exception) {
+                            } catch (_: ModelContentMismatch) {
+                                // Only a size or digest failure merits repair.
+                                // Storage faults and replacements need a fresh check.
                                 preferences.edit().putLong("rejected.${model.sha256}.mtime", final.lastModified())
                                     .putLong("rejected.${model.sha256}.size", final.length()).commit()
                             }
@@ -206,14 +252,11 @@ class ModelDownloadCoordinator private constructor(context: Context) {
                     ) {
                         onVerifying(slot)
                         try {
-                            verify(model, legacy)
-                            receipt(model, legacy)
+                            verifyDownload(legacy, legacy, model.sizeBytes, model.sha256)
                             forgetTransfer(model.sha256)
                             states[slot] = State(path = legacy.canonicalPath, total = model.sizeBytes)
                             continue
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
+                        } catch (_: ModelContentMismatch) {
                             preferences.edit().putLong("legacy-rejected.${model.sha256}.$slot", legacy.lastModified()).commit()
                         }
                     }
@@ -222,9 +265,7 @@ class ModelDownloadCoordinator private constructor(context: Context) {
                         onVerifying(slot)
                         val partial = File(root, "${model.sha256}.download")
                         try {
-                            verify(model, partial)
-                            ModelFiles.publish(partial, final)
-                            receipt(model, final)
+                            verifyDownload(partial, final, model.sizeBytes, model.sha256)
                             forgetTransfer(model.sha256)
                             states[slot] = State(path = final.canonicalPath, total = model.sizeBytes)
                         } catch (cancelled: CancellationException) {
@@ -305,11 +346,12 @@ class ModelDownloadCoordinator private constructor(context: Context) {
                 val directory = root.also { ready(it.exists() || it.mkdirs(), "Model storage is unavailable.") }
                 ready(Environment.getExternalStorageState(directory) == Environment.MEDIA_MOUNTED, "Model storage is unavailable.")
                 val coroutine = currentCoroutineContext()
-                val validFinal = ModelFiles.repairFinal(directory, model.sizeBytes, model.sha256,
-                    preferences.getLong("rejected.${model.sha256}.size", -1),
-                    preferences.getLong("rejected.${model.sha256}.mtime", -1)) { coroutine.ensureActive() }
+                val before = modelFileSnapshot(File(directory, "${model.sha256}.gguf"))
+                val validFinal = ModelFiles.repairFinal(directory, model.sizeBytes, model.sha256, ::benchmarkFileIdentity) {
+                    coroutine.ensureActive()
+                }
                 if (validFinal != null) {
-                    receipt(model, validFinal)
+                    receipt(model.sha256, validFinal, before)
                     return@withLock null
                 }
                 preferences.edit().remove("rejected.${model.sha256}.size").remove("rejected.${model.sha256}.mtime").commit()
@@ -363,7 +405,7 @@ class ModelDownloadCoordinator private constructor(context: Context) {
             val file = app.contentResolver.openInputStream(uri)?.use { input ->
                 ModelFiles.importVerified(directory, input, model.sizeBytes, model.sha256) { coroutine.ensureActive() }
             } ?: throw ModelPreparationException(nativeString(R.string.cannot_open_the_selected_gguf, english = "Cannot open the selected GGUF."))
-            receipt(model, file)
+            receipt(model.sha256, file, modelFileSnapshot(file))
             preferences.edit().remove("error.${model.sha256}").remove("rejected.${model.sha256}.size")
                 .remove("rejected.${model.sha256}.mtime").commit()
             Unit
@@ -405,40 +447,57 @@ class ModelDownloadCoordinator private constructor(context: Context) {
      * and restricts deletion to the fixed benchmark's external cache paths. */
     internal suspend fun benchmarkCleanup(profile: SummaryBenchmarkProfile, remove: Set<String>? = null): SummaryBenchmarkCleanup = withContext(Dispatchers.IO) {
         lock.withLock {
-            check(!SummaryBenchmarkLauncher.active)
-            val owned = profile.models.filter { (id, model) ->
-                (remove == null || id in remove) && preferences.getBoolean("benchmark-exclusive.${model.sha256}", false) &&
-                    !preferences.contains("download.${model.sha256}") &&
-                    receiptMatches(model)?.canonicalFile == File(root.canonicalFile, "${model.sha256}.gguf")
-            }
-            // Chromium's editor IndexedDB is opaque to Android's model store.
-            // Preserve all affected models when its private storage exists.
-            val editorUncertain = app.dataDir.listFiles()?.any { it.name.startsWith("app_webview") } ?: true
-            val replayUncertain = FrozenReplayLaunch.startInFlight || UnconfirmedForeground.ids.value.isNotEmpty() ||
-                app.getSharedPreferences("frozen-replay-start", Context.MODE_PRIVATE).contains("id")
-            val overrides = runCatching {
-                val settings = app.getSharedPreferences("flow-setup-overrides-v1", Context.MODE_PRIVATE)
-                settings.all.values.flatMap { value ->
-                    val models = JSONObject(value as String).getJSONObject("models")
-                    models.keys().asSequence().map { slot ->
-                        models.getJSONObject(slot).getString("sha256").also { require(Regex("[a-f0-9]{64}").matches(it)) }
-                    }.toList()
-                }.distinct()
-            }.getOrNull()
-            val result = RuntimeHolder.get(app).summaryBenchmarkCleanup(
-                owned.values.map { it.sha256 }, overrides.orEmpty(), editorUncertain || replayUncertain || overrides == null, remove != null,
-            )
-            if (result.removedConfigIds.isNotEmpty()) {
-                val edit = preferences.edit()
-                result.removedConfigIds.forEach { id ->
-                    val hash = owned.getValue(id).sha256
-                    edit.remove("benchmark-exclusive.$hash").remove("verified.$hash.path")
-                        .remove("verified.$hash.size").remove("verified.$hash.mtime")
-                }
-                edit.commit()
-            }
-            result
+            synchronized(modelReferenceLock) { cleanupLocked(profile, remove) }
         }
+    }
+
+    private fun cleanupLocked(profile: SummaryBenchmarkProfile, remove: Set<String>?): SummaryBenchmarkCleanup {
+        check(!SummaryBenchmarkLauncher.active)
+        val owned = profile.models.mapNotNull { (id, model) ->
+            val hash = model.sha256
+            if ((remove != null && id !in remove) || !preferences.getBoolean("benchmark-exclusive.$hash", false) ||
+                preferences.contains("download.$hash")) return@mapNotNull null
+            val identity = preferences.getString("benchmark-file.$hash", null) ?: return@mapNotNull null
+            if (identity.isEmpty()) return@mapNotNull null
+            val file = receiptMatches(model)
+            if (file == null || file.canonicalFile != File(root.canonicalFile, "$hash.gguf") ||
+                !benchmarkCanDeleteFile(identity, benchmarkFileIdentity(file))) {
+                preferences.edit().putString("benchmark-file.$hash", "").commit()
+                return@mapNotNull null
+            }
+            // Keep the original acquisition stamp across both inventories.
+            // A second observation of a replacement cannot authorize removal.
+            hash to identity
+        }.toMap()
+        // Chromium's editor IndexedDB is opaque to Android's model store.
+        // Preserve all affected models when its private storage exists.
+        val editorUncertain = app.dataDir.listFiles()?.any { it.name.startsWith("app_webview") } ?: true
+        val replayUncertain = FrozenReplayLaunch.startInFlight || UnconfirmedForeground.ids.value.isNotEmpty() ||
+            app.getSharedPreferences("frozen-replay-start", Context.MODE_PRIVATE).contains("id")
+        val overrides = runCatching {
+            val settings = app.getSharedPreferences("flow-setup-overrides-v1", Context.MODE_PRIVATE)
+            settings.all.values.flatMap { value ->
+                val models = JSONObject(value as String).getJSONObject("models")
+                models.keys().asSequence().map { slot ->
+                    models.getJSONObject(slot).getString("sha256").also { require(Regex("[a-f0-9]{64}").matches(it)) }
+                }.toList()
+            }.distinct()
+        }.getOrNull()
+        val result = RuntimeHolder.get(app).summaryBenchmarkCleanup(
+            owned, overrides.orEmpty(), editorUncertain || replayUncertain || overrides == null, remove != null,
+        )
+        if (result.removedConfigIds.isNotEmpty()) {
+            val edit = preferences.edit()
+            result.removedConfigIds.forEach { id ->
+                val hash = profile.models.getValue(id).sha256
+                check(hash in owned)
+                edit.remove("benchmark-exclusive.$hash").remove("benchmark-file.$hash")
+                    .remove("verified.$hash.path").remove("verified.$hash.file")
+                    .remove("verified.$hash.size").remove("verified.$hash.mtime")
+            }
+            edit.commit()
+        }
+        return result
     }
 
     private fun ready(condition: Boolean, message: String) {
@@ -459,3 +518,84 @@ internal fun benchmarkOwnsVerifiedTransfer(benchmarkId: Long, currentId: Long, e
 
 internal fun benchmarkCanCancelTransfer(batchId: Long, benchmarkId: Long, currentId: Long): Boolean =
     batchId >= 0 && batchId == benchmarkId && batchId == currentId
+
+/** A same-directory rename may change ctime. The final identity includes
+ * both timestamps to match CleanupFile.identity in the native admission path. */
+internal data class BenchmarkFileStamp(val stable: String, val changeTime: String) {
+    val identity get() = "$stable.$changeTime"
+}
+
+private fun benchmarkFileStamp(file: File): BenchmarkFileStamp? = runCatching {
+    val stat = Os.lstat(file.absolutePath)
+    require(OsConstants.S_ISREG(stat.st_mode) && stat.st_nlink == 1L)
+    BenchmarkFileStamp(
+        listOf(stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtim.tv_sec, stat.st_mtim.tv_nsec).joinToString("."),
+        "${stat.st_ctim.tv_sec}.${stat.st_ctim.tv_nsec}",
+    )
+}.getOrNull()
+
+private fun benchmarkFileIdentity(file: File): String? = benchmarkFileStamp(file)?.identity
+
+internal data class BenchmarkFileMetadata(val path: String?, val size: Long, val modifiedMs: Long)
+
+internal data class ModelFileSnapshot(val metadata: BenchmarkFileMetadata, val stamp: BenchmarkFileStamp?) {
+    // A verified file without an identity can be used for this inspection.
+    // Omit its receipt path so every later visit must verify it again.
+    val cachePath: String? get() = metadata.path.takeIf { stamp != null }
+
+    fun confirm(current: ModelFileSnapshot, published: Boolean = false): ModelFileSnapshot {
+        // Only a rename from the verified partial can change path and ctime.
+        val same = if (published) {
+            metadata.copy(path = current.metadata.path) == current.metadata && stamp?.stable == current.stamp?.stable
+        } else this == current
+        check(same) { "Model changed during verification." }
+        return current
+    }
+}
+
+private fun modelFileSnapshot(file: File, stamp: (File) -> BenchmarkFileStamp? = ::benchmarkFileStamp) =
+    ModelFileSnapshot(BenchmarkFileMetadata(file.canonicalPath, file.length(), file.lastModified()), stamp(file))
+
+/** The hash is read from an open file. Confirm that the candidate still
+ * names that file before publishing it, including on a failed checksum. */
+internal fun verifyModelCandidate(
+    candidate: File, final: File, size: Long, hash: String,
+    stamp: (File) -> BenchmarkFileStamp? = ::benchmarkFileStamp,
+    checkCancelled: () -> Unit = {},
+): ModelFileSnapshot {
+    val before = modelFileSnapshot(candidate, stamp)
+    try {
+        ModelFiles.verify(candidate, size, hash, checkCancelled)
+    } catch (failure: ModelContentMismatch) {
+        before.confirm(modelFileSnapshot(candidate, stamp))
+        throw failure
+    }
+    before.confirm(modelFileSnapshot(candidate, stamp))
+    if (candidate != final) ModelFiles.publish(candidate, final)
+    return before
+}
+
+internal fun benchmarkReverificationClaim(
+    prior: String?, current: BenchmarkFileStamp, recorded: BenchmarkFileMetadata, observed: BenchmarkFileMetadata,
+): BenchmarkFileStamp? {
+    if (observed != recorded || observed.path.isNullOrBlank() || observed.size <= 0 || observed.modifiedMs <= 0) return null
+    // Only the old benchmark-exclusive receipt lacks a stamp. Migrate
+    // it once, subject to a fresh hash and an unchanged ending stamp.
+    // An empty stamp, unlike a missing one, means permanently retained.
+    return current.takeIf { prior == null || prior == it.identity }
+}
+
+internal fun benchmarkOwnershipAfterVerification(
+    verified: BenchmarkFileStamp?, current: BenchmarkFileStamp?, published: Boolean, acquired: Boolean,
+): String? {
+    if (verified == null || current == null) return null
+    // Only publication of our verified partial may change ctime. An
+    // existing final must match the whole stamp across verification.
+    return when {
+        published -> current.identity.takeIf { acquired && verified.stable == current.stable }
+        else -> current.identity.takeIf { verified == current }
+    }
+}
+
+internal fun benchmarkCanDeleteFile(verified: String?, current: String?): Boolean =
+    !verified.isNullOrBlank() && verified == current

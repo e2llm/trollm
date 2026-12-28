@@ -5,7 +5,7 @@ use super::{workload, Model};
 use crate::{TrollmError, TrollmRuntime};
 use anyhow::{ensure, Context, Result};
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
@@ -243,7 +243,19 @@ fn protected_pins(base: &Path, external: &Path) -> Result<BTreeSet<String>> {
     Ok(pins)
 }
 
-fn eligible_file(root: &Path, hash: &str, bytes: u64) -> Result<Option<PathBuf>> {
+/// A same-length replacement at the same path is a different cleanup
+/// candidate. Compare identity and both timestamps under the admission and
+/// installation locks, immediately before removing any reviewed file.
+#[derive(Debug, PartialEq, Eq)]
+struct CleanupFile {
+    path: PathBuf,
+    // The opaque stamp is captured when Android verifies the download.
+    // Match Android Os.lstat's signed long decimal representation and
+    // retain nanosecond timestamps on both sides of the bridge.
+    identity: String,
+}
+
+fn eligible_file(root: &Path, hash: &str, bytes: u64) -> Result<Option<CleanupFile>> {
     ensure!(digest(hash), "invalid model pin");
     let path = root.join(format!("{hash}.gguf"));
     let metadata = match fs::symlink_metadata(&path) {
@@ -260,23 +272,35 @@ fn eligible_file(root: &Path, hash: &str, bytes: u64) -> Result<Option<PathBuf>>
         if metadata.nlink() != 1 {
             return Ok(None);
         }
+        Ok(Some(CleanupFile {
+            path,
+            identity: format!(
+                "{}.{}.{}.{}.{}.{}.{}",
+                metadata.dev() as i64,
+                metadata.ino() as i64,
+                metadata.len(),
+                metadata.mtime(),
+                metadata.mtime_nsec(),
+                metadata.ctime(),
+                metadata.ctime_nsec(),
+            ),
+        }))
     }
     #[cfg(not(unix))]
-    return Ok(None);
-    #[cfg(unix)]
-    Ok(Some(path))
+    Ok(None)
 }
 
 #[uniffi::export]
 impl TrollmRuntime {
     /// Preview or remove only verified cache pins that Android's download
     /// coordinator recorded as acquired solely by Summary-30. The caller
-    /// supplies only hashes of overrides, and a fail-closed signal for opaque
-    /// editor/draft or pending replay storage. No caller-supplied path is used.
-    /// A confirmed removal recomputes eligibility under the admission lock.
+    /// supplies the saved file identity for each owned hash, override hashes
+    /// and a fail-closed signal for opaque editor/draft or replay storage.
+    /// No caller-supplied path is used. Recheck the original identity after
+    /// inventory, then recheck it again just before unlinking.
     pub fn summary_benchmark_cleanup(
         &self,
-        owned_pins: Vec<String>,
+        owned_pins: HashMap<String, String>,
         protected_overrides: Vec<String>,
         opaque_references: bool,
         remove: bool,
@@ -294,7 +318,7 @@ impl TrollmRuntime {
             .profile
             .models
             .iter()
-            .filter(|model| owned_pins.contains(&model.sha256))
+            .filter(|model| owned_pins.contains_key(&model.sha256))
             .collect();
         if selected.is_empty() {
             return Ok(SummaryBenchmarkCleanup::empty(Reason::NoOwnedFiles));
@@ -342,11 +366,11 @@ impl TrollmRuntime {
                 continue;
             }
             match eligible_file(&root, &model.sha256, model.size_bytes) {
-                Ok(Some(path)) => {
+                Ok(Some(candidate)) if candidate.identity == owned_pins[&model.sha256] => {
                     result.eligible_config_ids.push(model.config_id.clone());
-                    files.push((model, path));
+                    files.push((model, candidate));
                 }
-                Ok(None) => result.retained_config_ids.push(model.config_id.clone()),
+                Ok(_) => result.retained_config_ids.push(model.config_id.clone()),
                 Err(_) => return Ok(unavailable()),
             }
         }
@@ -358,14 +382,15 @@ impl TrollmRuntime {
             Reason::NoOwnedFiles
         };
         if remove {
-            for (model, path) in files {
+            for (model, candidate) in files {
                 // Recheck exact eligibility immediately before unlinking. The
                 // Android download coordinator also holds its transfer lock.
                 if eligible_file(&root, &model.sha256, model.size_bytes)
                     .ok()
                     .flatten()
-                    == Some(path.clone())
-                    && fs::remove_file(&path).is_ok()
+                    .as_ref()
+                    == Some(&candidate)
+                    && fs::remove_file(&candidate.path).is_ok()
                 {
                     result.removed_config_ids.push(model.config_id.clone());
                 } else {
@@ -477,11 +502,18 @@ mod tests {
             .unwrap();
         let unrelated = external.join("other.gguf");
         fs::write(&unrelated, b"other").unwrap();
-        let owned = vec![
-            first.sha256.clone(),
-            second.sha256.clone(),
-            "../other.gguf".into(),
-        ];
+        let ownership = |model: &Model| {
+            let stamp = eligible_file(&external, &model.sha256, model.size_bytes)
+                .unwrap()
+                .unwrap()
+                .identity;
+            (model.sha256.clone(), stamp)
+        };
+        let mut owned = HashMap::from([
+            ownership(first),
+            ownership(second),
+            ("../other.gguf".into(), "invalid".into()),
+        ]);
         let preview = runtime
             .summary_benchmark_cleanup(owned.clone(), vec![second.sha256.clone()], false, false)
             .unwrap();
@@ -511,6 +543,31 @@ mod tests {
             )
             .unwrap();
         assert!(changed.removed_config_ids.is_empty());
+        // Replace the file after Android supplied its original stamp but
+        // before Rust's first eligibility check. Two native observations of
+        // the same replacement alone must never confer deletion authority.
+        let replacement = external.join("replacement");
+        fs::File::create(&replacement)
+            .unwrap()
+            .set_len(first.size_bytes)
+            .unwrap();
+        fs::rename(replacement, &first_path).unwrap();
+        for remove in [false, true] {
+            let stale = runtime
+                .summary_benchmark_cleanup(
+                    owned.clone(),
+                    vec![second.sha256.clone()],
+                    false,
+                    remove,
+                )
+                .unwrap();
+            assert!(stale.eligible_config_ids.is_empty());
+            assert!(stale.removed_config_ids.is_empty());
+            assert!(stale.retained_config_ids.contains(&first.config_id));
+            assert!(first_path.is_file());
+        }
+        // A separately verified new acquisition has its own receipt.
+        owned.extend([ownership(first)]);
         let confirmed = runtime
             .summary_benchmark_cleanup(owned, vec![second.sha256.clone()], false, true)
             .unwrap();
@@ -531,7 +588,13 @@ mod tests {
         let b = "b".repeat(64);
         let file = root.0.join(format!("{a}.gguf"));
         fs::write(&file, b"model").unwrap();
-        assert_eq!(eligible_file(&root.0, &a, 5).unwrap(), Some(file.clone()));
+        let reviewed = eligible_file(&root.0, &a, 5).unwrap().unwrap();
+        assert_eq!(reviewed.path, file);
+        let replacement = root.0.join("replacement");
+        fs::write(&replacement, b"other").unwrap();
+        fs::rename(&replacement, &file).unwrap();
+        assert_ne!(eligible_file(&root.0, &a, 5).unwrap(), Some(reviewed));
+        assert_eq!(fs::read(&file).unwrap(), b"other");
         assert!(eligible_file(&root.0, &a, 6).unwrap().is_none());
         assert!(eligible_file(&root.0, "../../arbitrary", 5).is_err());
         let alias = root.0.join(format!("{b}.gguf"));
@@ -543,6 +606,6 @@ mod tests {
         fs::remove_file(alias).unwrap();
         fs::hard_link(&file, root.0.join("another-link")).unwrap();
         assert!(eligible_file(&root.0, &a, 5).unwrap().is_none());
-        assert_eq!(fs::read(file).unwrap(), b"model");
+        assert_eq!(fs::read(file).unwrap(), b"other");
     }
 }

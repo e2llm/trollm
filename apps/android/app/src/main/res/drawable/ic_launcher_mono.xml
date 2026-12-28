@@ -3,10 +3,10 @@
     android:viewportWidth="108" android:viewportHeight="108">
     <group android:pivotX="54" android:pivotY="54"
         android:scaleX="0.58" android:scaleY="0.58">
-        <!-- The launcher tints the fur and antenna. Cut-outs keep both eyes legible. -->
+        <!-- Themed version of the hand-drawn trollm mark. The eye apertures stay transparent. -->
         <path android:fillColor="#FFFFFFFF"
-            android:pathData="M67,31 L72,10 Q73,6 77,5 L88,2.8 L89,6.2 L78,9 Q76,9.4 75.6,12 L71,31 Z M95,4.9 A4.7,4.7 0,1 1,85.6 4.9 A4.7,4.7 0,1 1,95 4.9 Z" />
+            android:pathData="M57,29 Q56,20 44,11 Q41,9 45,7 Q52,2 61,3 L62,6 Q55,5 49,10 Q60,19 61,29 Z M60,5 C61,0 72,1 73,7 C74,13 58,11 60,5 Z" />
         <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
-            android:pathData="M4,16 Q10,16 17,25 L15,20 L28,27 L25,14 Q34,15 41,22 L39,11 Q48,12 54,19 L60,6 Q65,13 62,20 L69,16 L68,23 Q79,21 85,25 L104,17 Q107,28 101,43 L105,39 L99,53 L105,59 L98,61 L102,72 L93,69 L96,81 L86,77 L82,87 Q90,91 95,104 Q83,102 75,104 Q55,108 36,104 L12,105 Q13,96 24,87 L17,88 L18,77 L12,81 L13,71 L7,73 L10,62 L3,65 L7,54 L1,56 L7,45 L3,44 L7,39 Q2,26 4,16 Z M30,55.6 L49.7,57.2 L49.4,63.6 L30.2,63 Z M60.4,54.4 L79,48.7 L79.1,55.2 L60.8,61 Z" />
+            android:pathData="M15,17 Q23,25 42,29 L37,21 Q55,24 59,32 Q77,21 83,10 Q93,32 87,43 L96,41 L89,49 Q96,57 85,65 L93,70 L84,70 Q97,78 93,84 L101,89 L95,92 L98,99 Q86,95 76,99 Q55,108 34,99 Q24,96 10,99 L14,91 L6,88 L15,85 Q15,76 25,71 L16,72 L21,65 Q11,60 18,52 L10,47 L20,46 Q13,36 15,17 Z M26,58 Q27,48 37,49 Q46,49 48,57 Q36,55 26,58 Z M57,55 Q59,45 72,43 Q79,42 80,54 Q69,52 57,55 Z" />
     </group>
 </vector>

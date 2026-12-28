@@ -1,3 +1,4 @@
+import { notice, NoticeError, type Notice } from "./i18n";
 // The publisher is deliberately same-origin. No pull credentials live in the browser.
 export interface Descriptor {
   projectId: string;
@@ -33,21 +34,17 @@ const short = /^[a-f0-9]{32}$/;
 const root = "/api/personal/v1/";
 const maxBytes = 2 * 1024 * 1024;
 
-export class PersonalError extends Error {
+export class PersonalError extends NoticeError {
   constructor(
     readonly status: number,
-    detail: string,
+    detail: Notice,
   ) {
     super(detail);
   }
 }
 
 function ensure(v: unknown): asserts v {
-  if (!v)
-    throw new PersonalError(
-      0,
-      "Unexpected service response. Keep your draft and check the installation.",
-    );
+  if (!v) throw new PersonalError(0, notice("phone.unexpected"));
 }
 
 async function request(
@@ -59,10 +56,7 @@ async function request(
   const headers = new Headers(options.headers);
   if (token !== undefined) {
     if (!digest.test(token))
-      throw new PersonalError(
-        401,
-        "Enter the 64-character owner key for this installation.",
-      );
+      throw new PersonalError(401, notice("phone.keyLength"));
     headers.set("Authorization", "Bearer " + token);
   }
   const response = await fetch(root + action, {
@@ -78,12 +72,12 @@ async function request(
   if (!response.ok) {
     const message =
       response.status === 401 || response.status === 403
-        ? "This key does not have access. Check the key and server address."
+        ? notice("phone.denied")
         : response.status === 409 || response.status === 412
-          ? "The saved project changed or the server is full. Refresh before publishing again."
+          ? notice("phone.refreshBeforePublishing")
           : response.status === 429
-            ? "Too many requests. Try again later."
-            : "Could not complete the request. Check the personal server and try again.";
+            ? notice("phone.throttled")
+            : notice("phone.failed");
     throw new PersonalError(response.status, message);
   }
   return response;

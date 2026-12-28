@@ -7,6 +7,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import uniffi.trollm_uniffi.ForegroundWorkerState
 import uniffi.trollm_uniffi.TrollmRuntime
 
+/** A stopped history row has no live controls to recover. A missing or
+ * stalled observation, pending command or unconfirmed cancel still needs
+ * the independent ownership channel even when the evidence reader hangs. */
+internal fun needsOwnershipPoll(workerActive: Boolean?, pendingCommand: Boolean, pendingCancel: Boolean) =
+    workerActive != false || pendingCommand || pendingCancel
+
 /** The foreground watchdog ticks independently of the potentially blocked evidence reader. */
 internal class ObservationFailureWindow(
     private val nowMs: () -> Long,

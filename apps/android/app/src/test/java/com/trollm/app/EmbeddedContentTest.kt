@@ -87,6 +87,38 @@ class EmbeddedContentTest {
         assertEquals(EditorAction.OpenInstalled, messages.parse(request(2, "openInstalled").toString()).action)
     }
 
+    @Test fun language_changes_keep_the_current_session_and_leave_reply_ids_alone() {
+        val messages = EditorMessages("session-one")
+        val event = messages.language("he-IL")
+        assertEquals(setOf("session", "event", "language"), event.keys().asSequence().toSet())
+        assertEquals("session-one", event.getString("session"))
+        assertEquals("language", event.getString("event"))
+        assertEquals("he-IL", event.getString("language"))
+        val reply = messages.reply(5L, true, null, null)
+        assertEquals(5L, reply.getLong("id"))
+        assertFalse(reply.has("event"))
+    }
+
+    @Test fun editor_replies_resolve_native_copy_without_rewriting_diagnostics_or_result_data() {
+        val messages = EditorMessages("session-one")
+        val translated = "تم إلغاء المراجعة. المسوّدة متاحة."
+        val message = nativeMessage(R.string.editor_review_cancelled, english = translated)
+        val failure = messages.reply(8L, false, message, null)
+        assertEquals("session-one", failure.getString("session"))
+        assertEquals(8L, failure.getLong("id"))
+        assertFalse(failure.getBoolean("ok"))
+        assertEquals(translated, failure.getString("error"))
+        assertFalse(failure.has("result"))
+        val detail = "未知 [E42] \"specific\""
+        val diagnostic = messages.reply(9L, false, NativeMessage(id = null, english = detail), null)
+        assertEquals(detail, diagnostic.getString("error"))
+        val result = JSONObject().put("installation", "a".repeat(64))
+        val installed = messages.reply(10L, true, null, result)
+        assertTrue(installed.getBoolean("ok"))
+        assertFalse(installed.has("error"))
+        assertSame(result, installed.getJSONObject("result"))
+    }
+
     @Test fun native_trace_claim_is_one_use_and_close_releases_producer() {
         val first = ByteArray(64 * 1024) { (it % 251).toByte() }
         val last = ByteArray(11) { 7 }

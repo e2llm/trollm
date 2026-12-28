@@ -26,6 +26,7 @@ import uniffi.trollm_uniffi.SummaryBenchmarkSession
  * until the in-flight call has returned, including Android timeout handling. */
 class SummaryBenchmarkService : Service() {
     private val stop = AtomicReference<BenchmarkPause?>(null)
+    private val unsafe = AtomicReference<BenchmarkPause?>(null)
     private val session = AtomicReference<SummaryBenchmarkSession?>(null)
     private val samplePeak = AtomicReference<PeakPss?>(null)
     private val wakeLease = RunWakeLease()
@@ -73,10 +74,20 @@ class SummaryBenchmarkService : Service() {
     }
 
     private fun requestStop(reason: BenchmarkPause) {
+        if (reason in benchmarkSafetyPauses) unsafe.compareAndSet(null, reason)
         if (stop.compareAndSet(null, reason)) {
             runCatching { session.get()?.requestStop() }
             ticket?.let { SummaryBenchmarkLauncher.update(it, pause = reason) }
+            updateNotification(getString(R.string.benchmark_pausing))
         }
+    }
+
+    private class StorageFailure : Exception()
+
+    private inline fun <T> storage(operation: () -> T): T = try {
+        operation()
+    } catch (_: Exception) {
+        throw StorageFailure()
     }
 
     private fun work(ticket: String, request: SummaryBenchmarkRequest) {
@@ -89,10 +100,11 @@ class SummaryBenchmarkService : Service() {
             } else {
                 runCampaign(ticket, request, profile)
             }
+        } catch (_: StorageFailure) {
+            pause = BenchmarkPause.STORAGE
         } catch (_: Exception) {
-            pause = stop.get() ?: BenchmarkPause.STORAGE
+            pause = BenchmarkPause.WORKER_ERROR
         } finally {
-            session.getAndSet(null)?.destroy()
             stopMonitoring()
             releaseWakeLock()
             mainExecutor.execute {
@@ -107,40 +119,37 @@ class SummaryBenchmarkService : Service() {
     }
 
     private fun acquireSession(deadlineMs: Long, preflight: Boolean): SummaryBenchmarkSession? {
-        val native = runCatching {
-            val runtime = RuntimeHolder.get(applicationContext)
-            check(UnconfirmedForeground.reconcileBeforeStart(runtime))
+        val runtime = RuntimeHolder.get(applicationContext)
+        if (!UnconfirmedForeground.reconcileBeforeStart(runtime) || runtime.hasActiveRun()) return null
+        val native = try {
             runtime.startSummaryBenchmark(deadlineMs.toULong(), preflight)
+        } catch (failure: Exception) {
+            if (runtime.hasActiveRun()) return null
+            throw failure
         }
-            .getOrNull() ?: return null
         session.set(native)
         if (stop.get() != null) native.requestStop()
         return native
     }
 
     private fun runPreflight(ticket: String, request: SummaryBenchmarkRequest, profile: SummaryBenchmarkProfile): BenchmarkPause? {
-        val preflight = SummaryBenchmarkPreflight(applicationContext, currentBenchmarkBuild())
+        val preflight = storage { SummaryBenchmarkPreflight(applicationContext, currentBenchmarkBuild()) }
         val native = acquireSession(300_000, true) ?: return BenchmarkPause.WORKER_BUSY
         for (cell in profile.schedule.take(6)) {
             val before = SummaryBenchmarkSafety.read(applicationContext)
             val gate = stop.get() ?: before.pauseReason()
             if (gate != null) return gate
-            preflight.save(cell.configId, BenchmarkOutcome.RUNNING)
+            storage { preflight.save(cell.configId, BenchmarkOutcome.RUNNING) }
             SummaryBenchmarkLauncher.update(ticket, cell.number)
             updateNotification(getString(R.string.benchmark_checking_models, cell.number))
             val path = request.paths[cell.configId]
             val result = path?.let { runCatching { native.runCall(cell.number.toUInt(), it) }.getOrNull() }
             val after = SummaryBenchmarkSafety.read(applicationContext)
             after.pauseReason()?.let(::requestStop)
-            val outcome = when {
-                stop.get() != null -> BenchmarkOutcome.INTERRUPTED
-                path == null -> BenchmarkOutcome.BLOCKED
-                result == null -> BenchmarkOutcome.FAILED
-                else -> result.outcome.toLocal()
-            }
-            preflight.save(cell.configId, outcome)
+            val decision = benchmarkDecision(path != null, result?.outcome?.toLocal(), stop.get(), unsafe.get())
+            storage { preflight.save(cell.configId, decision.outcome) }
             SummaryBenchmarkLauncher.update(ticket, cell.number)
-            if (stop.get() != null) return stop.get()
+            if (decision.pause != null && decision.pause != BenchmarkPause.MODEL_BLOCKED) return decision.pause
         }
         return null
     }
@@ -148,7 +157,7 @@ class SummaryBenchmarkService : Service() {
     private fun runCampaign(ticket: String, request: SummaryBenchmarkRequest, profile: SummaryBenchmarkProfile): BenchmarkPause? {
         val id = checkNotNull(request.campaignId)
         val store = SummaryBenchmarkStorage.get(applicationContext)
-        var campaign = store.recover(id, profile)
+        var campaign = storage { store.recover(id, profile) }
         if (campaign.build != currentBenchmarkBuild() || campaign.device != currentBenchmarkDevice(applicationContext)) {
             return BenchmarkPause.START_ERROR
         }
@@ -165,21 +174,22 @@ class SummaryBenchmarkService : Service() {
             if (gate != null) {
                 // A gate observed after an explicit start/resume is retained as
                 // a blocked attempt. A user pause between calls needs no retry.
-                campaign = if (gate == BenchmarkPause.USER) campaign.copy(pause = gate) else campaign.begin(cell, starting)
+                val beforeGate = campaign
+                campaign = if (gate !in benchmarkSafetyPauses) campaign.copy(pause = gate) else campaign.begin(cell, starting)
                     .finish(BenchmarkOutcome.BLOCKED, null, starting.copy(elapsedMs = 0,
                         batteryAfter = before.batteryPercent, thermalAfter = before.thermalStatus), gate)
-                store.write(campaign, profile)
+                storage { store.commit(beforeGate, campaign, profile) }
                 return gate
             }
             val path = request.paths[cell.configId]
-            if (filesDir.usableSpace < BENCHMARK_RESULTS_SPACE / 2) {
-                campaign = campaign.begin(cell, starting).finish(BenchmarkOutcome.BLOCKED, null,
+            if (storage { filesDir.usableSpace } < BENCHMARK_RESULTS_SPACE / 2) {
+                val blocked = campaign.begin(cell, starting).finish(BenchmarkOutcome.BLOCKED, null,
                     starting.copy(elapsedMs = 0), BenchmarkPause.STORAGE)
-                store.write(campaign, profile)
+                storage { store.commit(campaign, blocked, profile) }
                 return BenchmarkPause.STORAGE
             }
             campaign = campaign.begin(cell, starting)
-            store.write(campaign, profile) // durable pending attempt before any native work
+            storage { store.write(campaign, profile) } // durable pending attempt before any native work
             SummaryBenchmarkLauncher.update(ticket, cell.number, campaign = campaign)
             updateNotification(getString(R.string.benchmark_current, cell.number, cell.configId, cell.taskId))
             val peak = PeakPss()
@@ -188,12 +198,10 @@ class SummaryBenchmarkService : Service() {
             val started = SystemClock.elapsedRealtime()
             val result = path?.let { runCatching { native.runCall(cell.number.toUInt(), it) }.getOrNull() }
             val elapsed = SystemClock.elapsedRealtime() - started
-            val stopAtReturn = stop.get()
             peak.sample()
             samplePeak.compareAndSet(peak, null)
             val after = SummaryBenchmarkSafety.read(applicationContext)
-            val afterGate = after.pauseReason()
-            afterGate?.let(::requestStop)
+            after.pauseReason()?.let(::requestStop)
             val measured = starting.copy(
                 elapsedMs = result?.elapsedMs?.toLong() ?: elapsed,
                 weightVerifyMs = result?.weightVerifyMs?.toLong(), loadMs = result?.loadMs?.toLong(),
@@ -202,33 +210,19 @@ class SummaryBenchmarkService : Service() {
                 inputTokens = result?.inputTokens?.toLong(), outputTokens = result?.outputTokens?.toLong(),
                 batteryAfter = after.batteryPercent, thermalAfter = after.thermalStatus, peakPssKiB = peak.read(),
             )
-            val reason = stop.get()
-            // Safety can invalidate the measurement. A user pause or service
-            // timeout arriving after a native terminal result preserves that
-            // result and stops the campaign before its next cell.
-            val unsafe = afterGate != null || stopAtReturn in SAFETY_PAUSES
-            val outcome = when {
-                unsafe || (reason != null && result == null) -> BenchmarkOutcome.INTERRUPTED
-                path == null -> BenchmarkOutcome.BLOCKED
-                result == null -> BenchmarkOutcome.FAILED
-                else -> result.outcome.toLocal()
-            }
+            val (outcome, pause) = benchmarkDecision(path != null, result?.outcome?.toLocal(), stop.get(), unsafe.get())
             val pending = checkNotNull(campaign.pending)
             // The answer stays in app-private storage and never enters the
             // measurements object. A reply storage error leaves numeric data useful.
             result?.responseText?.let { runCatching { store.saveReply(id, pending, it) } }
-            val pause = reason ?: when (outcome) {
-                BenchmarkOutcome.BLOCKED -> BenchmarkPause.MODEL_BLOCKED
-                BenchmarkOutcome.INTERRUPTED -> BenchmarkPause.RECOVERED
-                else -> null
-            }
-            campaign = campaign.finish(outcome, result?.finish?.takeIf { outcome == BenchmarkOutcome.COMPLETED }, measured, pause)
-            store.write(campaign, profile) // commit result before advancing
+            val finished = campaign.finish(outcome, result?.finish?.takeIf { outcome == BenchmarkOutcome.COMPLETED }, measured, pause)
+            storage { store.commit(campaign, finished, profile) } // commit result before advancing
+            campaign = finished
             SummaryBenchmarkLauncher.update(ticket, cell.number, campaign = campaign)
             if (pause != null) return pause
         }
         val pause = if (campaign.complete) null else BenchmarkPause.ATTEMPT_LIMIT
-        if (pause != null) store.write(campaign.copy(pause = pause), profile)
+        if (pause != null) storage { store.commit(campaign, campaign.copy(pause = pause), profile) }
         return pause
     }
 
@@ -289,7 +283,7 @@ class SummaryBenchmarkService : Service() {
 
     @Synchronized
     private fun releaseWakeLock() {
-        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock?.let { lock -> runCatching { if (lock.isHeld) lock.release() } }
         wakeLock = null
         wakeLease.reset()
     }
@@ -311,8 +305,18 @@ class SummaryBenchmarkService : Service() {
     }
 
     private fun finishTicket() {
-        ticket?.let { SummaryBenchmarkLauncher.finish(it, terminalPause) }
-        ticket = null
+        check(retirement.nativeReturned && retirement.serviceRetired)
+        // The Rust session also fences ordinary flows and cleanup. Retain
+        // both leases until the worker and Android service have retired.
+        try {
+            session.getAndSet(null)?.destroy()
+        } catch (_: Exception) {
+            // Native admission still refuses overlap if release failed.
+            if (terminalPause == null) terminalPause = BenchmarkPause.WORKER_ERROR
+        } finally {
+            ticket?.let { SummaryBenchmarkLauncher.finish(it, terminalPause) }
+            ticket = null
+        }
     }
 
     private fun notification(text: String): Notification {
@@ -330,9 +334,11 @@ class SummaryBenchmarkService : Service() {
                 .setData(android.net.Uri.parse("trollm-benchmark:${ticket}"))
                 .putExtra(EXTRA_TICKET, ticket), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(getString(R.string.benchmark_notification_title)).setContentText(text)
+            .setContentTitle(getString(R.string.benchmark_notification_title))
+            .setContentText(if (stop.get() == null) text else getString(R.string.benchmark_pausing))
             .setSmallIcon(R.drawable.ic_trollm_signal).setOngoing(true).setContentIntent(open)
-            .addAction(R.drawable.ic_pause, getString(R.string.benchmark_pause), pause).build()
+            .apply { if (stop.get() == null) addAction(R.drawable.ic_pause, getString(R.string.benchmark_pause), pause) }
+            .build()
     }
 
     private fun updateNotification(text: String) {
@@ -358,7 +364,6 @@ class SummaryBenchmarkService : Service() {
         const val EXTRA_OPEN_BENCHMARK = "summary_benchmark"
         private const val CHANNEL_ID = "summary-benchmark"
         private const val NOTIFICATION_ID = 47
-        private val SAFETY_PAUSES = setOf(BenchmarkPause.POWER, BenchmarkPause.RESERVE, BenchmarkPause.HEAT, BenchmarkPause.UNAVAILABLE, BenchmarkPause.MEMORY)
     }
 }
 

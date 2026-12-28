@@ -44,11 +44,10 @@
 }
 body {
   margin: 0;
-
+  overflow-wrap: anywhere;
 }
 #root {
   height: 100dvh;
-
   display: flex;
   flex-direction: column;
 }
@@ -109,8 +108,8 @@ header {
   letter-spacing: -0.06em;
 }
 .brand span {
-  padding-left: 0.9rem;
-  border-left: 1px solid var(--copper);
+  padding-inline-start: 0.9rem;
+  border-inline-start: 1px solid var(--copper);
   font-size: 0.85rem;
   letter-spacing: 0.09em;
   color: var(--led);
@@ -131,8 +130,15 @@ header::after {
 .header-actions {
   order: 1;
   display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
   align-items: center;
   gap: 0.6rem;
+}
+.display-controls {
+  order: 2;
+  flex: none;
+  flex-wrap: nowrap;
 }
 .header-actions :is(button, select, .file-button) {
   color-scheme: dark;
@@ -141,7 +147,7 @@ header::after {
   border-color: #967a8b;
   font-size: 0.9rem;
   font-weight: 600;
-  height: 36px;
+  min-height: 36px;
   --primary: var(--signal);
 }
 .header-actions :is(button, select, .file-button):hover {
@@ -158,13 +164,13 @@ header::after {
 }
 .theme-control {
   position: relative;
-  margin-left: 0.4rem;
+  margin-inline-start: 0.4rem;
 }
 .theme-control::before {
   content: "";
   position: absolute;
   top: 50%;
-  left: 10px;
+  inset-inline-start: 10px;
   transform: translateY(-50%);
   width: 14px;
   height: 14px;
@@ -174,6 +180,7 @@ header::after {
   pointer-events: none;
 }
 .theme-control select {
+  min-height: 44px;
   padding-inline: 34px 8px;
   cursor: pointer;
 }
@@ -287,8 +294,8 @@ small,
   gap: 0.6rem;
 }
 .catalog select {
-  min-width: 230px;
-  max-width: 500px;
+  min-width: min(230px, 100%);
+  max-width: min(500px, 100%);
 }
 label {
   display: flex;
@@ -325,7 +332,8 @@ textarea {
 }
 .validation-status {
   flex: none;
-  text-align: right;
+  max-width: 42%;
+  text-align: end;
   background: var(--danger-bg);
   color: var(--danger);
   border-color: var(--danger);
@@ -342,7 +350,7 @@ textarea {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  margin-right: 7px;
+  margin-inline-end: 7px;
   background: var(--led);
 }
 .validation-status[data-valid="true"] small {
@@ -387,7 +395,7 @@ textarea {
 }
 h2 small {
   font-weight: 400;
-  margin-left: 0.35rem;
+  margin-inline-start: 0.35rem;
 }
 .phases {
   display: flex;
@@ -398,7 +406,7 @@ h2 small {
   width: 100%;
   display: flex;
   flex-direction: column;
-  text-align: left;
+  text-align: start;
   padding: 9px 10px;
   gap: 3px;
   color: var(--text);
@@ -432,7 +440,7 @@ h2 small {
   margin: 10px 0;
 }
 .node-list button {
-  text-align: left;
+  text-align: start;
   display: flex;
   flex-direction: column;
   overflow-wrap: anywhere;
@@ -471,14 +479,14 @@ h2 small {
 .graph-heading > span {
   font-size: 0.75rem;
   color: var(--muted);
-  text-align: right;
+  text-align: end;
 }
 .phase-description {
   margin: 0;
   font-size: 0.83rem;
   padding: 8px 10px;
   background: var(--subtle);
-  border-left: 2px solid var(--primary);
+  border-inline-start: 2px solid var(--primary);
 }
 .inspector-pane {
   display: flex;
@@ -487,6 +495,7 @@ h2 small {
 }
 .inspector-tabs {
   display: flex;
+  flex-wrap: wrap;
   flex: none;
   gap: 2px;
   padding: 7px;
@@ -494,7 +503,7 @@ h2 small {
   background: var(--subtle);
 }
 .inspector-tabs button {
-  flex: 1;
+  flex: 1 auto;
   min-width: 0;
   padding: 6px 3px;
   font-size: 0.8rem;
@@ -577,7 +586,7 @@ pre {
   background: var(--subtle);
   font-family: var(--mono);
   padding: 0.8rem;
-  border-left: 2px solid var(--copper);
+  border-inline-start: 2px solid var(--copper);
   font-size: 0.79rem;
   line-height: 1.6;
   overflow: auto;
@@ -592,7 +601,7 @@ pre {
   flex: none;
   color: var(--danger);
   background: var(--danger-bg);
-  border-left: 4px solid var(--danger);
+  border-inline-start: 4px solid var(--danger);
   padding: 0.6rem;
   margin: 0;
 }
@@ -624,7 +633,7 @@ pre {
 }
 footer {
   flex: none;
-  text-align: right;
+  text-align: end;
   font-size: 0.72rem;
   color: var(--muted);
   padding: 3px 14px;
@@ -637,7 +646,7 @@ a {
 .default-notice {
   flex: none;
   padding: 6px 8px;
-  border-left: 2px solid var(--copper);
+  border-inline-start: 2px solid var(--copper);
   background: var(--warning-bg);
   color: var(--warning);
   font-size: 0.76rem;
@@ -656,4 +665,100 @@ a {
   .workspace {
     grid-template-columns: 270px minmax(600px, 1fr) clamp(480px, 27vw, 680px);
   }
+}
+
+/* Preserve paragraph direction for authored text, YAML, JSON and diagnostics. */
+pre {
+  unicode-bidi: plaintext;
+  text-align: start;
+}
+code {
+  unicode-bidi: isolate;
+}
+
+/* Keep all three review panes usable without shrinking the canvas on phones. */
+@media (max-width: 1179px) {
+  #root:has(.review-workspace:not([hidden])) {
+    height: auto;
+    min-height: 100dvh;
+  }
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .review-navigation {
+    max-height: max(260px, 55dvh);
+  }
+  .graph-canvas {
+    min-height: max(420px, 65dvh);
+  }
+  .inspector-scroll {
+    overflow: visible;
+  }
+  .review-navigation, .inspector-scroll {
+    overscroll-behavior: auto;
+    scrollbar-gutter: auto;
+  }
+  .catalog label {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .review-tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .review-tools::after { display: none; }
+  .review-tools .header-actions:not(.display-controls) {
+    order: 3;
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 720px) {
+  .brand span { display: none; }
+  .theme-control {
+    margin: 0;
+    max-width: min(36vw, 12rem);
+  }
+  .display-controls {
+    gap: 0.3rem;
+  }
+  .review-tools {
+    padding: 6px 14px;
+  }
+  .review-tools .brand {
+    font-size: 1.25rem;
+    gap: 0.3rem;
+  }
+  .review-tools .brand img {
+    width: 34px;
+    height: 34px;
+  }
+  .review-tools .header-actions:not(.display-controls) > * {
+    flex: 1 40%;
+    justify-content: center;
+    text-align: center;
+  }
+  .welcome {
+    flex-direction: column;
+    gap: 10px;
+    padding: 18px;
+  }
+  .welcome h1 { font-size: 1.65rem; }
+  .welcome img { width: 88px; height: auto; }
+  .package-heading, .graph-heading {
+    flex-direction: column;
+    align-items: start;
+    gap: 0.5rem;
+  }
+  .validation-status {
+    text-align: start;
+    max-width: 100%;
+  }
+}
+
+/* Preserve joined letters and space above and below combining marks. */
+:root:is([dir="rtl"], :lang(bn), :lang(hi), :lang(mr), :lang(ta), :lang(te), :lang(th))
+  :is(h1, h2, .eyebrow, .brand span) {
+  font-family: system-ui, sans-serif;
+  letter-spacing: normal;
+  line-height: 1.45;
 }

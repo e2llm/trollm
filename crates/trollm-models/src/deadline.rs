@@ -5,6 +5,23 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+/// The loader owns this value for the duration of a synchronous native load.
+/// The progress callback must not park, unwind, or release the worker's lease.
+pub struct ModelLoadControl {
+    stop: Arc<AtomicBool>,
+    deadline: Instant,
+}
+
+impl ModelLoadControl {
+    pub fn new(stop: Arc<AtomicBool>, deadline: Instant) -> Self {
+        Self { stop, deadline }
+    }
+
+    pub(crate) fn can_continue(&self, now: Instant) -> bool {
+        !self.stop.load(Ordering::Acquire) && now < self.deadline
+    }
+}
+
 /// A cooperative deadline, checked around native work rather than an interrupt.
 pub(crate) struct GenerationDeadline {
     started: Instant,
@@ -51,6 +68,19 @@ impl GenerationDeadline {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_loading_stops_at_progress_callbacks_for_deadline_or_stop() {
+        let flag = Arc::new(AtomicBool::new(false));
+        let start = Instant::now();
+        let end = start + Duration::from_secs(60);
+        let control = ModelLoadControl::new(flag.clone(), end);
+        assert!(control.can_continue(start));
+        assert!(!control.can_continue(end));
+        assert!(!control.can_continue(end + Duration::from_millis(1)));
+        flag.store(true, Ordering::Release);
+        assert!(!control.can_continue(start));
+    }
 
     #[test]
     fn omitted_limit_does_not_expire() {

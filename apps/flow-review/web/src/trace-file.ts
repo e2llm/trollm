@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 // Transfer independent, bounded buffers. Relaying the browser's native
 // File.stream() triggered a Perfetto crash on long captures in Firefox ESR.
 const blockSize = 8 * 1024 * 1024;
@@ -13,7 +14,7 @@ export function traceFile(file: Blob): ReadableStream<Uint8Array> {
           const block = await file.slice(position, end).arrayBuffer();
           if (cancelled) return;
           if (block.byteLength !== end - position) {
-            throw new Error("Trace read stopped before the end of the file.");
+            throw new Error(t("traces.incomplete"));
           }
           position = end;
           controller.enqueue(new Uint8Array(block));

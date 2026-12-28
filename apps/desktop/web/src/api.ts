@@ -1,3 +1,4 @@
+import { notice, hostNotice, NoticeError, type Notice } from "./i18n";
 export interface Bootstrap {
   version: string;
   backend: "llama" | "bitnet" | "stub" | "unavailable";
@@ -124,9 +125,9 @@ export interface Inspection {
   } | null;
 }
 
-export class ApiError extends Error {
+export class ApiError extends NoticeError {
   constructor(
-    message: string,
+    message: Notice,
     readonly status: number,
     readonly code: string,
   ) {
@@ -150,14 +151,14 @@ export async function request<T>(
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw new ApiError(
-      body?.error?.message ?? "The desktop service could not complete the request.",
+      typeof body?.error?.message === "string" ? hostNotice(body.error.message) : notice("service.requestFailed"),
       response.status,
       body?.error?.code ?? "",
     );
   }
   if (headers.get("Accept") === "application/octet-stream") {
     if (response.headers.get("Content-Type") !== "application/octet-stream") {
-      throw new ApiError("The desktop service returned an invalid trace.", response.status, "INVALID_TRACE");
+      throw new ApiError(notice("service.invalidTrace"), response.status, "INVALID_TRACE");
     }
     // Only the authenticated caller holds the response. It can transfer the
     // body stream to a viewer without ever exposing the credential or URL.
@@ -182,6 +183,6 @@ export const connectionPath = (name: string) => `/connections/${encodeURICompone
 
 export function message(error: unknown) {
   return error instanceof ApiError
-    ? error.message
-    : "The desktop service could not be reached. Check that it is running and try again.";
+    ? error.notice
+    : notice("service.unreachable");
 }

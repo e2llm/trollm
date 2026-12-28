@@ -1,3 +1,4 @@
+import { t, notice, NoticeError } from "./i18n";
 export type Json =
   | null
   | boolean
@@ -66,7 +67,7 @@ export interface Inspection {
   unassignedNodes: Ref[];
 }
 export const pretty = (value: unknown) =>
-  JSON.stringify(value, null, 2) ?? "Not supplied";
+  JSON.stringify(value, null, 2) ?? t("ui.missing");
 export const qualified = (ref: Ref) => `${ref.flow}/${ref.node}`;
 export function nodesOf(doc: Inspection) {
   return doc.plans.flatMap((plan) =>
@@ -103,7 +104,11 @@ export function promptUses(doc: Inspection, path: string) {
     .filter(([, t]) => promptPath(doc.registry, t) === path)
     .flatMap(([key]) => taskUses(doc, key));
 }
+// The layout depends only on the authored connection, never its translated
+// label or a route name that happens to contain words like "retry".
 export interface Edge {
+  kind: "transition" | "route" | "recovery" | "return" | "call";
+  retry?: true;
   id: string;
   source: string;
   target: string;
@@ -122,59 +127,86 @@ export function edgesOf(plan: Plan): Edge[] {
     occupied.add(id);
     return id;
   };
-  const add = (source: string, label: string, value: Json | undefined) => {
+  const add = (
+    source: string,
+    id: string,
+    value: Json | undefined,
+    kind: Edge["kind"] = "transition",
+    label = id,
+  ) => {
     if (value == null) return;
     if (typeof value === "string") {
-      edges.push({ id: `${source}:${label}`, source, target: value, label });
+      edges.push({ id: `${source}:${id}`, kind, source, target: value, label });
       return;
     }
     if (typeof value === "object" && !Array.isArray(value)) {
       const target = syntheticId();
       edges.push({
         id: target,
+        kind,
         source,
         target,
-        label: `${label} → ${String(value.status ?? "directive")}`,
+        label: `${label} → ${String(value.status ?? t("graph.directive"))}`,
         external: true,
       });
       if (typeof value.resumeAt === "string")
         edges.push({
           id: `${target}:resume`,
           source: target,
+          kind: "return",
           target: value.resumeAt,
-          label: "explicit resume",
+          label: t("graph.explicitResume"),
         });
       else if (value.status === "paused")
         edges.push({
           id: `${target}:resume`,
           source: target,
+          kind: "return",
           target: source,
-          label: "legacy resume at current node",
+          label: t("graph.legacyResume"),
         });
     }
   };
   for (const [id, n] of Object.entries(plan.nodes)) {
     for (const key of ["onVerified", "onEmpty", "onComplete", "onLimit"])
-      add(id, key, n[key]);
-    if (n.onItemOutcome && typeof n.onItemOutcome === "object" && !Array.isArray(n.onItemOutcome))
+      add(id, key, n[key], key === "onLimit" ? "recovery" : "transition");
+    if (
+      n.onItemOutcome &&
+      typeof n.onItemOutcome === "object" &&
+      !Array.isArray(n.onItemOutcome)
+    )
       for (const [outcome, target] of Object.entries(n.onItemOutcome))
-        add(id, `child outcome: ${outcome}`, target);
+        add(
+          id,
+          "onItemOutcome:" + outcome,
+          target,
+          "transition",
+          t("graph.outcome", { outcome }),
+        );
     if (n.routes && typeof n.routes === "object" && !Array.isArray(n.routes))
-      for (const [route, t] of Object.entries(n.routes))
-        add(id, `route: ${route}`, t);
+      for (const [route, destination] of Object.entries(n.routes))
+        add(
+          id,
+          "route:" + route,
+          destination,
+          "route",
+          t("graph.routeLabel", { route }),
+        );
     if (
       n.onError &&
       typeof n.onError === "object" &&
       !Array.isArray(n.onError)
     ) {
       const err = n.onError;
-      add(id, "onError exhausted", err.then);
+      add(id, "onError", err.then, "recovery", t("graph.exhausted"));
       if (typeof err.retry === "number" && err.retry > 0)
         edges.push({
           id: `${id}:retry`,
           source: id,
           target: id,
-          label: `retry ≤ ${err.retry}`,
+          retry: true,
+          kind: "recovery",
+          label: t("graph.retry", { count: err.retry }),
         });
     }
     for (const key of ["body", "between"])
@@ -184,7 +216,8 @@ export function edgesOf(plan: Plan): Edge[] {
           id: `${id}:${key}`,
           source: id,
           target: syntheticId(),
-          label: `${key}: ${String(ref.flowRef)} (returns)`,
+          kind: "call",
+          label: t("graph.returns", { key, flow: String(ref.flowRef) }),
           external: true,
         });
       }
@@ -227,7 +260,12 @@ export function compare(before: Inspection, after: Inspection): Change[] {
     const old = a.get(id),
       next = b.get(id);
     if (!old || !next) {
-      diff(id, old ? "Removed node" : "Added node", old, next);
+      diff(
+        id,
+        old ? t("compare.removedNode") : t("compare.addedNode"),
+        old,
+        next,
+      );
       continue;
     }
     for (const key of new Set([...Object.keys(old), ...Object.keys(next)]))
@@ -244,8 +282,8 @@ export function compare(before: Inspection, after: Inspection): Change[] {
           "onItemOutcome",
           "onLimit",
         ].includes(key)
-          ? "Edges / recovery"
-          : "Node field",
+          ? t("compare.edges")
+          : t("compare.nodeField"),
         old[key],
         next[key],
       );
@@ -257,25 +295,30 @@ export function compare(before: Inspection, after: Inspection): Change[] {
     const old = before.registry?.tasks[id],
       next = after.registry?.tasks[id];
     if (!old || !next) {
-      diff(`task:${id}`, old ? "Removed task" : "Added task", old, next);
+      diff(
+        `task:${id}`,
+        old ? t("compare.removedTask") : t("compare.addedTask"),
+        old,
+        next,
+      );
       continue;
     }
     for (const field of new Set([...Object.keys(old), ...Object.keys(next)]))
       diff(
         `task:${id}.${field}`,
         field === "execution"
-          ? "Execution"
+          ? t("compare.execution")
           : field === "tools"
-            ? "Tool grants"
+            ? t("compare.tools")
             : field === "completion"
-              ? "Completion"
+              ? t("compare.completion")
               : field === "mutations"
-                ? "Mutation recovery"
+                ? t("compare.recovery")
                 : ["maxOutputTokens", "generationTimeoutS", "loop"].includes(
                       field,
                     )
-                  ? "Generation / task-loop limits"
-                  : "Task field",
+                  ? t("node.generation")
+                  : t("compare.taskField"),
         old[field],
         next[field],
       );
@@ -294,12 +337,12 @@ export function compare(before: Inspection, after: Inspection): Change[] {
       "input",
       "entryStep",
     ])
-      diff(`${id}.${key}`, "Flow / frame / policies", p?.[key], q?.[key]);
+      diff(`${id}.${key}`, t("compare.flow"), p?.[key], q?.[key]);
   }
-  diff("setup", "Setup defaults", before.setup, after.setup);
+  diff("setup", t("compare.setup"), before.setup, after.setup);
   diff(
     "presentation",
-    "Authored descriptions / phase membership",
+    t("compare.authored"),
     before.presentation,
     after.presentation,
   );
@@ -309,7 +352,7 @@ export function compare(before: Inspection, after: Inspection): Change[] {
     if (oldFiles.get(path)?.sha256 !== newFiles.get(path)?.sha256)
       diff(
         path,
-        "Source text",
+        t("compare.source"),
         oldFiles.get(path)?.content,
         newFiles.get(path)?.content,
       );
@@ -337,7 +380,11 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
   const data = await response.json();
   if (!response.ok)
-    throw new Error(data.error ?? `Request failed (${response.status})`);
+    throw new NoticeError(
+      typeof data.error === "string"
+        ? data.error
+        : notice("review.failedRequest", { status: response.status }),
+    );
   return data as T;
 }
 export async function inspectFiles(
@@ -404,10 +451,10 @@ export function isPresentation(value: unknown): value is Presentation {
 }
 
 export function taskExecutionLabel(task: RecordValue | undefined) {
-  if (!task) return "runtime control";
+  if (!task) return t("graph.control");
   return task.execution === "tool"
-    ? "Direct tool"
-    : `model: ${task.model ?? "unspecified"}`;
+    ? t("graph.tool")
+    : t("graph.model", { name: String(task.model ?? t("graph.unspecified")) });
 }
 
 export function graphLabel(

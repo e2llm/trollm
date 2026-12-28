@@ -292,6 +292,8 @@ internal fun FlowListScreen(
                     Text(stringResource(R.string.data_info_storage))
                     Text(stringResource(R.string.data_info_connections))
                     Text(stringResource(R.string.data_info_export))
+                    Text(stringResource(R.string.benchmark_privacy))
+                    Text(stringResource(R.string.benchmark_retention))
                     Text(stringResource(R.string.report_warning_body))
                     Text(stringResource(R.string.report_about_data))
                     TextButton(onClick = {
@@ -315,6 +317,13 @@ internal fun FlowListScreen(
                     text = { Text(nativeString(R.string.language)) },
                     leadingIcon = { BoardGlyph(R.drawable.ic_language) },
                     onClick = { dismiss(); showLanguage = true },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
+                DropdownMenuItem(text = { Text(nativeString(R.string.about_trollm)) }, onClick = { dismiss(); showAbout = true },
+                    modifier = Modifier.heightIn(min = 48.dp))
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.data_info_title)) },
+                    onClick = { dismiss(); showDataInfo = true },
                     modifier = Modifier.heightIn(min = 48.dp),
                 )
             }
@@ -353,13 +362,6 @@ internal fun FlowListScreen(
                     onClick = { dismiss(); onSingleFlow() },
                     modifier = Modifier.heightIn(min = 48.dp),
                 )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.data_info_title)) },
-                    onClick = { dismiss(); showDataInfo = true },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                )
-                DropdownMenuItem(text = { Text(nativeString(R.string.about_trollm)) }, onClick = { dismiss(); showAbout = true },
-                    modifier = Modifier.heightIn(min = 48.dp))
                 if (onGenieProfile != null) DropdownMenuItem(
                     text = { Text(nativeString(R.string.genie_device_profile)) },
                     onClick = { dismiss(); onGenieProfile() },

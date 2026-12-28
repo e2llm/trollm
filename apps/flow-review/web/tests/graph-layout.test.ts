@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { edgesOf, type Plan } from "../src/model";
 import { layoutGraph, sliceGraph } from "../src/graph-layout";
+import { menu } from "../src/i18n";
 import { fixture } from "./fixture";
 
 function plan(nodes: Plan["nodes"]): Plan {
@@ -14,6 +15,47 @@ function plan(nodes: Plan["nodes"]): Plan {
 }
 
 describe("readable directed graph layout", () => {
+  it("keeps path types and positions independent of translated labels and authored route names", () => {
+    const p = plan({
+      start: {
+        routes: { retry: "finish", resume: "finish", Error: "start" },
+        onError: { retry: 3, then: "finish" },
+      },
+      finish: { onVerified: { status: "paused", resumeAt: "start" } },
+    });
+    const layout = () => layoutGraph(p, null, Object.keys(p.nodes));
+    const structure = (graph: ReturnType<typeof layout>) => ({
+      nodes: graph.nodes.map((node) => node.position),
+      edges: graph.edges.map(({ data: { original, kind }, type }) => [
+        original.id,
+        original.source,
+        original.target,
+        kind,
+        type,
+      ]),
+    });
+    const original = layout();
+    expect(original.edges.map(({ data }) => data.kind)).toEqual([
+      "route",
+      "route",
+      "route",
+      "recovery",
+      "recovery",
+      "transition",
+      "return",
+    ]);
+    try {
+      menu.choose("ja");
+      const translated = layout();
+      expect(translated.edges.map((edge) => edge.label)).not.toEqual(
+        original.edges.map((edge) => edge.label),
+      );
+      expect(structure(translated)).toEqual(structure(original));
+    } finally {
+      menu.choose("en");
+    }
+  });
+
   it("places success forks left to right on distinct lanes and rejoins them", () => {
     const p = plan({
       start: { routes: { left: "left", right: "right" } },

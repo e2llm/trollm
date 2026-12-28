@@ -1,6 +1,6 @@
 # Turn a summary into meeting action items
 
-In Android 2.4, you can copy **Summarize text**, change its
+In trollm 2.5.2, you can copy **Summarize text**, change its
 instructions, choose a local model and try the copy on the same phone.
 Open the library and choose **Manage flows → Create from example**. The
 embedded editor works offline from its first opening. An absent model
@@ -16,6 +16,17 @@ Browser **Edit**, local **Review** and **Traces** work without a sign-in or
 workspace. You can download a compatible `.tar` bundle and transfer it to
 Android or Linux as a file. The optional personal workspace connection
 supports publishing a revision and reviewing it on a paired phone.
+
+## Choose a language
+
+On Android the editor follows **Settings → Language**. In a browser,
+open the globe menu to choose one of 29 languages. This changes the
+controls and help around your draft. The prompt, sample note and model
+answer stay in their original language. Try a short example to check how
+well your chosen model handles the language you want to use.
+
+The screenshots below show an earlier layout. The steps work with the
+current editor.
 
 ## Make a copy
 

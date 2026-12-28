@@ -6,6 +6,10 @@ import android.os.Build
 import android.os.Process
 import android.util.AtomicFile
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.attribute.BasicFileAttributes
 import kotlinx.coroutines.CancellationException
 
 internal const val BENCHMARK_RESULTS_SPACE = 96L * 1024 * 1024
@@ -27,7 +31,8 @@ internal fun currentBenchmarkDevice(context: Context): SummaryBenchmarkDevice {
         val memory = ActivityManager.MemoryInfo().also(manager::getMemoryInfo)
         (memory.totalMem / (1024L * 1024 * 1024)) * 1024L
     }.getOrNull()?.takeIf { it > 0 }
-    return SummaryBenchmarkDevice(Build.VERSION.SDK_INT, abi, roundedRam)
+    return SummaryBenchmarkDevice(Build.VERSION.SDK_INT, abi, roundedRam,
+        BenchmarkHardware.capture(Build.MANUFACTURER, Build.MODEL, Build.SOC_MANUFACTURER, Build.SOC_MODEL))
 }
 
 /** A process can die between reserving the directory and committing the
@@ -36,6 +41,9 @@ internal fun currentBenchmarkDevice(context: Context): SummaryBenchmarkDevice {
 internal data class SummaryBenchmarkHistory(
     val campaigns: List<SummaryBenchmarkCampaign>,
     val unreadable: List<String>,
+    val unsaved: Set<String> = emptySet(),
+    val retainedBytes: Long? = null,
+    val inventoryFailed: Boolean = false,
 ) {
     val count: Int get() = campaigns.size + unreadable.size
     val full: Boolean get() = count >= BENCHMARK_MAX_CAMPAIGNS
@@ -68,27 +76,120 @@ internal fun readBenchmarkHistory(
     return SummaryBenchmarkHistory(campaigns, unreadable)
 }
 
+/** Measure only bounded, regular files under the journal root. Include
+ * replies and AtomicFile staging/backup files. An unreadable directory
+ * or unexpected link is not the same thing as a zero-byte history. */
+internal fun retainedBenchmarkBytes(root: File): Long? = try {
+    fun measure(file: File, depth: Int): Long {
+        val attributes = Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        if (attributes.isRegularFile) return attributes.size()
+        require(attributes.isDirectory && depth <= 2)
+        val children = checkNotNull(file.listFiles())
+        require(children.size <= BENCHMARK_MAX_ATTEMPTS * 3 + 32)
+        return children.fold(0L) { total, child -> Math.addExact(total, measure(child, depth + 1)) }
+    }
+    if (Files.notExists(root.toPath(), LinkOption.NOFOLLOW_LINKS)) 0L else measure(root, 0)
+} catch (_: Exception) {
+    null
+}
+
+/** At most one measured call can await a failed atomic commit. Preserve
+ * that exact transition in memory while the user frees space. Retrying
+ * never overwrites an unrelated journal and never invokes the model again. */
+internal class BenchmarkCommitRecovery {
+    private var previous: SummaryBenchmarkCampaign? = null
+    var result: SummaryBenchmarkCampaign? = null
+        private set
+
+    fun save(before: SummaryBenchmarkCampaign, after: SummaryBenchmarkCampaign,
+        write: (SummaryBenchmarkCampaign) -> Unit) {
+        check(result == null && before.id == after.id && after.pending == null)
+        try {
+            write(after)
+        } catch (error: Exception) {
+            previous = before
+            result = after
+            throw error
+        }
+    }
+
+    fun retry(current: SummaryBenchmarkCampaign, write: (SummaryBenchmarkCampaign) -> Unit) {
+        val saved = checkNotNull(result)
+        check(current == previous || current == saved)
+        if (current != saved) write(saved)
+        forget(saved.id)
+    }
+
+    fun forget(id: String) {
+        if (result?.id == id) {
+            previous = null
+            result = null
+        }
+    }
+}
+
 /** No shared model files are owned by this journal. Deleting a campaign only
  * removes that campaign's local measurements and optional replies. */
 internal class SummaryBenchmarkStorage private constructor(context: Context) {
     private val root = File(context.applicationContext.filesDir, "trollm/summary-benchmark")
 
+    private val recovery = BenchmarkCommitRecovery()
+
     @Synchronized
-    fun ids(): List<String> = if (root.isDirectory) {
-        root.listFiles().orEmpty().filter { it.isDirectory && validCampaignId(it.name) }
+    fun ids(): List<String> {
+        if (Files.notExists(root.toPath(), LinkOption.NOFOLLOW_LINKS)) return emptyList()
+        if (!Files.isDirectory(root.toPath(), LinkOption.NOFOLLOW_LINKS)) throw IOException()
+        val children = root.listFiles() ?: throw IOException()
+        return children.filter { validCampaignId(it.name) }
             .sortedByDescending { File(it, "campaign.json").lastModified() }.map { it.name }
-    } else emptyList()
+    }
+
+    @Synchronized
+    fun history(profile: SummaryBenchmarkProfile): SummaryBenchmarkHistory {
+        val ids = try { ids() } catch (_: Exception) {
+            return SummaryBenchmarkHistory(listOfNotNull(recovery.result), emptyList(),
+                unsaved = setOfNotNull(recovery.result?.id), inventoryFailed = true)
+        }
+        val loaded = readBenchmarkHistory((listOfNotNull(recovery.result?.id) + ids).distinct()) { id ->
+            snapshot(id, profile)
+        }
+        return loaded.copy(unsaved = setOfNotNull(recovery.result?.id), retainedBytes = retainedBenchmarkBytes(root))
+    }
+
+    @Synchronized
+    fun snapshot(id: String, profile: SummaryBenchmarkProfile): SummaryBenchmarkCampaign {
+        recovery.result?.takeIf { it.id == id }?.let { return it }
+        val original = read(id, profile)
+        if (original.pending == null || recovery.result != null) return original
+        val interrupted = original.recoverInterrupted()
+        try {
+            recovery.save(original, interrupted) { write(it, profile) }
+        } catch (_: Exception) {
+            // Keep this snapshot available for export and an explicit save.
+        }
+        return interrupted
+    }
+
+    @Synchronized
+    fun commit(before: SummaryBenchmarkCampaign, result: SummaryBenchmarkCampaign, profile: SummaryBenchmarkProfile) =
+        recovery.save(before, result) { write(it, profile) }
+
+    @Synchronized
+    fun retrySave(id: String, profile: SummaryBenchmarkProfile) =
+        recovery.retry(read(id, profile)) { write(it, profile) }
 
     @Synchronized
     fun create(campaign: SummaryBenchmarkCampaign, profile: SummaryBenchmarkProfile): SummaryBenchmarkCampaign {
-        require(ids().size < BENCHMARK_MAX_CAMPAIGNS)
+        require(recovery.result == null && ids().size < BENCHMARK_MAX_CAMPAIGNS)
         check(root.isDirectory || root.mkdirs())
         val folder = directory(campaign.id)
         check(folder.mkdir())
         try {
             write(campaign, profile)
         } catch (failure: Exception) {
-            folder.deleteRecursively()
+            // A failed readback can follow a successful rename. Remove
+            // only an empty reservation. Keep uncertain files visible.
+            folder.delete()
             throw failure
         }
         return campaign
@@ -99,7 +200,7 @@ internal class SummaryBenchmarkStorage private constructor(context: Context) {
         val file = journal(id)
         val raw = file.openRead().use { it.readNBytes(JOURNAL_LIMIT + 1) }
         require(raw.size <= JOURNAL_LIMIT)
-        return SummaryBenchmarkCampaign.parse(raw.toString(Charsets.UTF_8), profile).also { require(it.id == id) }
+        return SummaryBenchmarkCampaign.parse(raw.decodeToString(throwOnInvalidSequence = true), profile).also { require(it.id == id) }
     }
 
     @Synchronized
@@ -116,10 +217,8 @@ internal class SummaryBenchmarkStorage private constructor(context: Context) {
 
     @Synchronized
     fun recover(id: String, profile: SummaryBenchmarkProfile): SummaryBenchmarkCampaign {
-        val campaign = read(id, profile)
-        val recovered = campaign.recoverInterrupted()
-        if (recovered != campaign) write(recovered, profile)
-        return recovered
+        check(recovery.result == null)
+        return snapshot(id, profile).also { check(recovery.result == null) }
     }
 
     @Synchronized
@@ -140,11 +239,18 @@ internal class SummaryBenchmarkStorage private constructor(context: Context) {
     }
 
     @Synchronized
+    fun confirmedAbsent(id: String): Boolean = validCampaignId(id) && recovery.result?.id != id &&
+        Files.isDirectory(root.toPath(), LinkOption.NOFOLLOW_LINKS) &&
+        Files.notExists(File(root, id).toPath(), LinkOption.NOFOLLOW_LINKS)
+
+    @Synchronized
     fun delete(id: String) {
         require(!SummaryBenchmarkLauncher.active)
         val folder = directory(id)
-        require(folder.isDirectory)
+        require(Files.isDirectory(folder.toPath(), LinkOption.NOFOLLOW_LINKS))
+        checkNotNull(retainedBenchmarkBytes(folder))
         check(folder.deleteRecursively())
+        recovery.forget(id)
     }
 
     private fun directory(id: String): File {

@@ -3,7 +3,8 @@
 
 The APK uses the internal pinned input-only workload and never bundles the
 scoring rubric. This script never fetches a URL or emits answer references.
-Recheck publication rights before a public release.
+THIRD_PARTY_NOTICES.md records permission for the pinned notices, prompt and
+order. Review permission again before changing the kit revision or inputs.
 """
 
 import argparse

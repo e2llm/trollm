@@ -1640,21 +1640,23 @@ pub(crate) fn load_native_model(
     engine: ModelEngine,
     _verified_sha256: Option<&str>,
     trace_consent: bool,
+    control: Option<trollm_models::ModelLoadControl>,
 ) -> Result<Box<dyn ModelSlot>> {
     match engine {
         ModelEngine::LlamaCpp => Ok(Box::new(
-            trollm_models::llama::LlamaCppSlot::with_options(path, ctx, options)?
+            trollm_models::llama::LlamaCppSlot::with_load_control(path, ctx, options, control)?
                 .with_trace_consent(trace_consent),
         )),
         ModelEngine::BitNet => {
             #[cfg(feature = "bitnet")]
             {
                 Ok(Box::new(
-                    trollm_models::bitnet::BitNetSlot::from_verified_file(
+                    trollm_models::bitnet::BitNetSlot::from_verified_file_with_control(
                         path,
                         ctx,
                         options,
                         _verified_sha256.context("BitNet needs a pinned model configuration")?,
+                        control,
                     )?
                     .with_trace_consent(trace_consent),
                 ))
@@ -1753,6 +1755,7 @@ fn build_slots(
                     engine,
                     verified_sha256.as_deref(),
                     trace_consent,
+                    None,
                 )
             }),
             loaded: None,

@@ -1,3 +1,12 @@
+import {
+  useNotice,
+  notice,
+  NoticeError,
+  t,
+  useLanguage,
+  menu,
+  LanguagePicker,
+} from "./i18n";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import fuzz from "./trollm_fuzz.webp";
 import {
@@ -39,9 +48,9 @@ export function ColorTheme() {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
   return (
-    <label className="theme-control" title="Color theme">
+    <label className="theme-control" title={t("ui.theme")}>
       <select
-        aria-label="Color theme"
+        aria-label={t("ui.theme")}
         value={theme}
         onChange={(event) => {
           const value = event.target.value;
@@ -54,9 +63,9 @@ export function ColorTheme() {
           }
         }}
       >
-        <option value="system">System</option>
-        <option value="light">Light</option>
-        <option value="dark">Dark</option>
+        <option value="system">{t("ui.system")}</option>
+        <option value="light">{t("ui.light")}</option>
+        <option value="dark">{t("ui.dark")}</option>
       </select>
     </label>
   );
@@ -97,6 +106,7 @@ function Download({
   );
 }
 export function App({ local = false }: { local?: boolean }) {
+  const language = useLanguage();
   const inspectSources = local ? inspectLocal : inspectFiles;
   const [connected, setConnected] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<
@@ -109,7 +119,7 @@ export function App({ local = false }: { local?: boolean }) {
       { id: string; name: string; kind: string }[]
     >([]),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState(""),
+    [error, setError] = useNotice(),
     [selected, setSelected] = useState(""),
     [flow, setFlow] = useState(""),
     [phase, setPhase] = useState(""),
@@ -131,14 +141,20 @@ export function App({ local = false }: { local?: boolean }) {
     try {
       await fn();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(
+        e instanceof NoticeError
+          ? e.notice
+          : e instanceof Error
+            ? e.message
+            : String(e),
+      );
     } finally {
       setBusy(false);
     }
   };
   const accept = (next: Inspection) => {
     if (next.format !== "trollm.flow-review.v1")
-      throw new Error("Unsupported inspection format");
+      throw new NoticeError(notice("review.format"));
     if (next.presentation && !isPresentation(next.presentation))
       next = {
         ...next,
@@ -152,8 +168,7 @@ export function App({ local = false }: { local?: boolean }) {
           {
             level: "warning",
             code: "presentation-browser-shape",
-            message:
-              "Presentation metadata is malformed; all nodes remain available.",
+            message: t("review.metadata"),
           },
         ],
       };
@@ -191,17 +206,12 @@ export function App({ local = false }: { local?: boolean }) {
     setConnected(false);
     const result = await request<{ packages: typeof catalog }>("/api/packages");
     if (!Array.isArray(result.packages))
-      throw new Error("No package catalogue at this address.");
+      throw new NoticeError(notice("review.noCatalog"));
     setCatalog(result.packages);
     setConnected(true);
   };
   useEffect(() => {
-    if (!local)
-      loadCatalog().catch(() =>
-        setError(
-          "The package server is unavailable here. Choose Review locally or open a self-hosted installation.",
-        ),
-      );
+    if (!local) loadCatalog().catch(() => setError(notice("review.server")));
   }, [local]);
   const plan = doc?.plans.find((p) => p.id === flow),
     node = plan?.nodes[selected],
@@ -239,7 +249,7 @@ export function App({ local = false }: { local?: boolean }) {
   );
   const changes = useMemo(
     () => (doc && baseline ? compare(baseline, doc) : []),
-    [doc, baseline],
+    [doc, baseline, language],
   );
   const anchor = (name: string, value: unknown) => {
     setDraft((current) =>
@@ -298,10 +308,8 @@ export function App({ local = false }: { local?: boolean }) {
         entries.length > 1024 ||
         entries.reduce((n, f) => n + f.size, 0) > (local ? 2 : 32) * 1024 * 1024
       )
-        throw new Error(
-          local
-            ? "Select at most 1024 text files and 2 MiB for local review."
-            : "Select at most 1024 text files and 32 MiB.",
+        throw new NoticeError(
+          notice(local ? "review.localLimit" : "review.serverLimit"),
         );
       const relative = entries.map((f) => f.webkitRelativePath || f.name);
       const root = relative.every(
@@ -356,13 +364,13 @@ export function App({ local = false }: { local?: boolean }) {
       <header className="review-tools">
         <div className="brand">
           <img src={fuzz} alt="" width={44} height={44} />
-          trollm <span>FLOW REVIEW</span>
+          trollm <span>{t("review.title")}</span>
         </div>
         <div className="header-actions">
           <label className="file-button">
-            Open files / tar
+            {t("review.open")}
             <input
-              aria-label="Open files or tar"
+              aria-label={t("review.openLabel")}
               disabled={busy || (!local && !connected)}
               type="file"
               multiple
@@ -373,9 +381,9 @@ export function App({ local = false }: { local?: boolean }) {
             />
           </label>
           <label className="file-button">
-            Open folder
+            {t("review.folder")}
             <input
-              aria-label="Open folder"
+              aria-label={t("review.folder")}
               disabled={busy || (!local && !connected)}
               type="file"
               multiple
@@ -393,19 +401,26 @@ export function App({ local = false }: { local?: boolean }) {
               setInspectorTab("changes");
             }}
           >
-            Use current as baseline
+            {t("review.baseline")}
           </button>
           <Download
             text={doc ? feedback(doc, comments) : ""}
             name="flow-review-feedback.md"
-            label="Export feedback"
+            label={t("review.export")}
           />
           <a href="#edit" className="review-nav">
-            Edit
+            {t("ui.edit")}
           </a>
           <a href="#traces" className="review-nav">
-            Traces
+            {t("ui.traces")}
           </a>
+        </div>
+        <div className="header-actions display-controls">
+          <LanguagePicker
+            language={language}
+            label={t("ui.language")}
+            {...menu}
+          />
           <ColorTheme />
         </div>
       </header>
@@ -413,16 +428,16 @@ export function App({ local = false }: { local?: boolean }) {
         <section className="catalog">
           {local ? (
             <>
-              <strong>Local review</strong>
-              <span>Files stay in this browser.</span>
-              <a href="#catalog">Use a self-hosted catalogue</a>
+              <strong>{t("review.local")}</strong>
+              <span>{t("review.privacy")}</span>
+              <a href="#catalog">{t("review.selfHosted")}</a>
             </>
           ) : (
             <>
               <label>
-                Mounted packages{" "}
+                {t("review.mounted")}{" "}
                 <select
-                  aria-label="Mounted packages"
+                  aria-label={t("review.mounted")}
                   value=""
                   disabled={busy}
                   onChange={(e) => {
@@ -437,7 +452,7 @@ export function App({ local = false }: { local?: boolean }) {
                       );
                   }}
                 >
-                  <option value="">Choose a package…</option>
+                  <option value="">{t("review.choose")}</option>
                   {catalog.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name} ({p.kind})
@@ -446,12 +461,12 @@ export function App({ local = false }: { local?: boolean }) {
                 </select>
               </label>
               <button disabled={busy} onClick={() => void run(loadCatalog)}>
-                Refresh catalog
+                {t("review.refresh")}
               </button>
-              <a href="#review">Review locally</a>
+              <a href="#review">{t("review.localAction")}</a>
             </>
           )}
-          {busy && <span role="status">Inspecting package…</span>}
+          {busy && <span role="status">{t("review.inspecting")}</span>}
         </section>
         {error && (
           <p role="alert" className="error">
@@ -461,18 +476,11 @@ export function App({ local = false }: { local?: boolean }) {
         {!doc ? (
           <section className="welcome">
             <div>
-              <h1>Open a flow to review</h1>
-              <p>
-                Open a source folder, text files or an uncompressed trollm tar
-                bundle. Select a step to inspect its prompts, tools and
-                transitions.
-              </p>
+              <h1>{t("review.heading")}</h1>
+              <p>{t("review.intro")}</p>
               <p className="hint">
-                {local
-                  ? "The browser checks the flow structure. The installer verifies platform setup."
-                  : "This server inspects your files."}{" "}
-                Comments and baselines stay in this tab. Export feedback before
-                closing it.
+                {local ? t("review.localHint") : t("review.serverHint")}{" "}
+                {t("review.commentsHint")}
               </p>
             </div>
             <img src={fuzz} alt="" width={176} height={176} />
@@ -481,10 +489,9 @@ export function App({ local = false }: { local?: boolean }) {
           <>
             <div className="package-heading">
               <div>
-                <h1>{doc.presentation?.title ?? doc.name}</h1>
+                <h1 dir="auto">{doc.presentation?.title ?? doc.name}</h1>
                 <p className="package-purpose">
-                  {doc.presentation?.purpose ??
-                    "Inspect the graph and source, then give feedback to the authoring LLM."}
+                  {doc.presentation?.purpose ?? t("review.purpose")}
                 </p>
               </div>
               <button
@@ -494,14 +501,15 @@ export function App({ local = false }: { local?: boolean }) {
               >
                 {doc.valid
                   ? local
-                    ? "Flow structure checked"
-                    : "Execution validation passed"
-                  : "Execution validation incomplete / failed"}
+                    ? t("review.checked")
+                    : t("review.passed")
+                  : t("review.failed")}
                 <small>
-                  {allNodes.length} {allNodes.length === 1 ? "node" : "nodes"} ·{" "}
-                  {doc.plans.length} {doc.plans.length === 1 ? "flow" : "flows"}{" "}
-                  · {doc.diagnostics.length}{" "}
-                  {doc.diagnostics.length === 1 ? "diagnostic" : "diagnostics"}
+                  {t("review.summary", {
+                    nodes: allNodes.length,
+                    flows: doc.plans.length,
+                    diagnostics: doc.diagnostics.length,
+                  })}
                 </small>
               </button>
             </div>
@@ -509,13 +517,13 @@ export function App({ local = false }: { local?: boolean }) {
               <div
                 className="review-navigation"
                 role="region"
-                aria-label="Phase and node navigation"
+                aria-label={t("review.navigation")}
               >
                 <div className="row">
                   <label>
-                    Flow{" "}
+                    {t("review.flow")}{" "}
                     <select
-                      aria-label="Flow"
+                      aria-label={t("review.flow")}
                       value={flow}
                       onChange={(e) => {
                         setFlow(e.target.value);
@@ -531,7 +539,7 @@ export function App({ local = false }: { local?: boolean }) {
                     </select>
                   </label>
                   <label>
-                    Search nodes{" "}
+                    {t("review.search")}{" "}
                     <input
                       value={search}
                       onChange={(e) => {
@@ -543,7 +551,7 @@ export function App({ local = false }: { local?: boolean }) {
                 </div>
                 <section>
                   <h2>
-                    Business phases <small>authored</small>
+                    {t("review.phases")} <small>{t("review.authored")}</small>
                   </h2>
                   <div className="phases">
                     {doc.presentation?.phases.map((p, i) => (
@@ -557,10 +565,12 @@ export function App({ local = false }: { local?: boolean }) {
                         onClick={() => phaseSelect(`@authored:${p.id}`)}
                       >
                         <span className="eyebrow">
-                          PHASE {i + 1} · {p.nodes.length}{" "}
-                          {p.nodes.length === 1 ? "NODE" : "NODES"}
+                          {t("review.phase", {
+                            number: i + 1,
+                            count: p.nodes.length,
+                          })}
                         </span>
-                        <strong>{p.title}</strong>
+                        <strong dir="auto">{p.title}</strong>
                         <span>{p.description}</span>
                       </button>
                     ))}
@@ -570,22 +580,27 @@ export function App({ local = false }: { local?: boolean }) {
                       }
                       onClick={() => phaseSelect("@unassigned")}
                     >
-                      <strong>Unassigned nodes</strong>
+                      <strong>{t("review.unassigned")}</strong>
                       <span>
-                        {doc.unassignedNodes.length} nodes remain inspectable
+                        {t("review.unassignedCount", {
+                          count: doc.unassignedNodes.length,
+                        })}
                       </span>
                     </button>
                     <button className="phase" onClick={() => phaseSelect("")}>
-                      <strong>All nodes</strong>
-                      <span>Including unassigned and unreachable nodes</span>
+                      <strong>{t("review.all")}</strong>
+                      <span>{t("review.allHint")}</span>
                     </button>
                   </div>
                 </section>
                 <details className="node-browser" open={Boolean(search)}>
                   <summary>
-                    Node navigation · {visible.length} of {filtered.length}
+                    {t("review.nodes", {
+                      visible: visible.length,
+                      total: filtered.length,
+                    })}
                   </summary>
-                  <nav aria-label="Flow nodes" className="node-list">
+                  <nav aria-label={t("review.nodeList")} className="node-list">
                     {filtered.slice(0, count).map((n) => (
                       <button
                         key={n.node}
@@ -597,31 +612,39 @@ export function App({ local = false }: { local?: boolean }) {
                         <span>
                           {String(n.value.kind)} ·{" "}
                           {String(n.value.taskRef ?? n.value.outcome ?? "")}{" "}
-                          {n.node === plan?.entryStep ? "· entry" : ""}
+                          {n.node === plan?.entryStep
+                            ? "· " + t("review.entry")
+                            : ""}
                         </span>
                       </button>
                     ))}
                   </nav>
                   {filtered.length > count && (
                     <button onClick={() => setCount((n) => n + 100)}>
-                      Show next 100 nodes ({filtered.length - count} remaining)
+                      {t("review.more", { remaining: filtered.length - count })}
                     </button>
                   )}
                 </details>
               </div>
-              <section className="graph-pane" aria-label="Graph workspace">
+              <section
+                className="graph-pane"
+                aria-label={t("review.graphWorkspace")}
+              >
                 <div className="graph-heading">
                   <div>
-                    <h2>Executable graph</h2>
+                    <h2>{t("review.graph")}</h2>
                     <p>
                       {activePhase?.title ??
                         (phase === "@unassigned"
-                          ? "Unassigned nodes"
-                          : "All nodes")}
+                          ? t("review.unassigned")
+                          : t("review.all"))}
                     </p>
                   </div>
                   <span>
-                    {visible.length} of {filtered.length} matching nodes
+                    {t("review.matching", {
+                      visible: visible.length,
+                      total: filtered.length,
+                    })}
                   </span>
                 </div>
                 {activePhase && (
@@ -633,25 +656,25 @@ export function App({ local = false }: { local?: boolean }) {
                       <div
                         className="default-notice"
                         role="note"
-                        aria-label="Effective task failure defaults"
+                        aria-label={t("review.failureDefaults")}
                       >
-                        <strong>
-                          Effective runtime default · not authored
-                        </strong>
+                        <strong>{t("review.runtimeDefault")}</strong>
                         <p>
-                          {defaultFailures.length} task
-                          {defaultFailures.length === 1 ? "" : "s"} in this view
-                          omit onError or set it to null. No retries (retry: 0);
-                          a task failure transitions to failed with its runtime
-                          error class.
+                          {defaultFailures.length === 1
+                            ? t("review.failureHintOne")
+                            : t("review.failureHint", {
+                                count: defaultFailures.length,
+                              })}
                         </p>
                         <Detail
-                          title="Tasks using default failure behavior"
+                          title={t("review.defaultTasks")}
                           value={defaultFailures.join("\n")}
                         />
                       </div>
                     )}
-                    <Suspense fallback={<p role="status">Loading graph…</p>}>
+                    <Suspense
+                      fallback={<p role="status">{t("review.loadingGraph")}</p>}
+                    >
                       <Graph
                         registry={doc.registry}
                         plan={plan}
@@ -662,24 +685,28 @@ export function App({ local = false }: { local?: boolean }) {
                     </Suspense>
                   </>
                 ) : (
-                  <p>
-                    Select package roots in Package details to inspect a graph.
-                  </p>
+                  <p>{t("review.rootsHint")}</p>
                 )}
               </section>
-              <aside aria-label="Inspector" className="inspector-pane">
+              <aside
+                aria-label={t("review.inspector")}
+                className="inspector-pane"
+              >
                 <div
                   role="tablist"
-                  aria-label="Detail panels"
+                  aria-label={t("review.panels")}
                   className="inspector-tabs"
                 >
                   {(
                     [
-                      ["node", "Node"],
-                      ["package", "Package"],
-                      ["source", "Source"],
-                      ["feedback", `Feedback (${comments.length})`],
-                      ["changes", "Changes"],
+                      ["node", t("review.node")],
+                      ["package", t("review.package")],
+                      ["source", t("review.source")],
+                      [
+                        "feedback",
+                        t("review.feedback", { count: comments.length }),
+                      ],
+                      ["changes", t("review.changes")],
                     ] as const
                   ).map(([id, label]) => (
                     <button
@@ -699,10 +726,14 @@ export function App({ local = false }: { local?: boolean }) {
                           "changes",
                         ] as const;
                         const index = ids.indexOf(id);
+                        const forward =
+                          language.dir === "rtl" ? "ArrowLeft" : "ArrowRight";
+                        const backward =
+                          language.dir === "rtl" ? "ArrowRight" : "ArrowLeft";
                         const next =
-                          event.key === "ArrowRight"
+                          event.key === forward
                             ? (index + 1) % ids.length
-                            : event.key === "ArrowLeft"
+                            : event.key === backward
                               ? (index + ids.length - 1) % ids.length
                               : event.key === "Home"
                                 ? 0
@@ -735,13 +766,10 @@ export function App({ local = false }: { local?: boolean }) {
                   {inspectorTab === "node" && (
                     <>
                       <h2>
-                        {selected ? `${flow} / ${selected}` : "Node inspector"}
+                        {selected ? `${flow} / ${selected}` : t("node.title")}
                       </h2>
                       {!node ? (
-                        <p>
-                          Select a node to inspect instructions and executable
-                          contracts.
-                        </p>
+                        <p>{t("node.select")}</p>
                       ) : (
                         <>
                           <p className="badge">
@@ -753,17 +781,18 @@ export function App({ local = false }: { local?: boolean }) {
                               commentOn(`node:${flow}/${selected}`, node)
                             }
                           >
-                            Comment on node
+                            {t("node.comment")}
                           </button>
                           <p>
-                            Task reference: {String(node.taskRef ?? "none")} ·
-                            Completion:{" "}
-                            {String(task?.completion ?? "not a task")}
+                            {t("node.task")}:{" "}
+                            {String(node.taskRef ?? t("ui.none"))} ·{" "}
+                            {t("node.completion")}:{" "}
+                            {String(task?.completion ?? t("node.noTask"))}
                           </p>
                           {typeof node.taskRef === "string" && (
                             <>
                               <p>
-                                Shared task used by:{" "}
+                                {t("node.usedBy")}:{" "}
                                 {taskUses(doc, node.taskRef).join(", ")}
                               </p>
                               <button
@@ -771,40 +800,31 @@ export function App({ local = false }: { local?: boolean }) {
                                   commentOn(`task:${node.taskRef}`, task)
                                 }
                               >
-                                Comment on shared task
+                                {t("node.sharedComment")}
                               </button>
                             </>
                           )}
                           {task?.execution === "tool" ? (
                             <>
-                              <h3>Direct tool execution</h3>
-                              <p className="hint">
-                                Invokes the declared tool with bound arguments
-                                without model generation. Output checks and
-                                mutation journaling still apply.
-                              </p>
+                              <h3>{t("node.direct")}</h3>
+                              <p className="hint">{t("node.directHint")}</p>
                             </>
                           ) : (
                             <>
-                              <h3>Instructions · static preview</h3>
-                              <p className="hint">
-                                Runtime bindings are unresolved placeholders.
-                                This preview does not execute templates or
-                                include live observations. Runtime context is
-                                appended for nodes with supplements or routes.
-                              </p>
+                              <h3>{t("node.instructions")}</h3>
+                              <p className="hint">{t("node.previewHint")}</p>
                             </>
                           )}
                           {path && (
                             <>
                               <p>
-                                Base prompt:{" "}
+                                {t("node.base")}:{" "}
                                 <button
                                   onClick={() => {
                                     openSource(path);
                                     anchor(
                                       `prompt:${path}`,
-                                      prompt?.content ?? "Missing prompt",
+                                      prompt?.content ?? t("node.missing"),
                                     );
                                   }}
                                 >
@@ -812,17 +832,17 @@ export function App({ local = false }: { local?: boolean }) {
                                 </button>
                               </p>
                               <p className="hint">
-                                Affected nodes:{" "}
+                                {t("node.affected")}:{" "}
                                 {promptUses(doc, path).join(", ")}
                               </p>
                               <pre>
-                                {prompt?.content ?? "Prompt file unavailable"}
+                                {prompt?.content ?? t("node.unavailable")}
                               </pre>
                             </>
                           )}
                           {node.promptSupplement != null && (
                             <>
-                              <h4>Node prompt supplement</h4>
+                              <h4>{t("node.supplement")}</h4>
                               <pre>{String(node.promptSupplement)}</pre>
                               <button
                                 onClick={() =>
@@ -832,11 +852,11 @@ export function App({ local = false }: { local?: boolean }) {
                                   )
                                 }
                               >
-                                Comment on supplement
+                                {t("node.commentSupplement")}
                               </button>
                             </>
                           )}
-                          <h3>Data inputs / unresolved bindings</h3>
+                          <h3>{t("node.bindings")}</h3>
                           <ul>
                             {bindingReferences(
                               `${prompt?.content ?? ""}\n${node.promptSupplement ?? ""}`,
@@ -854,34 +874,27 @@ export function App({ local = false }: { local?: boolean }) {
                                       <button
                                         onClick={() => selectNode(sourceNode)}
                                       >
-                                        Source node {sourceNode}
+                                        {t("node.source")} {sourceNode}
                                       </button>
                                     </>
                                   ) : (
-                                    <>
-                                      {" "}
-                                      · supplied at runtime / unresolved in
-                                      static review
-                                    </>
+                                    <> · {t("node.unresolved")}</>
                                   )}
                                 </li>
                               );
                             })}
                           </ul>
-                          <h3>Granted tools</h3>
+                          <h3>{t("node.tools")}</h3>
                           {task?.model === "reasoner" && (
-                            <p>
-                              The reasoner supplies advisory prose and has no
-                              tools.
-                            </p>
+                            <p>{t("node.reasoner")}</p>
                           )}
                           <pre>{pretty(task?.tools ?? [])}</pre>
                           <Detail
-                            title="Tool arguments (bound values and modelFields)"
+                            title={t("node.arguments")}
                             value={task?.toolArguments}
                           />
                           <Detail
-                            title="Bindings / outputs and artifact requirements"
+                            title={t("node.outputs")}
                             value={{
                               outputs: node.outputs,
                               verify: node.verify,
@@ -890,51 +903,42 @@ export function App({ local = false }: { local?: boolean }) {
                           />
                           <h3>
                             {task?.execution === "tool"
-                              ? "Execution limits"
-                              : "Generation / task-loop limits"}
+                              ? t("node.limits")
+                              : t("node.generation")}
                           </h3>
                           {task?.execution === "tool" ? (
-                            <p>
-                              Uses the flow's step, time and artifact limits.
-                            </p>
+                            <p>{t("node.limitsHint")}</p>
                           ) : task ? (
                             <p>
-                              Output ceiling:{" "}
-                              {String(task?.maxOutputTokens ?? 2048)} tokens per
-                              generation
-                              {task?.maxOutputTokens == null
-                                ? " (omitted: runtime default)"
-                                : ""}
-                              . Generation deadline:{" "}
-                              {task?.generationTimeoutS == null
-                                ? "remaining run deadline (no additional task deadline)"
-                                : `${task.generationTimeoutS} s, capped by remaining run time (cooperative between batches/tokens)`}
-                              .
+                              {t(
+                                task.maxOutputTokens == null
+                                  ? "node.defaultCeiling"
+                                  : "node.ceiling",
+                                {
+                                  tokens: String(task.maxOutputTokens ?? 2048),
+                                },
+                              )}{" "}
+                              {task.generationTimeoutS == null
+                                ? t("node.remaining")
+                                : t("node.deadline", {
+                                    seconds: String(task.generationTimeoutS),
+                                  })}
                             </p>
                           ) : (
-                            <p>No loaded model task at this node.</p>
+                            <p>{t("node.noModel")}</p>
                           )}
                           {task?.execution !== "tool" && (
-                            <Detail
-                              title="Task loop (omission means single shot)"
-                              value={task?.loop}
-                            />
+                            <Detail title={t("node.loop")} value={task?.loop} />
                           )}
                           <Detail
-                            title="Mutations / journaling"
+                            title={t("node.mutations")}
                             value={task?.mutations}
                           />
                           {node.kind === "task" && node.onError == null && (
-                            <p role="note">
-                              Effective runtime default (onError omitted or
-                              null): no retries (retry: 0); a task failure
-                              transitions to failed with its runtime error
-                              class. This behavior is supplied by the executor,
-                              not an authored edge.
-                            </p>
+                            <p role="note">{t("node.default")}</p>
                           )}
                           <Detail
-                            title="Routes, verified transitions, recovery, pause and resume"
+                            title={t("node.routes")}
                             value={{
                               onVerified: node.onVerified,
                               routes: node.routes,
@@ -951,8 +955,8 @@ export function App({ local = false }: { local?: boolean }) {
                               ref && (
                                 <div key={key}>
                                   <p>
-                                    {key}: {String(ref.flowRef)} · child frame
-                                    returns to the foreach caller
+                                    {key}: {String(ref.flowRef)} ·{" "}
+                                    {t("node.child")}
                                   </p>
                                   <button
                                     disabled={
@@ -968,27 +972,21 @@ export function App({ local = false }: { local?: boolean }) {
                                       setCount(100);
                                     }}
                                   >
-                                    Open {key} subflow
+                                    {t("node.openSubflow", { key })}
                                   </button>
                                 </div>
                               )
                             );
                           })}
-                          <Detail
-                            title="Complete node source structure (includes iteration settings)"
-                            value={node}
-                          />
-                          <Detail
-                            title="Complete shared task structure"
-                            value={task}
-                          />
+                          <Detail title={t("node.complete")} value={node} />
+                          <Detail title={t("node.shared")} value={task} />
                           <button
                             onClick={() => {
                               openSource(plan!.path);
                               anchor(`node:${flow}/${selected}`, node);
                             }}
                           >
-                            View plan source
+                            {t("node.planSource")}
                           </button>
                         </>
                       )}
@@ -997,51 +995,52 @@ export function App({ local = false }: { local?: boolean }) {
                   {inspectorTab === "package" && (
                     <>
                       <section className="overview">
-                        <p className="eyebrow">PACKAGE OVERVIEW</p>
-                        <h2>Package details</h2>
-                        <p className="revision">Revision {doc.packageId}</p>
+                        <p className="eyebrow">{t("package.overview")}</p>
+                        <h2>{t("package.details")}</h2>
+                        <p className="revision">
+                          {t("package.revision", { revision: doc.packageId })}
+                        </p>
                         <p className="badge">
                           {doc.valid
                             ? local
-                              ? "Flow structure checked"
-                              : "Execution validation passed"
-                            : "Execution validation incomplete / failed"}
+                              ? t("review.checked")
+                              : t("review.passed")
+                            : t("review.failed")}
                         </p>
                         <p>
                           {doc.presentation?.purpose ??
-                            "No authored business description. Inspect the executable sources below."}
+                            t("package.noDescription")}
                         </p>
                         {doc.presentation && (
-                          <p className="hint">
-                            Purpose, inputs, results and phase descriptions are
-                            authored explanations. Executable source facts
-                            appear separately.
-                          </p>
+                          <p className="hint">{t("package.explanation")}</p>
                         )}
                         <div className="overview-grid">
                           <div>
-                            <h3>Inputs · authored</h3>
+                            <h3>{t("package.inputs")}</h3>
                             <p>
                               {doc.presentation?.inputsDescription ??
-                                "Not described"}
+                                t("package.undescribed")}
                             </p>
                           </div>
                           <div>
-                            <h3>Expected result · authored</h3>
+                            <h3>{t("package.result")}</h3>
                             <p>
                               {doc.presentation?.resultDescription ??
-                                "Not described"}
+                                t("package.undescribed")}
                             </p>
                           </div>
                           <div>
-                            <h3>Executable facts</h3>
+                            <h3>{t("package.facts")}</h3>
                             <p>
-                              {allNodes.length} nodes · {doc.plans.length} flows
-                              · {Object.keys(doc.registry?.tasks ?? {}).length}{" "}
-                              shared tasks
+                              {t("package.counts", {
+                                nodes: allNodes.length,
+                                flows: doc.plans.length,
+                                tasks: Object.keys(doc.registry?.tasks ?? {})
+                                  .length,
+                              })}
                             </p>
                             <p>
-                              Model slots:{" "}
+                              {t("package.slots")}:{" "}
                               {[
                                 ...new Set(
                                   Object.values(
@@ -1053,10 +1052,10 @@ export function App({ local = false }: { local?: boolean }) {
                                       : [],
                                   ),
                                 ),
-                              ].join(", ") || "None"}
+                              ].join(", ") || t("ui.none")}
                             </p>
                             <p>
-                              Granted tools:{" "}
+                              {t("package.tools")}:{" "}
                               {[
                                 ...new Set(
                                   Object.values(
@@ -1067,12 +1066,12 @@ export function App({ local = false }: { local?: boolean }) {
                                       : [],
                                   ),
                                 ),
-                              ].join(", ") || "None"}
+                              ].join(", ") || t("ui.none")}
                             </p>
                           </div>
                         </div>
                         <Detail
-                          title="Package budgets and consequential recovery / mutations"
+                          title={t("package.budgets")}
                           value={{
                             flows: doc.plans.map((p) => ({
                               flow: p.id,
@@ -1093,31 +1092,33 @@ export function App({ local = false }: { local?: boolean }) {
                           }}
                         />
                         <button onClick={() => commentOn("package", doc.name)}>
-                          Comment on package
+                          {t("package.comment")}
                         </button>
-                        <Detail
-                          title="Setup / pinned model and connection defaults"
-                          value={doc.setup}
-                        />
-                        <p className="hint">
-                          Setup describes package defaults; a phone can have its
-                          own overrides.
-                        </p>
+                        <Detail title={t("package.setup")} value={doc.setup} />
+                        <p className="hint">{t("package.setupHint")}</p>
                       </section>
                       <details
                         className="diagnostics"
                         open={!doc.valid || doc.diagnostics.length > 0}
                       >
                         <summary>
-                          Validation · {doc.diagnostics.length} diagnostics
+                          {t("package.validation", {
+                            count: doc.diagnostics.length,
+                          })}
                         </summary>
                         <p>
                           {local
-                            ? "Structure and file checks "
-                            : "Execution and package checks "}
-                          {doc.valid ? "passed" : "incomplete / failed"}.
-                          Presentation diagnostics are listed separately by
-                          their presentation- code.
+                            ? t(
+                                doc.valid
+                                  ? "package.localPassed"
+                                  : "package.localFailed",
+                              )
+                            : t(
+                                doc.valid
+                                  ? "package.serverPassed"
+                                  : "package.serverFailed",
+                              )}{" "}
+                          {t("package.diagnostics")}
                         </p>
                         <ul>
                           {doc.diagnostics.map((d, i) => (
@@ -1137,9 +1138,9 @@ export function App({ local = false }: { local?: boolean }) {
                         </ul>
                         <div className="row">
                           <label>
-                            Root flow
+                            {t("package.root")}
                             <select
-                              aria-label="Root flow"
+                              aria-label={t("package.root")}
                               value={roots.entryFlow}
                               onChange={(e) =>
                                 setRoots({
@@ -1148,16 +1149,18 @@ export function App({ local = false }: { local?: boolean }) {
                                 })
                               }
                             >
-                              <option value="">Select root…</option>
+                              <option value="">
+                                {t("package.selectRoot")}
+                              </option>
                               {doc.candidates.entryFlows.map((p) => (
                                 <option key={p}>{p}</option>
                               ))}
                             </select>
                           </label>
                           <label>
-                            Task registry
+                            {t("package.registry")}
                             <select
-                              aria-label="Task registry"
+                              aria-label={t("package.registry")}
                               value={roots.taskRegistry}
                               onChange={(e) =>
                                 setRoots({
@@ -1166,7 +1169,9 @@ export function App({ local = false }: { local?: boolean }) {
                                 })
                               }
                             >
-                              <option value="">Select registry…</option>
+                              <option value="">
+                                {t("package.selectRegistry")}
+                              </option>
                               {doc.candidates.taskRegistries.map((p) => (
                                 <option key={p}>{p}</option>
                               ))}
@@ -1189,37 +1194,33 @@ export function App({ local = false }: { local?: boolean }) {
                               )
                             }
                           >
-                            Inspect selected roots
+                            {t("package.inspect")}
                           </button>
                         </div>
                       </details>
                       {plan && (
                         <>
                           <details>
-                            <summary>
-                              Flow frame budgets / model slots / policies
-                            </summary>
-                            <p>
-                              Each flow frame enforces its own limits. Frame
-                              timeout is checked at node boundaries; it is not a
-                              hard preemption of tool/model calls. Generation
-                              deadlines are separate.
-                            </p>
-                            <Detail title="Frame limits" value={plan.limits} />
+                            <summary>{t("package.frame")}</summary>
+                            <p>{t("package.limitsHint")}</p>
                             <Detail
-                              title="On flow budget limit"
+                              title={t("package.limits")}
+                              value={plan.limits}
+                            />
+                            <Detail
+                              title={t("package.budget")}
                               value={plan.onLimit}
                             />
                             <Detail
-                              title="Model slots and context"
+                              title={t("package.models")}
                               value={plan.models}
                             />
                             <Detail
-                              title="MCP policies / mutation classes"
+                              title={t("package.policies")}
                               value={plan.mcp}
                             />
                             <Detail
-                              title="Reserved inactive input.promptTemplate (not used for generation)"
+                              title={t("package.inactive")}
                               value={plan.input}
                             />
                             <button
@@ -1230,7 +1231,7 @@ export function App({ local = false }: { local?: boolean }) {
                                 )
                               }
                             >
-                              Comment on frame limits
+                              {t("package.commentLimits")}
                             </button>
                           </details>
                         </>
@@ -1240,41 +1241,35 @@ export function App({ local = false }: { local?: boolean }) {
                   {inspectorTab === "feedback" && (
                     <>
                       <section className="feedback">
-                        <h2>Human feedback</h2>
-                        <p className="hint">
-                          Comments request source changes from the authoring
-                          LLM. They remain anchored to the revision where they
-                          were created, including after a reload.
-                        </p>
+                        <h2>{t("feedback.title")}</h2>
+                        <p className="hint">{t("feedback.hint")}</p>
                         {comment.trim() && (
                           <p role="status">
-                            Draft revision: {draft.revision}. Save or discard
-                            this draft before choosing another anchor.
+                            {t("feedback.draft", { revision: draft.revision })}
                           </p>
                         )}
                         <label>
-                          Target{" "}
+                          {t("feedback.target")}{" "}
                           <input
-                            aria-label="Comment target"
+                            dir="auto"
+                            aria-label={t("feedback.commentTarget")}
                             value={target}
                             onChange={(e) =>
                               setDraft({ ...draft, target: e.target.value })
                             }
                           />
                         </label>
-                        <Detail
-                          title="Anchor value / excerpt"
-                          value={excerpt}
-                        />
+                        <Detail title={t("feedback.excerpt")} value={excerpt} />
                         <label>
-                          Comment
+                          {t("feedback.comment")}
                           <textarea
-                            aria-label="Comment"
+                            dir="auto"
+                            aria-label={t("feedback.comment")}
                             value={comment}
                             onChange={(e) =>
                               setDraft({ ...draft, text: e.target.value })
                             }
-                            placeholder="Describe the desired change and why it matters…"
+                            placeholder={t("feedback.placeholder")}
                           />
                         </label>
                         <button
@@ -1300,7 +1295,7 @@ export function App({ local = false }: { local?: boolean }) {
                             });
                           }}
                         >
-                          Add comment
+                          {t("feedback.add")}
                         </button>
                         {comment.trim() && (
                           <button
@@ -1313,17 +1308,17 @@ export function App({ local = false }: { local?: boolean }) {
                               })
                             }
                           >
-                            Discard draft
+                            {t("feedback.discard")}
                           </button>
                         )}
                         {comments.map((c) => (
                           <article key={c.id}>
-                            <strong>{c.target}</strong>
-                            <p>{c.text}</p>
+                            <strong dir="auto">{c.target}</strong>
+                            <p dir="auto">{c.text}</p>
                             <small>
-                              Original revision: {c.revision}
+                              {t("feedback.original")}: <bdi>{c.revision}</bdi>
                               {c.revision !== doc.packageId
-                                ? " · earlier revision; review manually"
+                                ? " · " + t("feedback.earlier")
                                 : ""}
                             </small>
                             <button
@@ -1333,14 +1328,16 @@ export function App({ local = false }: { local?: boolean }) {
                                 )
                               }
                             >
-                              Remove comment
+                              {t("feedback.remove")}
                             </button>
                           </article>
                         ))}
                         <Download
                           text={feedback(doc, comments)}
                           name="flow-review-feedback.md"
-                          label={`Export ${comments.length} comments as Markdown`}
+                          label={t("feedback.export", {
+                            count: comments.length,
+                          })}
                         />
                       </section>
                     </>
@@ -1349,18 +1346,16 @@ export function App({ local = false }: { local?: boolean }) {
                     <>
                       {baseline && (
                         <section>
-                          <h2>Before / after comparison</h2>
+                          <h2>{t("compare.title")}</h2>
                           <p>
-                            Baseline {baseline.packageId} → Current{" "}
-                            {doc.packageId}
+                            {t("compare.baseline")} {baseline.packageId} →{" "}
+                            {t("compare.current")} {doc.packageId}
                           </p>
                           <p>
-                            {changes.length} concrete changes. Text changes do
-                            not establish semantic equivalence. Renamed nodes
-                            are removed and added.
+                            {t("compare.details", { count: changes.length })}
                           </p>
                           <button onClick={() => setBaseline(null)}>
-                            Clear baseline
+                            {t("compare.clear")}
                           </button>
                           {changes.map((c, i) => (
                             <details key={i}>
@@ -1369,11 +1364,11 @@ export function App({ local = false }: { local?: boolean }) {
                               </summary>
                               <div className="comparison">
                                 <div>
-                                  <h4>Before</h4>
+                                  <h4>{t("compare.before")}</h4>
                                   <pre>{c.before}</pre>
                                 </div>
                                 <div>
-                                  <h4>After</h4>
+                                  <h4>{t("compare.after")}</h4>
                                   <pre>{c.after}</pre>
                                 </div>
                               </div>
@@ -1383,11 +1378,8 @@ export function App({ local = false }: { local?: boolean }) {
                       )}
                       {!baseline && (
                         <section>
-                          <h2>Before / after comparison</h2>
-                          <p>
-                            Use the current package as a baseline, then open a
-                            revised package to inspect changes.
-                          </p>
+                          <h2>{t("compare.title")}</h2>
+                          <p>{t("compare.hint")}</p>
                         </section>
                       )}
                     </>
@@ -1395,11 +1387,11 @@ export function App({ local = false }: { local?: boolean }) {
                   {inspectorTab === "source" && (
                     <>
                       <section>
-                        <h2>Package source files</h2>
+                        <h2>{t("source.title")}</h2>
                         <label>
-                          Source{" "}
+                          {t("review.source")}{" "}
                           <select
-                            aria-label="Source file"
+                            aria-label={t("source.file")}
                             value={source}
                             onChange={(e) => {
                               setSource(e.target.value);
@@ -1410,7 +1402,7 @@ export function App({ local = false }: { local?: boolean }) {
                               );
                             }}
                           >
-                            <option value="">Select a file…</option>
+                            <option value="">{t("source.select")}</option>
                             {doc.files.map((f) => (
                               <option key={f.path}>{f.path}</option>
                             ))}
@@ -1419,14 +1411,17 @@ export function App({ local = false }: { local?: boolean }) {
                         {source && (
                           <>
                             <p>
-                              {doc.files.find((f) => f.path === source)
-                                ?.sizeBytes ?? 0}{" "}
-                              bytes · SHA-256{" "}
+                              {t("source.bytes", {
+                                count:
+                                  doc.files.find((f) => f.path === source)
+                                    ?.sizeBytes ?? 0,
+                              })}{" "}
+                              · SHA-256{" "}
                               {doc.files.find((f) => f.path === source)?.sha256}
                             </p>
                             <pre>
                               {doc.files.find((f) => f.path === source)
-                                ?.content ?? "File unavailable"}
+                                ?.content ?? t("source.unavailable")}
                             </pre>
                             <button
                               onClick={() =>
@@ -1437,7 +1432,7 @@ export function App({ local = false }: { local?: boolean }) {
                                 )
                               }
                             >
-                              Comment on source
+                              {t("source.comment")}
                             </button>
                           </>
                         )}
@@ -1451,9 +1446,8 @@ export function App({ local = false }: { local?: boolean }) {
         )}
       </main>
       <footer>
-        <a href="/third-party-notices.txt">Dependency notices</a> · Read-only
-        review · Comments stay in this browser tab; export feedback before
-        closing.
+        <a href="third-party-notices.txt">{t("review.notices")}</a> ·{" "}
+        {t("review.footer")}
       </footer>
     </>
   );

@@ -7,6 +7,13 @@ import summary_benchmark_profile as builder
 
 
 class SummaryBenchmarkProfile(unittest.TestCase):
+    def test_workload_attribution_tracks_the_approved_kit(self):
+        notices = (builder.REPO / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+        section = notices.split("### Summary-30 benchmark inputs")[1].split("### ")[0]
+        self.assertIn(f"/tree/{builder.KIT_REVISION}/protocol", section)
+        for path in [builder.TASKS, builder.PROFILE, builder.REPO / "flows/starters/text-summary/prompts/minimal-summary.md"]:
+            self.assertIn("(" + path.relative_to(builder.REPO).as_posix() + ")", section)
+
     def test_pinned_workload_matches_every_rendered_prompt(self):
         profile = json.loads(builder.PROFILE.read_bytes())
         rows = json.loads(builder.TASKS.read_bytes())

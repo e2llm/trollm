@@ -1,0 +1,292 @@
+{
+  "en": {
+    "androidImport": "Manage flows → Import flow file",
+    "sendToPhone": "Manage flows → Send to phone",
+    "measurements": "Measurements only",
+    "runHistory": "Run history",
+    "saveTrace": "Save Perfetto trace…",
+    "linuxImport": "Import flow",
+    "trace": "Record a Perfetto trace",
+    "history": "History"
+  },
+  "ar": {
+    "androidImport": "إدارة سير العمل ← استيراد ملف سير العمل",
+    "sendToPhone": "إدارة سير العمل ← إرسال إلى الهاتف",
+    "measurements": "القياسات فقط",
+    "runHistory": "سجل التشغيلات",
+    "saveTrace": "حفظ تتبّع أداء Perfetto…",
+    "linuxImport": "استيراد سير عمل",
+    "trace": "تسجيل تتبّع أداء Perfetto",
+    "history": "السجل"
+  },
+  "bn": {
+    "androidImport": "কাজের ধারা পরিচালনা করুন → কাজের ধারার ফাইল ইমপোর্ট করুন",
+    "sendToPhone": "কাজের ধারা পরিচালনা করুন → ফোনে পাঠান",
+    "measurements": "শুধু পরিমাপ",
+    "runHistory": "রানের ইতিহাস",
+    "saveTrace": "Perfetto ট্রেস সংরক্ষণ করুন…",
+    "linuxImport": "কাজের ধারা আমদানি করুন",
+    "trace": "Perfetto ট্রেস রেকর্ড করুন",
+    "history": "ইতিহাস"
+  },
+  "de": {
+    "androidImport": "Flows verwalten → Flow-Datei importieren",
+    "sendToPhone": "Flows verwalten → An Telefon senden",
+    "measurements": "Nur Messungen",
+    "runHistory": "Durchlaufverlauf",
+    "saveTrace": "Perfetto-Trace speichern …",
+    "linuxImport": "Flow importieren",
+    "trace": "Perfetto-Performance-Trace aufzeichnen",
+    "history": "Verlauf"
+  },
+  "es": {
+    "androidImport": "Gestionar flujos → Importar archivo de flujo",
+    "sendToPhone": "Gestionar flujos → Enviar al móvil",
+    "measurements": "Solo mediciones",
+    "runHistory": "Historial de ejecuciones",
+    "saveTrace": "Guardar traza de rendimiento de Perfetto…",
+    "linuxImport": "Importar flujo",
+    "trace": "Grabar una traza de Perfetto",
+    "history": "Historial"
+  },
+  "es-419": {
+    "androidImport": "Administrar flujos → Importar archivo de flujo",
+    "sendToPhone": "Administrar flujos → Enviar al celular",
+    "measurements": "Solo mediciones",
+    "runHistory": "Historial de ejecuciones",
+    "saveTrace": "Guardar registro de rendimiento Perfetto…",
+    "linuxImport": "Importar flujo",
+    "trace": "Grabar una traza de Perfetto",
+    "history": "Historial"
+  },
+  "fa-IR": {
+    "androidImport": "مدیریت گردش‌های کار ← وارد کردن فایل گردش کار",
+    "sendToPhone": "مدیریت گردش‌های کار ← ارسال به گوشی",
+    "measurements": "فقط اندازه‌گیری‌ها",
+    "runHistory": "تاریخچه اجراها",
+    "saveTrace": "ذخیره ردگیری عملکرد Perfetto…",
+    "linuxImport": "واردکردن گردش کار",
+    "trace": "ثبت ردگیری عملکرد Perfetto",
+    "history": "تاریخچه"
+  },
+  "fil-PH": {
+    "androidImport": "I-manage ang mga flow → Mag-import ng flow file",
+    "sendToPhone": "I-manage ang mga flow → Ipadala sa phone",
+    "measurements": "Mga sukat lang",
+    "runHistory": "Kasaysayan ng mga run",
+    "saveTrace": "I-save ang Perfetto trace…",
+    "linuxImport": "Mag-import ng flow",
+    "trace": "Mag-record ng performance trace sa Perfetto",
+    "history": "Kasaysayan"
+  },
+  "fr": {
+    "androidImport": "Gérer les flux → Importer un fichier de flux",
+    "sendToPhone": "Gérer les flux → Envoyer vers le téléphone",
+    "measurements": "Mesures uniquement",
+    "runHistory": "Historique des exécutions",
+    "saveTrace": "Enregistrer la trace de performance Perfetto…",
+    "linuxImport": "Importer un flux",
+    "trace": "Enregistrer une trace de performance Perfetto",
+    "history": "Historique"
+  },
+  "he": {
+    "androidImport": "ניהול תהליכי עבודה ← ייבוא קובץ תהליך עבודה",
+    "sendToPhone": "ניהול תהליכי עבודה ← שליחה לטלפון",
+    "measurements": "מדידות בלבד",
+    "runHistory": "היסטוריית הרצות",
+    "saveTrace": "שמירת נתוני מעקב אחר ביצועים של Perfetto…",
+    "linuxImport": "ייבוא תהליך עבודה",
+    "trace": "הקלטת נתוני מעקב אחר ביצועים של Perfetto",
+    "history": "היסטוריה"
+  },
+  "hi-IN": {
+    "androidImport": "वर्कफ़्लो प्रबंधित करें → वर्कफ़्लो फ़ाइल इंपोर्ट करें",
+    "sendToPhone": "वर्कफ़्लो प्रबंधित करें → फ़ोन पर भेजें",
+    "measurements": "सिर्फ़ माप",
+    "runHistory": "रन का इतिहास",
+    "saveTrace": "Perfetto परफ़ॉर्मेंस ट्रेस सहेजें…",
+    "linuxImport": "वर्कफ़्लो इंपोर्ट करें",
+    "trace": "Perfetto परफ़ॉर्मेंस ट्रेस रिकॉर्ड करें",
+    "history": "इतिहास"
+  },
+  "id-ID": {
+    "androidImport": "Kelola alur kerja → Impor berkas alur kerja",
+    "sendToPhone": "Kelola alur kerja → Kirim ke ponsel",
+    "measurements": "Hanya pengukuran",
+    "runHistory": "Riwayat eksekusi",
+    "saveTrace": "Simpan rekaman performa Perfetto…",
+    "linuxImport": "Impor alur kerja",
+    "trace": "Rekam performa dengan Perfetto",
+    "history": "Riwayat"
+  },
+  "ja": {
+    "androidImport": "フローを管理 → フローファイルを読み込む",
+    "sendToPhone": "フローを管理 → スマートフォンに送信",
+    "measurements": "測定値のみ",
+    "runHistory": "実行履歴",
+    "saveTrace": "Perfetto トレースを保存…",
+    "linuxImport": "フローをインポート",
+    "trace": "Perfetto トレースを記録",
+    "history": "履歴"
+  },
+  "ko": {
+    "androidImport": "워크플로 관리 → 워크플로 파일 가져오기",
+    "sendToPhone": "워크플로 관리 → 휴대전화로 보내기",
+    "measurements": "측정값만",
+    "runHistory": "실행 기록",
+    "saveTrace": "Perfetto 트레이스 저장…",
+    "linuxImport": "워크플로 가져오기",
+    "trace": "Perfetto 성능 트레이스 기록",
+    "history": "기록"
+  },
+  "mr-IN": {
+    "androidImport": "कार्यप्रवाह व्यवस्थापित करा → कार्यप्रवाह फाइल आयात करा",
+    "sendToPhone": "कार्यप्रवाह व्यवस्थापित करा → फोनवर पाठवा",
+    "measurements": "फक्त मोजमापे",
+    "runHistory": "रनचा इतिहास",
+    "saveTrace": "Perfetto कार्यक्षमतेची नोंद जतन करा…",
+    "linuxImport": "कार्यप्रवाह आयात करा",
+    "trace": "Perfetto कार्यक्षमतेची नोंद करा",
+    "history": "इतिहास"
+  },
+  "ms-MY": {
+    "androidImport": "Urus aliran kerja → Import fail aliran kerja",
+    "sendToPhone": "Urus aliran kerja → Hantar ke telefon",
+    "measurements": "Pengukuran sahaja",
+    "runHistory": "Sejarah pelaksanaan",
+    "saveTrace": "Simpan jejak prestasi Perfetto…",
+    "linuxImport": "Import aliran kerja",
+    "trace": "Rakam jejak prestasi Perfetto",
+    "history": "Sejarah"
+  },
+  "pt": {
+    "androidImport": "Gerir fluxos → Importar ficheiro de fluxo",
+    "sendToPhone": "Gerir fluxos → Enviar para o telemóvel",
+    "measurements": "Apenas medições",
+    "runHistory": "Histórico de execuções",
+    "saveTrace": "Guardar registo de desempenho Perfetto…",
+    "linuxImport": "Importar fluxo",
+    "trace": "Gravar registo de desempenho Perfetto",
+    "history": "Histórico"
+  },
+  "pt-BR": {
+    "androidImport": "Gerenciar fluxos → Importar arquivo de fluxo",
+    "sendToPhone": "Gerenciar fluxos → Enviar para o celular",
+    "measurements": "Apenas medições",
+    "runHistory": "Histórico de execuções",
+    "saveTrace": "Salvar registro de desempenho Perfetto…",
+    "linuxImport": "Importar fluxo",
+    "trace": "Gravar registro de desempenho Perfetto",
+    "history": "Histórico"
+  },
+  "ru": {
+    "androidImport": "Управление процессами → Импортировать файл процесса",
+    "sendToPhone": "Управление процессами → Отправить на телефон",
+    "measurements": "Только замеры",
+    "runHistory": "История запусков",
+    "saveTrace": "Сохранить трассировку Perfetto…",
+    "linuxImport": "Импортировать процесс",
+    "trace": "Записать трассировку Perfetto",
+    "history": "История"
+  },
+  "sw": {
+    "androidImport": "Simamia mitiririko → Agiza faili ya mtiririko",
+    "sendToPhone": "Simamia mitiririko → Tuma kwenye simu",
+    "measurements": "Vipimo tu",
+    "runHistory": "Historia ya uendeshaji",
+    "saveTrace": "Hifadhi rekodi ya utendaji ya Perfetto…",
+    "linuxImport": "Leta mtiririko wa kazi",
+    "trace": "Chukua rekodi ya utendaji ya Perfetto",
+    "history": "Historia"
+  },
+  "ta-IN": {
+    "androidImport": "பணிப்பாய்வுகளை நிர்வகிக்கவும் → பணிப்பாய்வு கோப்பை இறக்குமதி செய்யவும்",
+    "sendToPhone": "பணிப்பாய்வுகளை நிர்வகிக்கவும் → போனுக்கு அனுப்பவும்",
+    "measurements": "அளவீடுகள் மட்டும்",
+    "runHistory": "இயக்க வரலாறு",
+    "saveTrace": "Perfetto செயல்திறன் பதிவைச் சேமிக்கவும்…",
+    "linuxImport": "பணிப்பாய்வை இறக்குமதி செய்யவும்",
+    "trace": "Perfetto செயல்திறன் பதிவை உருவாக்கவும்",
+    "history": "வரலாறு"
+  },
+  "te-IN": {
+    "androidImport": "వర్క్‌ఫ్లోలను నిర్వహించండి → వర్క్‌ఫ్లో ఫైల్‌ను దిగుమతి చేయండి",
+    "sendToPhone": "వర్క్‌ఫ్లోలను నిర్వహించండి → ఫోన్‌కు పంపండి",
+    "measurements": "కేవలం కొలతలు",
+    "runHistory": "రన్ చరిత్ర",
+    "saveTrace": "Perfetto పనితీరు రికార్డును సేవ్ చేయండి…",
+    "linuxImport": "వర్క్‌ఫ్లో దిగుమతి చేయండి",
+    "trace": "Perfetto పనితీరు రికార్డు సృష్టించండి",
+    "history": "చరిత్ర"
+  },
+  "th-TH": {
+    "androidImport": "จัดการเวิร์กโฟลว์ → นำเข้าไฟล์เวิร์กโฟลว์",
+    "sendToPhone": "จัดการเวิร์กโฟลว์ → ส่งไปยังโทรศัพท์",
+    "measurements": "เฉพาะการวัดประสิทธิภาพ",
+    "runHistory": "ประวัติการรัน",
+    "saveTrace": "บันทึกประสิทธิภาพ Perfetto…",
+    "linuxImport": "นำเข้าเวิร์กโฟลว์",
+    "trace": "บันทึกประสิทธิภาพด้วย Perfetto",
+    "history": "ประวัติ"
+  },
+  "tr-TR": {
+    "androidImport": "İş akışlarını yönet → İş akışı dosyasını içe aktar",
+    "sendToPhone": "İş akışlarını yönet → Telefona gönder",
+    "measurements": "Yalnızca ölçümler",
+    "runHistory": "Çalıştırma geçmişi",
+    "saveTrace": "Perfetto performans izini kaydet…",
+    "linuxImport": "İş akışını içe aktar",
+    "trace": "Perfetto performans izi kaydet",
+    "history": "Geçmiş"
+  },
+  "uk": {
+    "androidImport": "Керування робочими процесами → Імпортувати файл робочого процесу",
+    "sendToPhone": "Керування робочими процесами → Надіслати на телефон",
+    "measurements": "Лише вимірювання",
+    "runHistory": "Історія запусків",
+    "saveTrace": "Зберегти трасування продуктивності Perfetto…",
+    "linuxImport": "Імпортувати робочий процес",
+    "trace": "Записати трасування Perfetto",
+    "history": "Історія"
+  },
+  "ur-PK": {
+    "androidImport": "ورک فلو منظم کریں ← ورک فلو فائل درآمد کریں",
+    "sendToPhone": "ورک فلو منظم کریں ← فون پر بھیجیں",
+    "measurements": "صرف پیمائشیں",
+    "runHistory": "رن کی تاریخ",
+    "saveTrace": "Perfetto کارکردگی کا ریکارڈ محفوظ کریں…",
+    "linuxImport": "ورک فلو درآمد کریں",
+    "trace": "Perfetto میں کارکردگی ریکارڈ کریں",
+    "history": "تاریخ"
+  },
+  "uz-Latn-UZ": {
+    "androidImport": "Oqimlarni boshqarish → Oqim faylini import qilish",
+    "sendToPhone": "Oqimlarni boshqarish → Telefonga yuborish",
+    "measurements": "Faqat o‘lchovlar",
+    "runHistory": "Ishga tushirishlar tarixi",
+    "saveTrace": "Perfetto ishlash ko‘rsatkichlari yozuvini saqlash…",
+    "linuxImport": "Ish jarayonini import qilish",
+    "trace": "Perfetto uchun ishlash ko‘rsatkichlarini yozib olish",
+    "history": "Tarix"
+  },
+  "vi-VN": {
+    "androidImport": "Quản lý quy trình → Nhập tệp quy trình",
+    "sendToPhone": "Quản lý quy trình → Gửi đến điện thoại",
+    "measurements": "Chỉ các phép đo",
+    "runHistory": "Lịch sử chạy",
+    "saveTrace": "Lưu bản ghi hiệu suất Perfetto…",
+    "linuxImport": "Nhập quy trình",
+    "trace": "Ghi hiệu suất bằng Perfetto",
+    "history": "Lịch sử"
+  },
+  "zh-Hans": {
+    "androidImport": "管理工作流 → 导入工作流文件",
+    "sendToPhone": "管理工作流 → 发送到手机",
+    "measurements": "仅测量数据",
+    "runHistory": "运行历史",
+    "saveTrace": "保存 Perfetto 性能跟踪记录…",
+    "linuxImport": "导入工作流",
+    "trace": "录制 Perfetto 性能跟踪记录",
+    "history": "历史记录"
+  }
+}

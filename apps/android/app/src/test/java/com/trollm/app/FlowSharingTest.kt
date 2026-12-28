@@ -37,6 +37,32 @@ class FlowSharingTest {
         assertEquals(ShareSend(null, "text/plain"), descriptor.sharing.send.single())
     }
 
+    @Test fun aPlainTextStoryArrivesInTheSummaryStarterAsAnEditableDraft() {
+        val descriptor = setup(
+            """{"version":1,"receive":[{"as":"text","mimeTypes":["text/plain"],"input":"${'$'}text","maxItems":1,"maxBytes":8192}]}""",
+        )
+        val story = "図書館で会いましょう。\nموعدنا الساعة السادسة.\n📚"
+        val target = checkNotNull(descriptor.matchShare(flow, IncomingShare.Text("text/plain", story)))
+        assertEquals(story, target.text)
+        assertEquals("${'$'}text", target.mapping.input)
+        assertEquals(ShareInterpretation.TEXT, target.mapping.interpretation)
+        assertFalse(target.usesRemote)
+        assertNull(descriptor.matchShare(flow, IncomingShare.Text("text/plain", "📚".repeat(2049))))
+        assertNull(descriptor.matchShare(flow, IncomingShare.Text("text/html", story)))
+    }
+
+    @Test fun shareChooserShowsInstallationPrefixEvenForAUniqueTitleAndKeepsTheOldFallback() {
+        val descriptor = setup(
+            """{"version":1,"receive":[{"as":"text","mimeTypes":["text/plain"],"input":"${'$'}text","maxItems":1,"maxBytes":8192}]}""",
+        )
+        val target = checkNotNull(descriptor.matchShare(flow, IncomingShare.Text("text/plain", "story")))
+        val installed = target.copy(installation = "0123456789abcdef".repeat(4))
+        assertEquals("0123456789ab", installed.revisionPrefix(duplicateTitle = false))
+        assertEquals("0123456789ab", installed.revisionPrefix(duplicateTitle = true))
+        assertNull(target.revisionPrefix(duplicateTitle = false))
+        assertEquals("a".repeat(12), target.revisionPrefix(duplicateTitle = true))
+    }
+
     @Test fun urlSharesAcceptOneAddressAndRejectConflictingOrCredentialedLinks() {
         val descriptor = setup(
             """{"version":1,"receive":[{"as":"url","mimeTypes":["text/plain","text/uri-list"],"input":"url","maxItems":1,"maxBytes":2048}]}""",

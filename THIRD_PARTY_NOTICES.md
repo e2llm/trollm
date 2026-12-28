@@ -275,6 +275,16 @@ revision or the quantization toolchain. Preserve the model's own license and any
 notices if redistributing weights, and review those terms again when replacing a
 setup pin or selecting a different model.
 
+### Summary-30 benchmark inputs
+
+The 30 [notice texts](crates/trollm-uniffi/src/summary_benchmark/tasks.json),
+[summary prompt](flows/starters/text-summary/prompts/minimal-summary.md)
+and [task order](crates/trollm-uniffi/src/summary_benchmark/profile.json)
+come from [Alechko375’s Summary-30 kit](https://huggingface.co/spaces/Alechko375/TroLLM-Edge-AI-Benchmark/tree/5ed6aa0ff6bb7c1200af6cc47ce62422b782d947/protocol).
+The project has permission to distribute these inputs with the trollm app
+and its public source. This permission covers the pinned inputs only.
+It does not cover contributed results or model weights.
+
 ### Summary-30 benchmark downloads
 
 The [phone benchmark profile](crates/trollm-uniffi/src/summary_benchmark/profile.json)

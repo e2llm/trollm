@@ -1,3 +1,13 @@
+import {
+  useNotice,
+  notice,
+  NoticeError,
+  t,
+  parts,
+  productControls,
+  current,
+  useLanguage,
+} from "./i18n";
 import { canPublish, PhoneDialog } from "./SendToPhone";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -17,11 +27,18 @@ import { embedded, nativeReady, nativeRequest } from "./android-editor";
 type Project = Draft & Opened;
 type SaveState = "clean" | "pending" | "saved" | "failed";
 const explain = (error: unknown) =>
-  error instanceof Error ? error.message : "Could not read this flow.";
+  error instanceof NoticeError
+    ? error.notice
+    : error instanceof Error
+      ? error.message
+      : notice("editorError.read");
 const size = (bytes: number) =>
   bytes >= 1e9
-    ? (bytes / 1e9).toFixed(2) + " GB"
-    : Math.ceil(bytes / 1e6) + " MB";
+    ? (bytes / 1e9).toLocaleString(current().code, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }) + " GB"
+    : Math.ceil(bytes / 1e6).toLocaleString(current().code) + " MB";
 const starter = "editor/text-summary.tar";
 
 function Field({
@@ -42,30 +59,36 @@ function Field({
       {label}
       {multiline ? (
         <textarea
+          dir="auto"
           rows={rows}
           value={value}
           onChange={(e) => onChange(e.target.value)}
         />
       ) : (
-        <input value={value} onChange={(e) => onChange(e.target.value)} />
+        <input
+          dir="auto"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
       )}
     </label>
   );
 }
 
 export function Editor() {
+  const language = useLanguage();
   const [list, setList] = useState<Draft[]>([]);
   const [storageIssue, setStorageIssue] = useState(false);
   const [project, setProject] = useState<Project>();
   const [save, setSave] = useState<SaveState>("clean");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useNotice();
   const [phone, setPhone] = useState<
     (Saved & { authoredBase: string | null }) | "manage"
   >();
   const [sample, setSample] = useState("");
   const [preview, setPreview] = useState("");
-  const [previewError, setPreviewError] = useState("");
+  const [previewError, setPreviewError] = useNotice();
   const [exported, setExported] = useState(false);
   const [step, setStep] = useState(0);
   const picker = useRef<HTMLInputElement>(null);
@@ -141,7 +164,7 @@ export function Editor() {
     const timer = window.setTimeout(() => {
       call<{ prompt: string }>({
         action: "preview",
-        sample: sample || "‹User input›",
+        sample: sample || "‹" + t("editor.input") + "›",
         settings: project.settings,
       })
         .then(({ prompt }) => {
@@ -161,7 +184,7 @@ export function Editor() {
       active = false;
       clearTimeout(timer);
     };
-  }, [project, sample]);
+  }, [project, sample, language]);
 
   useEffect(() => {
     if (embedded)
@@ -180,7 +203,7 @@ export function Editor() {
           archive: base.archive,
         });
         if (opened.document.revision !== base.installation)
-          throw new Error("The installed revision could not be verified.");
+          throw new NoticeError(notice("editorError.verification"));
         // Reuse a local draft only when its saved parent is this exact revision.
         const rows = await drafts.all().catch(() => []);
         const existing = rows.find(
@@ -219,9 +242,7 @@ export function Editor() {
       else {
         const response = await fetch(starter, { credentials: "omit" });
         if (!response.ok)
-          throw new Error(
-            "The starter is unavailable. Reconnect or open a local bundle.",
-          );
+          throw new NoticeError(notice("editorError.noStarter"));
         base = await encode(await response.blob());
       }
       const opened = await call<Opened>({ action: "open", archive: base });
@@ -310,7 +331,7 @@ export function Editor() {
           },
         );
         if (installed.installation !== document.revision)
-          throw new Error("The reviewed installation has changed.");
+          throw new NoticeError(notice("editorError.changed"));
         const revised = {
           ...project,
           document,
@@ -356,8 +377,7 @@ export function Editor() {
 
   const warning = storageIssue && (
     <p className="storage-warning" role="alert">
-      Draft storage is unavailable or full. Save your bundle before leaving this
-      page.
+      {t("editorError.storage")}
     </p>
   );
   if (!project)
@@ -365,48 +385,47 @@ export function Editor() {
       <div className="editor-home">
         <div className="intro">
           <div>
-            <p className="eyebrow">Flow editor</p>
-            <h1>Make a flow your own</h1>
+            <p className="eyebrow">{t("editor.title")}</p>
+            <h1>{t("editor.heading")}</h1>
             <p>
-              Start with a working flow, change the instructions and choose a
-              model.{" "}
-              {embedded
-                ? "Try your copy on this phone."
-                : "Run your copy in trollm on Android or Linux."}
+              {t("editor.intro")}{" "}
+              {embedded ? t("editor.tryOnPhone") : t("editor.tryOnDesktop")}
             </p>
           </div>
           <img width="154" height="154" src={fuzz} alt="" />
         </div>
         <section className="editor-box start">
           <div>
-            <p className="eyebrow">Starter · Text in, prose out</p>
-            <h2>Summarize text</h2>
-            <p>
-              Turn a meeting note into action items, rewrite a paragraph or try
-              your own instructions. No tools or account required.
-            </p>
+            <p className="eyebrow">{t("editor.starter")}</p>
+            <h2>{t("editor.summarize")}</h2>
+            <p>{t("editor.starterHint")}</p>
           </div>
           <button
             className="primary-action"
             disabled={busy}
             onClick={() => void open()}
           >
-            Make a copy
+            {t("editor.copy")}
           </button>
         </section>
         {!embedded && (
           <section className="editor-box load">
             <div>
-              <h2>Open a flow file</h2>
+              <h2>{t("editor.open")}</h2>
               <p>
-                Continue a personal .tar or copy a compatible single-step flow.
-                Use <a href="#review">Review</a> for complex packages.
+                {parts("editor.openHint", {
+                  review: (
+                    <a key="review" href="#review">
+                      {t("ui.review")}
+                    </a>
+                  ),
+                })}
               </p>
             </div>
             <input
               ref={picker}
               type="file"
-              aria-label="Choose flow bundle"
+              aria-label={t("editor.choose")}
               hidden
               accept=".tar,application/x-tar"
               onChange={(e) => {
@@ -416,37 +435,34 @@ export function Editor() {
               }}
             />
             <button disabled={busy} onClick={() => picker.current?.click()}>
-              Open bundle…
+              {t("editor.openBundle")}
             </button>
           </section>
         )}
         {canPublish && (
           <button className="plain" onClick={() => setPhone("manage")}>
-            Paired phones
+            {t("phone.paired")}
           </button>
         )}
         {phone === "manage" && (
           <PhoneDialog close={() => setPhone(undefined)} />
         )}
-        {busy && <p role="status">Reading flow locally…</p>}
+        {busy && <p role="status">{t("editor.reading")}</p>}
         {error && (
           <p className="editor-error" role="alert">
             {error}{" "}
             {!embedded && (
               <a href={starter} download>
-                Download the starter
+                {t("editor.downloadStarter")}
               </a>
             )}
           </p>
         )}
         {warning}
         <section className="drafts">
-          <h2>Drafts on this device</h2>
+          <h2>{t("editor.drafts")}</h2>
           {list.length === 0 ? (
-            <p>
-              No drafts yet. Your changes stay on this device. Save a bundle to
-              keep a permanent copy.
-            </p>
+            <p>{t("editor.noDrafts")}</p>
           ) : (
             list.map((d) => (
               <div className="draft-row" key={d.key}>
@@ -455,8 +471,10 @@ export function Editor() {
                   disabled={busy}
                   onClick={() => void open(d)}
                 >
-                  {d.settings.title || "Untitled flow"}
-                  <small>{new Date(d.savedAt).toLocaleString()}</small>
+                  <bdi>{d.settings.title || t("editor.untitled")}</bdi>
+                  <small>
+                    {new Date(d.savedAt).toLocaleString(language.code)}
+                  </small>
                 </button>
                 {remove === d.key ? (
                   <>
@@ -473,13 +491,15 @@ export function Editor() {
                           .catch(() => setStorageIssue(true))
                       }
                     >
-                      Delete draft
+                      {t("editor.deleteDraft")}
                     </button>
-                    <button onClick={() => setRemove(undefined)}>Cancel</button>
+                    <button onClick={() => setRemove(undefined)}>
+                      {t("ui.cancel")}
+                    </button>
                   </>
                 ) : (
                   <button className="plain" onClick={() => setRemove(d.key)}>
-                    Remove
+                    {t("editor.remove")}
                   </button>
                 )}
               </div>
@@ -491,7 +511,12 @@ export function Editor() {
 
   const { settings: s, document: doc, catalogue } = project;
   const model = catalogue.find((m) => m.sha256 === s.model);
-  const steps = ["Details", "Instructions", "Model", "Try it"];
+  const steps = [
+    t("editor.details"),
+    t("editor.instructions"),
+    t("editor.model"),
+    t("editor.try"),
+  ];
   const go = (n: number) => {
     setStep(n);
     window.scrollTo(0, 0);
@@ -503,7 +528,7 @@ export function Editor() {
       disabled={!valid || busy}
       onClick={() => void saveBundle()}
     >
-      {embedded ? "Save bundle…" : "Download bundle"}
+      {embedded ? t("editor.save") : t("editor.download")}
     </button>
   );
   const tryButton = embedded && (
@@ -512,7 +537,7 @@ export function Editor() {
       disabled={!valid || busy || save === "pending"}
       onClick={() => void saveBundle(true)}
     >
-      Try on this phone
+      {t("editor.tryPhone")}
     </button>
   );
   return (
@@ -533,31 +558,30 @@ export function Editor() {
             setError("");
           }}
         >
-          {confirmLeave ? "Discard unsaved changes" : "‹ All drafts"}
+          {confirmLeave ? t("editor.discard") : "‹ " + t("editor.allDrafts")}
         </button>
         <span role="status">
           {save === "pending"
-            ? "Saving…"
+            ? t("editor.saving")
             : save === "failed"
-              ? "Unsaved changes"
-              : "Saved on this device"}
+              ? t("editor.unsaved")
+              : t("editor.saved")}
         </span>
       </div>
       {warning}
-      <h1>{s.title || "Untitled flow"}</h1>
+      <h1 dir="auto">{s.title || t("editor.untitled")}</h1>
       <p className="flow-subtitle">
         {project.id === doc.id
-          ? "Based on version " +
-            doc.version +
+          ? t("editor.basedOn", { version: doc.version }) +
             " · " +
             doc.revision.slice(0, 12)
-          : "New personal copy"}{" "}
-        · One step · No tools
+          : t("editor.personal")}{" "}
+        · {t("editor.oneStep")}
       </p>
-      <nav aria-label="Edit flow" className="steps">
+      <nav aria-label={t("editor.edit")} className="steps">
         {steps.map((name, i) => (
           <button
-            key={name}
+            key={i}
             aria-current={step === i ? "step" : undefined}
             onClick={() => go(i)}
           >
@@ -569,58 +593,55 @@ export function Editor() {
         <fieldset className="editor-box edit-form" disabled={busy}>
           {step === 0 && (
             <>
-              <h2>How it appears in trollm</h2>
+              <h2>{t("editor.appearance")}</h2>
               <Field
-                label="Flow name"
+                label={t("editor.name")}
                 value={s.title}
                 onChange={(title) => change({ title })}
               />
               <Field
-                label="Description"
+                label={t("editor.description")}
                 value={s.description}
                 onChange={(description) => change({ description })}
                 multiline
                 rows={2}
               />
               <Field
-                label="Input label"
+                label={t("editor.inputLabel")}
                 value={s.label}
                 onChange={(label) => change({ label })}
               />
               <Field
-                label="Placeholder"
+                label={t("editor.placeholder")}
                 value={s.placeholder}
                 onChange={(placeholder) => change({ placeholder })}
               />
               {doc.shareLimit && (
                 <p>
-                  Accepts shared plain text up to{" "}
-                  {doc.shareLimit.toLocaleString()} bytes on Android. You can
-                  share the finished report.
+                  {t("editor.share", {
+                    bytes: doc.shareLimit.toLocaleString(language.code),
+                  })}
                 </p>
               )}
             </>
           )}
           {step === 1 && (
             <>
-              <h2>What should the model do?</h2>
-              <p>
-                For meeting notes, ask for each action, owner and deadline. Say
-                how to handle missing details.
-              </p>
+              <h2>{t("editor.instructionsHeading")}</h2>
+              <p>{t("editor.instructionsHint")}</p>
               <Field
-                label="Instructions before the input"
+                label={t("editor.before")}
                 value={s.before}
                 onChange={(before) => change({ before })}
                 multiline
                 rows={7}
               />
               <div className="binding">
-                <strong>User input</strong>
-                <span>Inserted when you run the flow</span>
+                <strong>{t("editor.input")}</strong>
+                <span>{t("editor.inputHint")}</span>
               </div>
               <Field
-                label="After the input (optional)"
+                label={t("editor.after")}
                 value={s.after}
                 onChange={(after) => change({ after })}
                 multiline
@@ -630,11 +651,8 @@ export function Editor() {
           )}
           {step === 2 && (
             <>
-              <h2>Choose a local model</h2>
-              <p>
-                trollm checks the exact file before running. The editor
-                downloads no weights.
-              </p>
+              <h2>{t("editor.chooseModel")}</h2>
+              <p>{t("editor.modelHint")}</p>
               {catalogue.map((m) => (
                 <label className="model-option" key={m.sha256}>
                   <input
@@ -649,32 +667,31 @@ export function Editor() {
                   <span>
                     <strong>{m.label}</strong>
                     <small>
-                      {size(m.sizeBytes)} · llama.cpp · up to{" "}
-                      {m.ctx.toLocaleString()} tokens
+                      {size(m.sizeBytes)} ·{" "}
+                      {t("editor.modelLimit", {
+                        tokens: m.ctx.toLocaleString(language.code),
+                      })}
                     </small>
                     <small>
-                      Local prose generation · {m.sha256.slice(0, 12)}
+                      {t("editor.localProse")} · {m.sha256.slice(0, 12)}
                     </small>
                   </span>
                 </label>
               ))}
               <details className="generation">
-                <summary>Advanced settings</summary>
-                <p>
-                  The output limit must fit the context and run budget. Longer
-                  inputs leave less room for the answer.
-                </p>
+                <summary>{t("editor.advanced")}</summary>
+                <p>{t("editor.outputHint")}</p>
                 {(
                   [
-                    ["ctx", "Context tokens", 512, model?.ctx ?? 4096, 1],
-                    ["temperature", "Temperature", 0, 2, 0.05],
-                    ["topP", "Top P", 0.01, 1, 0.01],
-                    ["maxOutputTokens", "Maximum output tokens", 1, 2048, 1],
-                    ["maxTokensTotal", "Run token budget", 1, 1000000, 1],
-                    ["timeoutS", "Run limit in seconds", 1, 86400, 1],
+                    ["ctx", t("editor.context"), 512, model?.ctx ?? 4096, 1],
+                    ["temperature", t("editor.temperature"), 0, 2, 0.05],
+                    ["topP", t("editor.topP"), 0.01, 1, 0.01],
+                    ["maxOutputTokens", t("editor.outputTokens"), 1, 2048, 1],
+                    ["maxTokensTotal", t("editor.tokenBudget"), 1, 1000000, 1],
+                    ["timeoutS", t("editor.runSeconds"), 1, 86400, 1],
                     [
                       "generationTimeoutS",
-                      "Generation seconds (optional)",
+                      t("editor.generationSeconds"),
                       1,
                       600,
                       1,
@@ -705,42 +722,51 @@ export function Editor() {
           )}
           {step === 3 && (
             <>
-              <h2>Try your copy in trollm</h2>
+              <h2>{t("editor.tryCopy")}</h2>
               {embedded ? (
-                <p>
-                  Review this revision, its model and permissions. Install it,
-                  then decide when to Start from the native setup screen.
-                </p>
+                <p>{t("editor.nativeInstall")}</p>
               ) : (
                 <ol>
-                  <li>Download the bundle to this device.</li>
+                  <li>{t("editor.downloadInstruction")}</li>
                   <li>
-                    On Android choose{" "}
-                    <strong>Manage flows → Import flow file</strong>. On Linux
-                    choose <strong>Import flow</strong>.
+                    {parts("editor.install", {
+                      androidImport: (
+                        <strong key="android">
+                          {productControls().androidImport}
+                        </strong>
+                      ),
+                      linuxImport: (
+                        <strong key="linux">{productControls().linuxImport}</strong>
+                      ),
+                    })}
                   </li>
                   <li>
-                    Open your copy and review the model. Select{" "}
-                    <strong>Measurements only</strong> on Android or{" "}
-                    <strong>Record a Perfetto trace</strong> on Linux, then
-                    start the run.
+                    {parts("editor.record", {
+                      measurements: (
+                        <strong key="measurements">
+                          {productControls().measurements}
+                        </strong>
+                      ),
+                      trace: <strong key="trace">{productControls().trace}</strong>,
+                    })}
                   </li>
                 </ol>
               )}
               <p>
-                Try the same note with and without a deadline. Check the answer,
-                then open the recorded run in History.{" "}
+                {t("editor.tryHint")}{" "}
                 {!embedded && (
                   <>
-                    Use <a href="#traces">Traces</a> for an exported file.
+                    {parts("editor.exported", {
+                      traces: (
+                        <a key="traces" href="#traces">
+                          {t("ui.traces")}
+                        </a>
+                      ),
+                    })}
                   </>
                 )}
               </p>
-              <p>
-                Changing an exported copy creates a new revision. Existing
-                installations stay available. Select the active revision in your
-                library.
-              </p>
+              <p>{t("editor.revisionHint")}</p>
             </>
           )}
           {previewError && (
@@ -748,16 +774,14 @@ export function Editor() {
               {previewError}
             </p>
           )}
-          {!valid && (
-            <p className="editor-error">
-              Choose a model and enter a name and input label.
-            </p>
-          )}
+          {!valid && <p className="editor-error">{t("editor.invalid")}</p>}
           <div className="editor-actions">
-            {step > 0 && <button onClick={() => go(step - 1)}>Back</button>}
+            {step > 0 && (
+              <button onClick={() => go(step - 1)}>{t("editor.back")}</button>
+            )}
             {step < 3 ? (
               <button className="primary-action" onClick={() => go(step + 1)}>
-                Next · {steps[step + 1]}
+                {t("editor.next", { step: steps[step + 1] })}
               </button>
             ) : (
               <>
@@ -767,7 +791,7 @@ export function Editor() {
                     disabled={!valid || busy || save === "pending"}
                     onClick={() => void saveBundle(false, true)}
                   >
-                    Send to phone
+                    {t("phone.send")}
                   </button>
                 )}
                 {downloadButton}
@@ -776,27 +800,26 @@ export function Editor() {
           </div>
         </fieldset>
         <aside className="preview editor-box">
-          <p className="eyebrow">Prompt preview</p>
+          <p className="eyebrow">{t("editor.preview")}</p>
           <Field
-            label="Sample input"
+            label={t("editor.sample")}
             value={sample}
             onChange={setSample}
             multiline
             rows={3}
           />
-          <p>
-            Only for this tab. Samples stay out of saved drafts and bundles.
-          </p>
-          <pre aria-label="Rendered instructions">{preview}</pre>
-          <p>
-            The model runs in trollm. This preview shows the task instructions
-            before model-specific formatting.
-          </p>
+          <p>{t("editor.sampleHint")}</p>
+          <pre dir="auto" aria-label={t("editor.rendered")}>
+            {preview}
+          </pre>
+          <p>{t("editor.previewHint")}</p>
           <div className="model-summary">
             <strong>{model?.label}</strong>
             <span>
-              {model ? size(model.sizeBytes) : "Unknown size"} on first download
-              · {s.timeoutS}s run limit
+              {t("editor.downloadSize", {
+                size: model ? size(model.sizeBytes) : t("editor.unknownSize"),
+                seconds: s.timeoutS,
+              })}
             </span>
           </div>
           {step !== 3 && (
@@ -823,7 +846,7 @@ export function Editor() {
               go(0);
             }}
           >
-            Make another copy
+            {t("editor.another")}
           </button>
         </aside>
       </div>
@@ -851,12 +874,15 @@ export function Editor() {
       {exported && (
         <p className="downloaded sticky-status" role="status">
           {embedded ? (
-            "Bundle saved."
+            t("editor.bundleSaved")
           ) : (
             <>
-              Version {doc.version} · {doc.revision.slice(0, 12)} ready.{" "}
+              {t("editor.ready", {
+                version: doc.version,
+                revision: doc.revision.slice(0, 12),
+              })}{" "}
               <button className="plain" onClick={() => go(3)}>
-                How to install
+                {t("editor.howToInstall")}
               </button>
             </>
           )}

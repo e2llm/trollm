@@ -301,6 +301,16 @@ class MainActivity : ComponentActivity() {
                         notificationFrozen = false
                     }
                 }
+                val contribution = remember { BenchController.get(applicationContext) }
+                val benchReturn by contribution.returnRequested.collectAsStateWithLifecycle()
+                LaunchedEffect(benchReturn) {
+                    if (benchReturn) {
+                        if (mayNavigateToBench(navigation.page, modeActive, startInFlight || showModeSetup || notice != null)) {
+                            navigate(AppNavigation(page = AppPage.BENCHMARK))
+                        }
+                        contribution.consumeReturn()
+                    }
+                }
                 LaunchedEffect(notificationBenchmark) {
                     if (notificationBenchmark) {
                         if (!modeActive && !startInFlight) navigate(AppNavigation(page = AppPage.BENCHMARK))
@@ -514,6 +524,16 @@ class MainActivity : ComponentActivity() {
     private fun readEntryIntent(intent: Intent, acceptShare: Boolean) {
         val store = SingleFlowStore(this)
         val restricted = store.configured()
+        if (intent.action == Intent.ACTION_VIEW && intent.dataString?.substringBefore('?') == BENCH_REDIRECT) {
+            // A browser return carries only a one-time code. Remove it from
+            // this activity even when single-flow mode forbids the handoff.
+            val link = intent.dataString
+            intent.data = null
+            if (!restricted && link != null && link.length <= 8192) {
+                BenchController.get(this).returnFromBrowser(link)
+            }
+            return
+        }
         if (!restricted) {
             SelectedNativeLauncher.accept(this, intent)
             readNotification(intent)

@@ -8,15 +8,19 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
+/** Only failed size and checksum checks identify corrupt model contents. */
+internal class ModelContentMismatch(message: String) : IllegalArgumentException(message)
+
 /** File operations have no Android dependency and never buffer model weights. */
 object ModelFiles {
-    /** Explicit retry may repair only this store's exact hash-named final. */
+    /** Explicit retry may repair only this store's exact hash-named final.
+     * A cached rejection may belong to a different file with the same
+     * size and mtime. Check the contents and identity again on every retry. */
     fun repairFinal(
         directory: File,
         sizeBytes: Long,
         sha256: String,
-        rejectedSize: Long = -1,
-        rejectedModified: Long = -1,
+        identity: (File) -> String?,
         checkCancelled: () -> Unit = {},
     ): File? {
         require(Regex("[a-f0-9]{64}").matches(sha256) && sizeBytes > 0) { "Invalid model identity." }
@@ -24,17 +28,17 @@ object ModelFiles {
         if (!final.exists()) return null
         require(final.isFile && final.canonicalFile.parentFile == directory.canonicalFile &&
             final.canonicalFile.name == final.name) { "Model repair must stay within its download store." }
-        val rejected = final.length() == rejectedSize && final.lastModified() == rejectedModified
-        if (!rejected) {
-            try {
-                verify(final, sizeBytes, sha256, checkCancelled)
-                return final
-            } catch (_: IllegalArgumentException) {
-                // Size/hash mismatch is repairable; IO/cancellation errors propagate.
-            }
+        val before = identity(final)
+        try {
+            verify(final, sizeBytes, sha256, checkCancelled)
+        } catch (_: ModelContentMismatch) {
+            checkCancelled()
+            check(!before.isNullOrBlank() && before == identity(final)) { "Cannot identify the rejected model." }
+            check(final.delete()) { "Could not remove the corrupt downloaded model." }
+            return null
         }
-        check(final.delete()) { "Could not remove the corrupt downloaded model." }
-        return null
+        check(before == identity(final)) { "Model changed during verification." }
+        return final
     }
 
     /** A DownloadManager row is disposable only with an exact owned partial path. */
@@ -53,7 +57,10 @@ object ModelFiles {
 
     fun verify(file: File, sizeBytes: Long, sha256: String, checkCancelled: () -> Unit = {}) {
         require(sizeBytes > 0 && Regex("[a-f0-9]{64}").matches(sha256)) { "Invalid model identity." }
-        require(file.isFile && file.length() == sizeBytes) { "Model size does not match the expected download." }
+        check(file.isFile) { "Model file is unavailable." }
+        // File.length() also returns zero on I/O errors. An unreadable
+        // length must never authorize deletion on retry.
+        if (Files.size(file.toPath()) != sizeBytes) throw ModelContentMismatch("Model size does not match the expected download.")
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().buffered().use { input ->
             val buffer = ByteArray(64 * 1024)
@@ -65,7 +72,7 @@ object ModelFiles {
             }
         }
         val actual = digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
-        require(actual == sha256) { "Model checksum does not match. Retry the download." }
+        if (actual != sha256) throw ModelContentMismatch("Model checksum does not match. Retry the download.")
     }
 
     /** The coordinator serializes imports and downloads into this application-owned store. */

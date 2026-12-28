@@ -3,7 +3,8 @@
 For a first run with a private note, choose **Summarize text**. Download its
 model, then try the note offline. **Check a total** works the same way once
 both its models are ready. To check the app’s data choices while you’re away
-from this guide, open **Flow library → Manage flows → Your data**.
+from this guide, open **Flow library → Settings → Your data** in 2.5.2.
+In 2.5.0 use **Manage flows → Your data**.
 
 | When you… | What happens to the data |
 | --- | --- |
@@ -42,18 +43,39 @@ repeat private input. Save the receipt ID for a follow-up.
 [Summary-30](SUMMARY-BENCHMARK-ANDROID.md) runs locally after the six
 model files have been prepared. Saving measurements creates a document
 where you choose. It includes a random campaign ID, software build,
-coarse device information, attempts and measurements. It omits prompt
-and answer text, their hashes, logs, credentials and hardware identifiers.
+Android API, CPU architecture, approximate RAM, attempts and measurements.
+In 2.5.2 new campaigns also record the phone manufacturer and model and the
+chip manufacturer and model wherever Android reports them. Combinations
+can be recognizable. Older campaigns keep their original fields. Both
+formats omit serial numbers, Android IDs, build fingerprints, prompts,
+replies, text hashes, traces and credentials.
 
-Open [Compare runs](https://camp.trollm.im/measurements/) in Camp. You can compare privately without an
-account. The browser can fetch the public timing reference without
+In 2.5.2, **Compare or contribute** lets you compare two saved campaigns on
+the phone. You can also open [Compare runs](https://camp.trollm.im/measurements/)
+in Camp. Both comparisons work without an account. The browser can fetch the public timing reference without
 sending your file. You can also compare two local files. A different
 test method or time limit can change what the figures mean.
 
-Choosing a file in Camp does not submit it to [Bench](https://bench.trollm.im/).
-Bench publishes reviewed lab measurements. Its public downloads can
-include answers and rating explanations. Review a file before you share
-it with anyone. Copies others save cannot be recalled.
+## Send measurements privately
+
+In 2.5.2, **Check contribution access** opens the sign-in option before you
+download any models. Sign-in uses the system browser and returns account
+access to the app through a verified link. Checking access, comparing
+campaigns and choosing a file in Camp leave the measurements local.
+
+**Send privately** sends the reviewed measurements document to Camp for
+the displayed account. The app saves the campaign selection, temporary
+sign-in request and transfer record in encrypted app storage. Access tokens
+stay in memory. If delivery is uncertain, **Check receipt** sends a digest
+of the document to Camp under the same account. Review the
+[steps to contribute](SUMMARY-BENCHMARK-ANDROID.md#contribute-to-bench)
+and the [retention policy](https://trollm.im/privacy/#measurements).
+
+Use Camp to review the exact public preview or withdraw a submission, even
+after contribution access expires. Public release requires your approval of
+that revision and a separate reviewer. Deleting a local campaign clears its
+local transfer record and leaves the submission in Camp. Withdrawing from
+[Bench](https://bench.trollm.im/) cannot recall copies others have saved.
 
 ## If background progress stops updating
 

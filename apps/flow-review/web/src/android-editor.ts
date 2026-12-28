@@ -1,12 +1,19 @@
+import { t, embedded, fromPhone } from "./i18n";
 // The embedded editor uses a port delivered only to its exact app-local origin.
 // Camp continues to use its existing file and IndexedDB paths.
-export const embedded = location.origin === "https://editor.trollm.invalid";
+export { embedded };
 
 interface NativeInit {
   channel: "trollm-editor";
   session: string;
   theme: "light" | "dark";
+  language?: string;
   base?: { archive: string; installation: string };
+}
+interface LanguageChange {
+  session: string;
+  event: "language";
+  language: string;
 }
 interface NativeReply {
   session: string;
@@ -42,16 +49,29 @@ export const nativeReady = new Promise<NativeInit>((resolve) => {
       return;
     window.removeEventListener("message", receive);
     session = init.session;
+    fromPhone(init.language);
     document.documentElement.dataset.theme = init.theme;
     port = event.ports[0];
     port.onmessage = (message: MessageEvent<string>) => {
-      let reply: NativeReply;
+      if (message.ports.length || typeof message.data !== "string") return;
+      let reply: NativeReply | LanguageChange;
       try {
         reply = JSON.parse(message.data);
       } catch {
         return;
       }
-      if (reply.session !== session) return;
+      if (!reply || typeof reply !== "object" || reply.session !== session)
+        return;
+      if ("event" in reply) {
+        if (
+          reply.event === "language" &&
+          typeof reply.language === "string" &&
+          Object.keys(reply).length === 3
+        )
+          fromPhone(reply.language);
+        return;
+      }
+      if (typeof reply.ok !== "boolean") return;
       const complete = pending.get(reply.id);
       if (complete) {
         pending.delete(reply.id);
@@ -72,10 +92,7 @@ export async function nativeRequest<T>(
     const id = ++serial;
     pending.set(id, (reply) => {
       if (reply.ok) resolve(reply.result as T);
-      else
-        reject(
-          new Error(reply.error || "The phone could not complete this action."),
-        );
+      else reject(new Error(reply.error || t("editorError.phone")));
     });
     try {
       port!.postMessage(JSON.stringify({ ...args, operation, session, id }));

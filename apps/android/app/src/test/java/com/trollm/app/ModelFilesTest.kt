@@ -2,9 +2,12 @@ package com.trollm.app
 
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -12,6 +15,9 @@ import org.junit.Test
 class ModelFilesTest {
     private fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
         .joinToString("") { "%02x".format(it.toInt() and 255) }
+
+    private fun identity(file: File) =
+        Files.readAttributes(file.toPath(), BasicFileAttributes::class.java).fileKey()?.toString()
 
     private fun withDirectory(test: (File) -> Unit) {
         val directory = Files.createTempDirectory("trollm-model-test").toFile()
@@ -91,22 +97,64 @@ class ModelFilesTest {
         val hash = sha(bytes)
         val final = File(directory, "$hash.gguf").also { it.writeBytes(bytes) }
         val legacy = File(directory, "coder.gguf").also { it.writeText("legacy untouched") }
-        assertEquals(final, ModelFiles.repairFinal(directory, bytes.size.toLong(), hash))
+        assertEquals(final, ModelFiles.repairFinal(directory, bytes.size.toLong(), hash, ::identity))
         assertTrue(final.exists())
-        final.writeText("corrupt")
-        val rejectedSize = final.length()
-        val rejectedModified = final.lastModified()
-        assertEquals(null, ModelFiles.repairFinal(directory, bytes.size.toLong(), hash, rejectedSize, rejectedModified))
+        final.writeBytes(ByteArray(bytes.size))
+        val rejectedModified = Files.getLastModifiedTime(final.toPath())
+        assertEquals(null, ModelFiles.repairFinal(directory, bytes.size.toLong(), hash, ::identity))
         assertFalse(final.exists())
         assertEquals("legacy untouched", legacy.readText())
-        // Changed metadata invalidates a prior rejection: valid replacement is adopted.
+        // A valid replacement may even have the rejected size and mtime.
         final.writeBytes(bytes)
-        assertEquals(final, ModelFiles.repairFinal(directory, bytes.size.toLong(), hash, rejectedSize, rejectedModified))
+        Files.setLastModifiedTime(final.toPath(), rejectedModified)
+        assertEquals(final, ModelFiles.repairFinal(directory, bytes.size.toLong(), hash, ::identity))
         assertTrue(final.exists())
         final.writeText("another corrupt model")
-        assertEquals(null, ModelFiles.repairFinal(directory, bytes.size.toLong(), hash))
+        assertEquals(null, ModelFiles.repairFinal(directory, bytes.size.toLong(), hash, ::identity))
         assertFalse(final.exists())
         assertTrue(legacy.exists())
+    }
+
+    @Test fun retryCannotDeleteOrAdoptAReplacementDuringTheHashCheck() = withDirectory { directory ->
+        val bytes = "verified model".toByteArray()
+        val hash = sha(bytes)
+        val final = File(directory, "$hash.gguf")
+        val other = File(directory, "replacement")
+        for (validOriginal in listOf(true, false)) {
+            val bad = ByteArray(bytes.size)
+            final.writeBytes(if (validOriginal) bytes else bad)
+            val replacement = if (validOriginal) bad else bytes
+            other.writeBytes(replacement)
+            Files.setLastModifiedTime(other.toPath(), Files.getLastModifiedTime(final.toPath()))
+            assertThrows(IllegalStateException::class.java) {
+                ModelFiles.repairFinal(directory, bytes.size.toLong(), hash, ::identity) {
+                    if (other.exists()) Files.move(other.toPath(), final.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                }
+            }
+            assertTrue(final.readBytes().contentEquals(replacement))
+        }
+    }
+
+    @Test fun retryWithoutAnIdentityCanUseVerifiedBytesButCannotDelete() = withDirectory { directory ->
+        val bytes = "verified model".toByteArray()
+        val hash = sha(bytes)
+        val final = File(directory, "$hash.gguf").also { it.writeBytes(bytes) }
+        assertEquals(final, ModelFiles.repairFinal(directory, bytes.size.toLong(), hash, { null }))
+        final.writeBytes(ByteArray(bytes.size))
+        assertThrows(IllegalStateException::class.java) {
+            ModelFiles.repairFinal(directory, bytes.size.toLong(), hash, { null })
+        }
+        assertTrue(final.exists())
+    }
+
+    @Test fun retryHonoursCancellationBeforeRemovingAWrongSizeFile() = withDirectory { directory ->
+        val bytes = "verified model".toByteArray()
+        val hash = sha(bytes)
+        val final = File(directory, "$hash.gguf").also { it.writeText("wrong size") }
+        assertThrows(InterruptedException::class.java) {
+            ModelFiles.repairFinal(directory, bytes.size.toLong(), hash, ::identity) { throw InterruptedException() }
+        }
+        assertEquals("wrong size", final.readText())
     }
 
     @Test fun publicationRefusesExistingFinalAndDifferentDirectory() = withDirectory { directory ->

@@ -6,6 +6,22 @@ Check the release notes for the features and device evidence in the APK you
 download. [First run](INSTALL-ANDROID.md#first-run) ·
 [Replay recorded tools](RECORDED-TOOL-REPLAY.md) · [Releases](https://github.com/e2llm/trollm/releases)
 
+## Changes in the 2.5.2 source
+
+[Desktop](../apps/desktop/README.md) and [Flow Editor](FLOW-EDITOR.md#choose-a-language)
+offer the same 29 interface languages. Choose the globe in the browser.
+The Android editor uses the language of the app. Flow prompts remain editable
+and are never translated automatically. A model can support a different
+set of languages.
+
+In **Settings**, find **Language**, **Your data** and **About trollm**.
+When a benchmark is stopping, wait for the current model work to return.
+You can save an old result without re-running it after an app update.
+[Contribution from a phone](SUMMARY-BENCHMARK-ANDROID.md#contribute-to-bench)
+needs a compatible service and supported app build. Check the destination,
+device details and preview before sending. A file comparison works without
+sign-in.
+
 ## What you can do in 2.5.0
 
 Choose the interface language in **Settings → Language**. Run

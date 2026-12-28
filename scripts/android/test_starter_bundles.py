@@ -85,6 +85,15 @@ class StarterBundles(unittest.TestCase):
         self.assertIn("{{ user_input }}", files[task["prompt"]].decode())
         self.assertEqual(plan["nodes"][node["onVerified"]], {"kind":"end","outcome":"succeeded"})
 
+    def test_summary_starter_accepts_one_plain_text_story_as_editable_input(self):
+        with tarfile.open(fixture.ASSET, mode="r:") as archive:
+            setup = json.load(archive.extractfile("setup.json"))
+        self.assertEqual(setup["sharing"]["receive"], [{
+            "as": "text", "input": "$text", "maxBytes": 8192, "maxItems": 1, "mimeTypes": ["text/plain"],
+        }])
+        self.assertNotIn("fields", setup["input"])
+        self.assertEqual(setup["connections"], {})
+
     def test_changed_setup_requires_updating_root_flow_pin(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "source"

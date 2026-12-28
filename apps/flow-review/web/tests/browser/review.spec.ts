@@ -112,7 +112,7 @@ test("import, inspect shared prompt, comment, export, compare and keep anchors",
   });
   await tab(page, /Feedback/);
   await expect(
-    page.getByText("earlier revision; review manually", { exact: false }),
+    page.getByText("earlier revision, review manually", { exact: false }),
   ).toBeVisible();
   await tab(page, "Changes");
   await expect(

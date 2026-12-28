@@ -54,9 +54,18 @@ updates must preserve the installed app's signing identity or provide
 an authorized signing history. Keep each released checksum and certificate
 record with the release it describes.
 
+**2.5.2** uses Android code 95. It combines the held patch work and
+[phone contributions](SUMMARY-BENCHMARK-ANDROID.md#contribute-to-bench).
+There is no separately released 2.5.1. Code 94 results retain their
+[v1 format](../schemas/summary-measurements.v1.schema.json). A new 95
+campaign records [v2](../schemas/summary-measurements.v2.schema.json)
+hardware details at measurement time. An update preserves old results.
+Start a new campaign for the new build. The benchmark workload is unchanged.
+
 ## App, website and manual versions
 
-In Android 2.4, choose **Manage flows → About trollm** to find the installed
+In 2.5.2, open **Settings → About trollm**. In 2.4 and 2.5.0,
+choose **Manage flows → About trollm**. This shows the installed
 app version, its update code, build type, source revision, embedded editor
 and Perfetto version. **Copy build details** copies the build identity for
 a report. The APK's displayed version identifies that app build.

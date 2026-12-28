@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import manifest from "../../../../web-ui/manifest.json" with { type: "json" };
 import { readFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import type { Bootstrap, ConnectionStatus, Flow, ModelStatus, PerfettoInfo, Run } from "../../src/api";
@@ -410,6 +411,26 @@ test("simulated lost Start response remains fenced across reload and history is 
 test("the regular native build identifies its local engines", async ({page}) => {
   await simulate(page, "bitnet");
   await setup(page, "Local models · llama.cpp and BitNet");
+});
+
+test("local weights show a copyable LTR path when the instructions change language", async ({ page }) => {
+  const state = await simulate(page);
+  const file = `models/${model.sha256}-${model.sizeBytes}.gguf`;
+  state.models = [{ ...model, status: "local-file", url: `urn:sha256:${model.sha256}`,
+    error: `Place this verified GGUF in the desktop data directory at ${file}.` }];
+  await page.setViewportSize({ width: 320, height: 730 });
+  await setup(page);
+  await page.getByRole("link", {name: "Open Summarize text"}).click();
+  const path = page.locator('.requirements bdi[dir="ltr"] code');
+  await expect(path).toHaveText(file);
+  const hint = page.getByText("Place the verified GGUF file", { exact: false });
+  await expect(hint).toBeVisible();
+  await chooseLanguage(page, "he");
+  await expect(hint).toHaveCount(0);
+  await expect(page.getByText(/Place this verified GGUF/)).toHaveCount(0);
+  await expect(path).toHaveText(file);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  expect(state.modelActions).toEqual([]);
 });
 
 test("an unsupported local engine exposes its reason without a download action", async ({page}) => {
@@ -853,4 +874,90 @@ test("a real pinned Perfetto viewer renders a supplied recording through the pai
   await expect(canvas).toBeVisible({ timeout: 45_000 });
   await expect(target.locator("body")).toContainText(/trollm run/i, { timeout: 45_000 });
   expect(state.traceReads).toBe(1);
+});
+
+async function chooseLanguage(page: Page, code: string) {
+  const picker = page.locator(".language-picker");
+  await picker.locator("summary").click();
+  await picker.locator('[data-language-choice="' + code + '"]').click();
+  await expect(page.locator("html")).toHaveAttribute("lang", code);
+  await expect(picker.locator("summary")).toBeFocused();
+}
+
+test("each bundled language works at 320px without contacting the desktop service", async ({ page }) => {
+  await simulate(page);
+  await page.setViewportSize({ width: 320, height: 740 });
+  await setup(page);
+  const picker = page.locator(".language-picker");
+  await expect(picker.locator("button")).toHaveCount(29);
+  await expect(page.getByText(flow.title, { exact: true })).toBeVisible();
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(new URL(request.url()).pathname));
+  for (const { code, name, dir } of manifest.locales) {
+    const text = JSON.parse(await readFile("src/locales/" + code + ".json", "utf8"));
+    await chooseLanguage(page, code);
+    await expect(page.locator("html")).toHaveAttribute("dir", dir);
+    await expect(picker.locator('[aria-current="true"]')).toHaveText(name);
+    await expect(picker.locator("summary")).toHaveAccessibleName(text["ui.language"]);
+    await expect(page.locator("h1")).toHaveText(text["library.title"]);
+    await expect(page.getByText(flow.title, { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), code).toBe(320);
+  }
+  expect(requests).toEqual([]);
+});
+
+test("changing language keeps the current input, active run and raw report intact", async ({page}) => {
+  const state = await simulate(page);
+  await setup(page);
+  await page.getByRole("link", { name: "Open Summarize text" }).click();
+  const input = page.getByLabel("Short text to summarize");
+  const supplied = "שלום {name} <input> · English";
+  await input.fill(supplied);
+  await page.setViewportSize({ width: 360, height: 780 });
+  await chooseLanguage(page, "he");
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  await expect(input).toHaveValue(supplied);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  expect(state.starts).toHaveLength(0);
+  await chooseLanguage(page, "en");
+  await page.getByRole("button", { name: "Start run" }).click();
+  await expect(page.getByText("Writing a summary")).toBeVisible();
+  await chooseLanguage(page, "ja");
+  expect(state.starts).toHaveLength(1);
+  expect(state.starts[0].input).toBe(supplied);
+  expect(state.actions).toEqual([]);
+  await chooseLanguage(page, "en");
+  await page.getByRole("button", { name: "Pause run" }).click();
+  await page.getByRole("button", { name: "Resume run" }).click();
+  await expect(page.locator(".report-text")).toHaveText(report);
+  await chooseLanguage(page, "he");
+  await expect(page.locator(".report-text")).toHaveText(report);
+  await expect(page.locator(".report-text img")).toHaveCount(0);
+  expect(await page.evaluate(() => Object.entries(localStorage))).toEqual([["trollm.ui.language", "he"]]);
+  expect(await page.context().cookies()).toEqual([]);
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("lang", "he");
+  await expect(page.locator(".report-text")).toHaveText(report);
+  expect(state.starts).toHaveLength(1);
+  expect(state.actions).toEqual(["pause", "resume"]);
+});
+
+test("a blocked preference store leaves the language menu and passphrase usable", async ({page}) => {
+  await simulate(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", { get() { throw new Error("disabled"); } });
+  });
+  await page.goto("/");
+  await page.getByLabel("New passphrase", { exact: true }).fill("simulated vault passphrase");
+  await page.getByLabel("Confirm passphrase", { exact: true }).fill("mismatched");
+  await page.getByRole("button", { name: "Create passphrase" }).click();
+  await expect(page.getByRole("alert")).toHaveText("The two passphrases must match.");
+  await chooseLanguage(page, "ja");
+  const text = JSON.parse(await readFile("src/locales/ja.json", "utf8"));
+  await expect(page.locator("h1")).toHaveText(text["session.setup"]);
+  await expect(page.getByRole("alert")).toHaveText(text["session.mismatch"]);
+  await expect(page.getByLabel(text["session.newPassphrase"], { exact: true })).toHaveValue("simulated vault passphrase");
+  await page.locator(".language-picker summary").click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".language-picker summary")).toBeFocused();
 });

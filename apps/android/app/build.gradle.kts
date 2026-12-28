@@ -33,6 +33,10 @@ val rustFeatures = findProperty("trollm.rustFeatures") as String? ?: "llama"
 require(rustFeatures in setOf("stub", "llama", "bitnet")) {
     "trollm.rustFeatures must be stub, llama or bitnet"
 }
+// The producer must request this profile on the command line. Inherited
+// Gradle properties cannot opt another variant in or a release out.
+val ordinaryOptimization = gradle.startParameter.projectProperties["trollm.ordinaryOptimization"]
+    ?.toBooleanStrict() ?: false
 val diagnostic = (findProperty("trollm.diagnostic") as String? ?: "false").toBooleanStrict()
 val handsetPreview = providers.gradleProperty("trollm.handsetPreview")
     .orElse(providers.environmentVariable("TROLLM_ANDROID_HANDSET_PREVIEW")).orElse("false").get().toBooleanStrict()
@@ -67,6 +71,7 @@ val hostLibraryName = when {
 }
 // Keep diagnostic native output separate from the ordinary BitNet pilot.
 val nativeVariant = when {
+    ordinaryOptimization -> "ordinary-optimization"
     diagnostic -> "bitnet-diagnostic"
     handsetPreview -> "$rustFeatures-handset-preview"
     else -> rustFeatures
@@ -85,6 +90,12 @@ val releaseSigningComplete = releaseSigning.values.all { !it.isNullOrBlank() }
 val unsignedDiagnostic = (findProperty("trollm.unsignedDiagnostic") as String? ?: "false").toBooleanStrict()
 val unsignedOrdinary = (findProperty("trollm.unsignedOrdinary") as String? ?: "false").toBooleanStrict()
 val unsignedOrdinaryBundle = (findProperty("trollm.unsignedOrdinaryBundle") as String? ?: "false").toBooleanStrict()
+require(!ordinaryOptimization || ((unsignedOrdinary || unsignedOrdinaryBundle) && !diagnostic && !handsetPreview)) {
+    "Ordinary optimization requires the isolated unsigned ordinary APK or AAB"
+}
+require(androidVersionCode < 95 || !(unsignedOrdinary || unsignedOrdinaryBundle) || ordinaryOptimization) {
+    "Unsigned ordinary APK and AAB producers require -Ptrollm.ordinaryOptimization=true from code 95"
+}
 val unsignedApk = unsignedDiagnostic || unsignedOrdinary
 val unsignedRelease = unsignedApk || unsignedOrdinaryBundle
 val requestedTasks = gradle.startParameter.taskNames.map { it.substringAfterLast(':') }
@@ -195,7 +206,8 @@ android {
     }
     buildTypes.getByName("release") {
         isDebuggable = false
-        if (diagnostic) {
+        if (ordinaryOptimization) ndk.debugSymbolLevel = "SYMBOL_TABLE"
+        if (diagnostic || ordinaryOptimization) {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-diagnostic.pro")
         }
@@ -291,7 +303,7 @@ val nativeBuilds = buildsByEngine.map { (engineFeature, abis) ->
             ))
             abis.forEach { abi -> addAll(listOf("-t", abi)) }
             // Preserve the function table before AGP strips the APK's copy.
-            if (diagnostic) add("--no-strip")
+            if (diagnostic || ordinaryOptimization) add("--no-strip")
             val features = when {
                 handsetPreview -> "$engineFeature,handset-preview"
                 diagnostic -> "$engineFeature,android-trace"
@@ -299,12 +311,12 @@ val nativeBuilds = buildsByEngine.map { (engineFeature, abis) ->
             }
             addAll(listOf(
                 "-o", jniLibsDir.get().asFile.absolutePath,
-                if (diagnostic) "rustc" else "build",
+                if (diagnostic || ordinaryOptimization) "rustc" else "build",
                 "--locked", "-p", "trollm-uniffi", "--release", "--features", features,
             ))
             // Android's linker need not emit a build ID by default. Set one on
-            // the diagnostic library so simpleperf can match the offline symbols.
-            if (diagnostic) addAll(listOf("--lib", "--", "-C", "link-arg=-Wl,--build-id=sha1"))
+            // each retained library so addresses can be matched to private symbols.
+            if (diagnostic || ordinaryOptimization) addAll(listOf("--lib", "--", "-C", "link-arg=-Wl,--build-id=sha1"))
         })
         val aggregateRelease = releaseSigningComplete && requestedTasks.any { it in setOf("assemble", "bundle", "build") }
         if ((releaseRequested || aggregateRelease) && rustFeatures == "llama" && !handsetPreview) {
