@@ -1,6 +1,6 @@
 # Install trollm on Android
 
-In trollm 2.5.0, choose **Manage flows → Create from example** to edit
+In trollm 2.5.2, choose **Manage flows → Create from example** to edit
 and try a personal flow on the phone. The editor and Perfetto viewer come
 with the APK and open offline on first use. **Manage flows → Import flow file**
 continues to accept bundles from the browser editor or another computer.
@@ -19,12 +19,14 @@ The app runs on Android 13 or later. Model files download separately.
 | What’s on your phone | What to do |
 | --- | --- |
 | No installation | Choose an available store option or install the signed GitHub APK below. |
-| trollm 2.4.1 or earlier | Install [the project’s 2.5.0 APK](https://github.com/e2llm/trollm/releases/download/v2.5.0/app-release.apk) over your existing copy and tap **Update**. Verify your saved work before changing channels. |
-| trollm 2.5.0 (94) | Keep it installed. When the project publishes its signed 2.5.2 APK (95), open it and tap **Update**. It carries the same signing history as the project’s 2.5.0 APK. Google Play needs a higher version code to offer an update. |
+| trollm 2.4.1 or earlier | First install [the project’s 2.5.0 APK](https://github.com/e2llm/trollm/releases/download/v2.5.0/app-release.apk) over your existing copy. Tap **Update** and check your library. Then follow the 2.5.0 instructions below. |
+| trollm 2.5.0 (94) | Keep it installed. Get the [signed 2.5.2 APK (95)](https://github.com/e2llm/trollm/releases/tag/v2.5.2), [verify it](#verify-the-download), open it and tap **Update**. Check **Settings → About trollm** for code 95 and open a saved run in **Run history**. |
 
 The project changed its signing certificate in 2.5.0. The direct APK
-includes the signed history linking the old and new certificates. The
-Google Play build of 2.5.0 uses the new certificate without that history.
+for both 2.5.0 and 2.5.2 includes the signed history linking the old and
+new certificates. The Google Play build of 2.5.0 uses the new certificate
+without that history. Play needs a higher version code than the installed
+app to offer an update.
 If Android refuses the update, keep the app installed and
 [check the download and signer](#verify-the-download). Uninstalling
 deletes local models, flows and run history.
@@ -74,7 +76,7 @@ Try a short note with a known answer before relying on a result.
    **Copy answer** puts the result on your clipboard. Open **Run history**
    from the library whenever you want to read it again.
 
-On first model use in 2.5.0, review the model warning. You can cancel
+On first model use, review the model warning. You can cancel
 without starting a run. A workflow made entirely of direct tools can
 run without downloading a model. To check performance instead, choose
 **Benchmark this phone**. The [Summary-30 guide](SUMMARY-BENCHMARK-ANDROID.md)
@@ -207,7 +209,8 @@ certificate as well.
 apksigner verify --verbose --print-certs app-release.apk
 ```
 
-For the direct 2.5.0 upgrade, check the new signing certificate and its link to the previous one. Android 13 and later use this SHA-256 fingerprint.
+For the direct 2.5.0 and 2.5.2 upgrades, check the signing certificate and
+its link to the previous one. Android 13 and later use this SHA-256 fingerprint.
 
 ```text
 7e18b102c917baffc27293813c2759e9eb48f69c25b8ef3d7297ca0afd2ea97b

@@ -8,22 +8,25 @@ call a tool such as the calculator, or connect to a service you choose.
 [Edit a flow in Camp](https://camp.trollm.im/editor/#edit) ·
 [Explore phone measurements on Bench](https://bench.trollm.im/)
 
-**Updating from 2.4.1 or earlier?** Keep the app installed and use the
+**[Get trollm 2.5.2](https://github.com/e2llm/trollm/releases/tag/v2.5.2)**
+for Android 13 or later. Already on 2.5.0? Keep the app installed, open
+the signed APK and tap **Update**. From 2.4.1 or earlier, install the
 [signed 2.5.0 APK](https://github.com/e2llm/trollm/releases/download/v2.5.0/app-release.apk)
-to update in place. It carries the signing history Android needs to keep
-your flows, models and runs. [Upgrade instructions](docs/INSTALL-ANDROID.md#choose-your-apk)
+first. It carries the signing history Android needs for that upgrade.
+[Check the download and your saved work](docs/INSTALL-ANDROID.md#choose-your-apk)
 
-[Version 2.5.0](https://github.com/e2llm/trollm/releases/tag/v2.5.0)
-adds [29 interface languages](docs/INSTALL-ANDROID.md#choose-a-language),
-[reporting a generated answer](docs/ANDROID-DATA.md#report-an-answer)
-and a [six-configuration phone benchmark](docs/SUMMARY-BENCHMARK-ANDROID.md).
+**New in 2.5.2** · [Linux Desktop](apps/desktop/README.md) and
+[Flow Editor](docs/FLOW-EDITOR.md#choose-a-language) now offer the same
+[29 languages as Android](docs/INSTALL-ANDROID.md#choose-a-language).
+On your phone, you can [compare a benchmark or offer it to Bench](docs/SUMMARY-BENCHMARK-ANDROID.md#contribute-to-bench).
+You can keep the run on your phone or send a private copy to Camp.
+Review exactly what would become public before you approve it.
 
-**In the 2.5.2 source**, [Linux Desktop](apps/desktop/README.md) and
-[Flow Editor](docs/FLOW-EDITOR.md#choose-a-language) have the same 29
-interface languages as Android. On Android, open **Settings → About trollm**
-to check the build. You can [offer a saved benchmark to Camp](docs/SUMMARY-BENCHMARK-ANDROID.md#contribute-to-bench)
-when the release and service support it, or keep the measurements file
-on your phone. A release download lists the features available in that build.
+**Try a [Camp Story](https://camp.trollm.im/stories/).** In
+[Who stole Friday?](https://camp.trollm.im/stories/who-stole-friday/v1/),
+move a deadline from one task to another. Can you spot the wrong answer?
+Try it in a browser without a model or login. Download the activity to
+play offline or take the flow to your phone.
 
 Try a small language model on your phone with a task you already know how to
 check. **Summarize text** can shorten a note. **Check a total** can pick two
@@ -34,8 +37,8 @@ downloaded. [Install on Android](docs/INSTALL-ANDROID.md)
 In trollm (pronounced “tro-le-lem”), a **flow** is the recipe behind a task.
 It gives the model short instructions, makes specific tools available and
 carries results from one step to the next. Tools can run on the phone or
-through a remote Model Context Protocol (MCP) service. Android 2.4 includes
-a local Android editor and the full Perfetto viewer. You can make a copy of
+through a remote Model Context Protocol (MCP) service. The Android app includes
+a local editor and the full Perfetto viewer. You can make a copy of
 a text flow, run it and examine a recording on the same phone. More advanced
 flows use Markdown prompts and YAML steps. The Android app and Linux desktop
 share an Apache-2.0 Rust runtime you can also build into your own project.
