@@ -13,20 +13,26 @@ and recording tool results for replay require trollm 2.1 or later.
 
 ## Choose your APK
 
-For a first installation, use [the available Android downloads](https://trollm.im/downloads/).
-The app runs on Android 13 or later. Model files download separately.
+On Android 13 or later, get trollm from [Google Play](https://play.google.com/store/apps/details?id=com.trollm.app)
+or use the [signed APK on GitHub](https://github.com/e2llm/trollm/releases/latest).
+Model files download separately.
 
 | What’s on your phone | What to do |
 | --- | --- |
-| No installation | Choose an available store option or install the signed GitHub APK below. |
-| trollm 2.4.1 or earlier | First install [the project’s 2.5.0 APK](https://github.com/e2llm/trollm/releases/download/v2.5.0/app-release.apk) over your existing copy. Tap **Update** and check your library. Then follow the 2.5.0 instructions below. |
-| trollm 2.5.0 (94) | Keep it installed. Get the [signed 2.5.2 APK (95)](https://github.com/e2llm/trollm/releases/tag/v2.5.2), [verify it](#verify-the-download), open it and tap **Update**. Check **Settings → About trollm** for code 95 and open a saved run in **Run history**. |
+| No installation | Choose **Install** in Play or open the downloaded APK. |
+| trollm 2.5.0 or later | Keep it installed. Tap **Update** in Play when offered, or [verify the direct APK](#verify-the-download), open it and choose **Update**. |
+| trollm 2.4.1 or earlier | Before switching to Play, install [the project’s 2.5.0 APK](https://github.com/e2llm/trollm/releases/download/v2.5.0/app-release.apk) over your existing copy. Tap **Update** and check your library. You can then update through Play or use the latest direct APK. |
 
-The project changed its signing certificate in 2.5.0. The direct APK
-for both 2.5.0 and 2.5.2 includes the signed history linking the old and
-new certificates. The Google Play build of 2.5.0 uses the new certificate
-without that history. Play needs a higher version code than the installed
-app to offer an update.
+The signing certificate changed in 2.5.0. The project APKs for 2.5.0 and
+2.5.2 carry the signed history linking both certificates. The Play builds
+use the new certificate alone. Starting with the 2.5.0 APK lets an older
+installation move to the new certificate while leaving 2.5.2 available
+as a higher version in Play. Play offers an update only when its version
+code is higher than the installed one.
+
+After updating, check **Settings → About trollm** and open a saved run
+in **Run history**. For 2.5.2 the update code is 95.
+
 If Android refuses the update, keep the app installed and
 [check the download and signer](#verify-the-download). Uninstalling
 deletes local models, flows and run history.
@@ -36,7 +42,7 @@ To install directly, expand **Assets** in the
 and download `app-release.apk`. Open it and tap **Install** or **Update**.
 If Android asks, allow installation from the browser or file manager you
 used. Keep Play Protect enabled.
-[Latest release](https://github.com/e2llm/trollm/releases/latest) · [All releases](https://github.com/e2llm/trollm/releases)
+[All releases](https://github.com/e2llm/trollm/releases)
 
 Open **trollm** from the launcher. Look for the pink, furry mascot with
 two lime eyes. Android can tint it when themed icons are enabled.

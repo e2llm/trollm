@@ -8,14 +8,13 @@ call a tool such as the calculator, or connect to a service you choose.
 [Edit a flow in Camp](https://camp.trollm.im/editor/#edit) ·
 [Explore phone measurements on Bench](https://bench.trollm.im/)
 
-**[Get trollm 2.5.2](https://github.com/e2llm/trollm/releases/tag/v2.5.2)**
-for Android 13 or later. Already on 2.5.0? Keep the app installed, open
-the signed APK and tap **Update**. From 2.4.1 or earlier, install the
-[signed 2.5.0 APK](https://github.com/e2llm/trollm/releases/download/v2.5.0/app-release.apk)
-first. It carries the signing history Android needs for that upgrade.
-[Check the download and your saved work](docs/INSTALL-ANDROID.md#choose-your-apk)
+**Android 13 or later** · [Get it on Google Play](https://play.google.com/store/apps/details?id=com.trollm.app)
+or [download the latest signed APK](https://github.com/e2llm/trollm/releases/latest/download/app-release.apk).
+Already have trollm? Keep it installed to preserve your flows, models and
+run history. From 2.4.1 or earlier, [follow the upgrade steps](docs/INSTALL-ANDROID.md#choose-your-apk)
+before switching to Play.
 
-**New in 2.5.2** · [Linux Desktop](apps/desktop/README.md) and
+**[New in 2.5.2](https://github.com/e2llm/trollm/releases/tag/v2.5.2)** · [Linux Desktop](apps/desktop/README.md) and
 [Flow Editor](docs/FLOW-EDITOR.md#choose-a-language) now offer the same
 [29 languages as Android](docs/INSTALL-ANDROID.md#choose-a-language).
 On your phone, you can [compare a benchmark or offer it to Bench](docs/SUMMARY-BENCHMARK-ANDROID.md#contribute-to-bench).
@@ -58,9 +57,8 @@ These screens show trollm 2.5.0 on Android 16. Tap a picture to enlarge it.
 Choose **Measurements only** for timing or **Measurements and text** to
 inspect the saved prompt as well.
 
-1. **Open the flow library.** Install the [latest signed APK](https://github.com/e2llm/trollm/releases/latest/download/app-release.apk)
-   on Android 13 or newer.
-   [Choose your APK](docs/INSTALL-ANDROID.md) · [Public releases](https://github.com/e2llm/trollm/releases)
+1. **Open the flow library.** After [installing trollm](docs/INSTALL-ANDROID.md),
+   open the app to see the starter flows.
 2. **Try a short passage.** Open **Summarize text**, paste a few sentences or
    tap **Use editable example**. You can also select text in another
    app, tap **Share**, choose trollm and review the draft before it runs.
