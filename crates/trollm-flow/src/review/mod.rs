@@ -1,6 +1,8 @@
 //! Shared, read-only review projection. Native validation can add the full
 //! materialized setup checks while the browser uses only verified memory.
 pub mod import;
+mod pack;
+pub use pack::pack_source;
 pub mod presentation;
 
 use super::{
@@ -69,7 +71,7 @@ pub struct Candidates {
 
 /// Resolve authored references lexically against package files before any core
 /// loader can touch the filesystem. Parent traversal is allowed only within root.
-fn reference(base_file: &str, relative: &str, files: &BTreeMap<String, String>) -> Result<String> {
+fn resolve_reference(base_file: &str, relative: &str) -> Result<String> {
     if relative.contains(['\\', '\0', ':']) || Path::new(relative).is_absolute() {
         bail!("unsafe source reference");
     }
@@ -91,7 +93,11 @@ fn reference(base_file: &str, relative: &str, files: &BTreeMap<String, String>) 
             _ => bail!("unsafe source reference"),
         }
     }
-    let path = parts.join("/");
+    Ok(parts.join("/"))
+}
+
+fn reference(base_file: &str, relative: &str, files: &BTreeMap<String, String>) -> Result<String> {
+    let path = resolve_reference(base_file, relative)?;
     if !files.contains_key(&path) {
         bail!("source reference is missing: {path}");
     }

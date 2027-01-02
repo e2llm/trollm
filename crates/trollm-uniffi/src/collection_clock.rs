@@ -547,7 +547,7 @@ pub(crate) mod controls {
     ) {
         let selection =
             crate::collection::tests::decode(&crate::collection::tests::body()).unwrap();
-        clock_fixture_for_selection(mode, responses, selection)
+        clock_fixture_for_selection(mode, responses, selection, None)
     }
     pub(crate) fn binding_fixture(
         selection: SelectionRecord,
@@ -560,7 +560,7 @@ pub(crate) mod controls {
         PathBuf,
     ) {
         let (clock, server, calls, directory) =
-            clock_fixture_for_selection("binding", 3, selection);
+            clock_fixture_for_selection("binding", 3, selection, None);
         (
             clock.client.clone(),
             clock.policy.clone(),
@@ -570,10 +570,16 @@ pub(crate) mod controls {
             directory,
         )
     }
+    struct HeldRefresh {
+        received: std::sync::mpsc::Sender<()>,
+        release: std::sync::mpsc::Receiver<()>,
+    }
+
     fn clock_fixture_for_selection(
         mode: &'static str,
         responses: usize,
         selection: SelectionRecord,
+        held: Option<HeldRefresh>,
     ) -> (
         CalibratedClock,
         std::thread::JoinHandle<()>,
@@ -651,14 +657,14 @@ pub(crate) mod controls {
             },
             max_calibration_age_ms: if matches!(
                 mode,
-                "binding" | "refresh-positive" | "source-loss"
+                "binding" | "refresh-positive" | "source-loss" | "stop-held"
             ) {
                 30000
             } else if mode == "late" {
                 LATE_ACQUISITION_MS
             } else if mode == "late-refresh" {
                 4000
-            } else if matches!(mode, "refresh" | "stop-held") {
+            } else if mode == "refresh" {
                 1000
             } else {
                 10000
@@ -803,7 +809,9 @@ pub(crate) mod controls {
                         value["challenge"] = serde_json::json!("0".repeat(64))
                     }
                     "stop-held" if response_index > 0 => {
-                        std::thread::sleep(Duration::from_millis(200))
+                        let hold = held.as_ref().expect("expected a held response");
+                        hold.received.send(()).unwrap();
+                        hold.release.recv_timeout(Duration::from_secs(10)).unwrap();
                     }
                     _ => {}
                 }
@@ -1165,16 +1173,38 @@ pub(crate) mod controls {
     }
     #[test]
     fn stop_joins_original_inflight_refresh_before_returning() {
-        let (clock, server, calls, directory) = clock_fixture_responses("stop-held", 2);
+        let (received, arrival) = std::sync::mpsc::channel();
+        let (resume, release) = std::sync::mpsc::channel();
+        let selection =
+            crate::collection::tests::decode(&crate::collection::tests::body()).unwrap();
+        let (clock, server, calls, directory) = clock_fixture_for_selection(
+            "stop-held",
+            2,
+            selection,
+            Some(HeldRefresh { received, release }),
+        );
         let clock = Arc::new(clock);
         clock.acquire().unwrap();
         clock.start_maintenance().unwrap();
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while calls.load(Ordering::SeqCst) < 2 {
+        clock.request_test_refresh();
+        // Token lookup precedes the final admission check. Stopping there can
+        // legitimately prevent a request from ever reaching the fixture.
+        arrival.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        let stopping = clock.clone();
+        let stop = std::thread::spawn(move || stopping.stop_maintenance());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !clock.invalid.load(Ordering::SeqCst) {
             assert!(Instant::now() < deadline);
             std::thread::sleep(Duration::from_millis(2));
         }
-        clock.stop_maintenance();
+        assert_eq!(clock.failure_code(), "SELECTED_CLOCK_RETIRED");
+        assert!(
+            !stop.is_finished(),
+            "shutdown returned while the refresh was held"
+        );
+        resume.send(()).unwrap();
+        stop.join().unwrap();
         assert!(clock.maintenance.lock().unwrap().is_none());
         server.join().unwrap();
         assert_eq!(clock.failure_code(), "SELECTED_CLOCK_RETIRED");

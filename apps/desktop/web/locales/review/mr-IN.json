@@ -38,6 +38,36 @@
       "response": "df1399643de301174bf70cf4858f3487961a4cd5c0f5884403b8f83f40cc5918",
       "model": "gemini-4-hydrogen",
       "at": "2026-12-28T16:12:33+00:00"
+    },
+    "97f3df637a975786b3314020dc09d078": {
+      "request": "ec789b073194340321acb81e3ce4c265fdc8389b250b29638935b4e5e43c641a",
+      "response": "efcf400eab97bb34f8209ec76b525274ef0229d6c819d6142037dee4ffc94fb2",
+      "model": "zai-glm-5-4",
+      "at": "2027-01-01T17:44:09+00:00"
+    },
+    "ff2c7371aab39e898a52eabf047c3bd0": {
+      "request": "345bb0c1264a216a9179efe367f855b8a65e6bdf18c4e55ee9872be941681ed0",
+      "response": "5d64a5a77e641cdf48a84eb84f7152e79329c01d6199271c79b12744760779eb",
+      "model": "zai-glm-5-4",
+      "at": "2027-01-01T17:44:14+00:00"
+    },
+    "3983d87dc38172786aa432ae2df8fdea": {
+      "request": "2019ecaeb4adac84d9f85ef1630049fa804ea23c3c3d33151a775e89d36abe46",
+      "response": "1abbcfda1bd62919c0304614aff7222fe9b2e26ffa4ac4c2a36bdc302dc369da",
+      "model": "zai-glm-5-4",
+      "at": "2027-01-01T17:44:18+00:00"
+    },
+    "4def006255be582e988091081eacc113": {
+      "request": "3bdb31d163fd52da4b181a36e59af3131271dd38a978315dc3bd0c62bea3ba99",
+      "response": "a702dc7a6683795aa7664f58191514e788ca373ef804c2042e16d0c150e4d614",
+      "model": "kimi-k3.1-pro",
+      "at": "2027-01-01T17:44:21+00:00"
+    },
+    "74eb6b3f2e9ab1e7defec14bfa0d0f08": {
+      "request": "480f70ae6e35a7b1d099a2fa03922ff28b51f20c38ee62b873d2d2cbfee1e9a3",
+      "response": "e79b71083e405cc1a712e749463f774eca7cb8a328b375a91c3c9d1f59adc808",
+      "model": "zai-glm-5-4",
+      "at": "2027-01-01T18:47:35+00:00"
     }
   },
   "rows": {
@@ -961,6 +991,336 @@
       "editor",
       "feff69c44829b098293bcc936aa3680a"
     ],
+    "replay.open": [
+      "053357121530b7866c8f44349dfeb1d41691f8d811c4ee4a73ef6290c7fbd476",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.recorded": [
+      "e797056ccb98010c9f336521558619619cb9c894a2be667bdcc93288dcac22dd",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.missing": [
+      "89097a2f44889fad92d908cb04dfc5055789e6b49833ed03bfe01f354fc196ea",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.verify": [
+      "89e6bafe23d9c6ce7053d9794a48bd82f7dfa5e3d480eefdb66f621b2eeb2b79",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.close": [
+      "e719fa4a3d460417d880229e8145c2e280baa721403958ef062d94767db56026",
+      "zai-glm-5-4",
+      "4def006255be582e988091081eacc113"
+    ],
+    "replay.intro": [
+      "37911e3b86ebc8a5d510f3444f9c5f88f71c9dd0affda46692e186c7e47c3528",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.private": [
+      "0fe2fcfcfd080e1fc594886ba4fdc7234e5df20adcbf0f4d3631a40419ba5df8",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.input": [
+      "a9d3dcda9002675d60a7c3c9c0ed0297ed87c3d4df46c937b603f2d808a3029a",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.revision": [
+      "9ed5f59b01aa47c91be8487841c0fe506521af647f96b39e103414f1d8e089d4",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.select": [
+      "e48426d61cfdff051697c981ba1660a6edaed087a7a8ca6daffcf26d3cd28175",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.current": [
+      "23228dd08e4b4c947198e2db2c4e36305f03288b5a4a85b0141e90b2c0c20567",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.start": [
+      "13cbec56441d7c1ad681d2971e8a72fa9c5d2b9f30d68f279c00533f728d9ba7",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.title": [
+      "49d17fcb8e77c11ff5cbdf5dd9528fd902ef8da55b2ea4e147ef398803442418",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.running": [
+      "9fc7f3ab10546e7d87c0dee69c2f99025cacd38e6d3a999603993551eb6fb54b",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.stop": [
+      "e9e83a379e4892cc0545acf5b8b80ac528832d91fabd58ff93471d2aba358b81",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.paused": [
+      "554cba390b02864af6b4b20f1c9a010e8672f31daf479b627057f20bd7e70eea",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.interrupted": [
+      "68d380bfcd646576a8270404a1b0c54d734966b5573632d177a8a80d3d87cd9b",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.source": [
+      "fabf14b4536e14c9464475ccf52cac8f0ebda1d816bcb64cc243f476bbaa1313",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.details": [
+      "1d079c432f50e4a595abe7af9f72141730fac72016613d4ab04e7b3ceea8f50e",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.entry": [
+      "d1efcd22e3488519dcbc2f53d9f997acc1395c5ece0d91e18ad10b24e12b6625",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.installation": [
+      "7cef4de3eadce853f4f8eeccc2d86b23a86094566d0a2e51ce78daf11b8aae84",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.journal": [
+      "c0fdb28ee62d236955e1df55a9367eb0c21d9880a5ae892baa0b8d06aea86750",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.settings": [
+      "6ab070d8b1c3a0ac7a5333e4676715a5c2be4f0adc3b3382ff3a87c6e469d717",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.comparing": [
+      "0ca2f7fe699633f693ad72dd075226b2d90f322930a9543884a9396254dd7be9",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.compare": [
+      "499462dfdeca80b1ee6c538d5806671ed102cea5aa887b67b37e8807cda67500",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.explain": [
+      "2e5bfb723e520288308ea2e0f516cdc1d2332b4378e445b4eb8314f041206503",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.coverage": [
+      "1dc32abc68ceb75147573a857d3434d51c534417844923204d8eaaf721b054db",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.uncertain": [
+      "b64450999a1106502bbdd4a240ccf5c31b4f990e58400a4837b9bb9f6335b9d4",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.incomplete": [
+      "abdd5b50dbcd91b782fe5e17cc1c0d497cc92ba94dc59decbad779b84556c37e",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.divergence": [
+      "e4bf106b74a59a369490a896d5173f94c84698eff0748d5d51e53f2ab309e133",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.stopAt": [
+      "6d89413dfd5c7d89fdb0f835e0896c905d13413a6ea3e8e06adad33da1cc8155",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.changed": [
+      "998ab430e39cf98a0f848cf50797006ccf88df9537fab607a256b1e54b69f89d",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.exhausted": [
+      "27fc763a6681cabd15ce6c9d07198ee297c83dc9b6880e3eedaef492db88ca1c",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.absent": [
+      "4d894e4f5f69c196c1267bce6643bba4b60ce077222e3fe25de371070c282835",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.unavailable": [
+      "9e7b13ffc261e28e9dac0820a5a10eedd53eb1b8bef909bb51aa852c1ae7c694",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.modelDiff": [
+      "a950e156ef01a50d5cd04f1b8d53d4152a1444f2fc5906bd91eb68c6b55d4035",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.routeDiff": [
+      "8b22c931ca1dc300854a79b45d8d15cdbcd098be67192384dc2aa80810a85896",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.toolDiff": [
+      "d5bfa0ee43015bc46ad2cfa2d85c5451d791f707917d21b8a7f0001eb9c3ae32",
+      "kimi-k3.1-pro",
+      "97f3df637a975786b3314020dc09d078"
+    ],
+    "replay.noDiff": [
+      "ba64ac0b37e5f3ce97c29c706c0fbf5ce8df1e50e4870a97ad85063f2f31b389",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "replay.noPins": [
+      "72a847e4fc6f67deb6401e27fc62e1b26b76c30ac74d07cfebbbabc3b3018c68",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "replay.outcome": [
+      "747fede906e37da1a4f6ba92661260fff8ecbca041a64d2b5b5ea3d1a256a6b1",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "replay.partial": [
+      "9c0b9bbbc230abcf1cb1d0acc516de22933ccb5cf4dbfff0a58b3acdc7af93c9",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "replay.modelCalls": [
+      "c841711472458dba0e49c2751711be19cab2e4701c993b6631013b65dbfab0d5",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "replay.finishes": [
+      "e9ff8aa07c834c7489beb628aab116a95a0be482202b021b9a8e0e6dc1333393",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "replay.tokensIn": [
+      "0ea2343cc247db982d3d1b53584e94721a3f1becee5f21addc0f8e1800371467",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "replay.tokensOut": [
+      "0ffac6ef188dea84d5657e19522cc4e7b0d66d868a2edaf29dcb8ca9a380fc47",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "replay.modelTime": [
+      "bcc6eb1f6fce838e294e7cd93aebdd27c5a356cdcc94caa95c1c2fc49e8c2df5",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "replay.route": [
+      "8dc4d48d1eb05cfc929de9820b969c811c31b014d56c76288fd69c55949ac31a",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "replay.noReport": [
+      "1b8418590fe44580fc5f4384ec90616b849ba096b48bd37a2f2343675ff66897",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "replay.calls": [
+      "3c5ae3521729dea31034f9984676dda3c1949bd53c19b6e44644b7be2d71ca16",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "replay.events": [
+      "551bff503675a7b79e99713bf75fc62e6c9aa6e2c878564f178632fb33e46621",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "replay.simulated": [
+      "a2404704ed4654072d2335002264a400681773e5eba5a647f599ad985496f453",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "replay.reveal": [
+      "1afc92ea95dd9e44cff48b8d9a46148d1e5e8f2e5a50924d66ad9066651819ba",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "replay.hide": [
+      "97e83be8162a192427ebe1a41b7a7134d5b99288c343ee4afa427f2c1863fc43",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "replay.arguments": [
+      "a6ba39b231bd15f306b94cf95ecbf661d58820181076e35baf6729b40daf2be4",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "replay.result": [
+      "6d0e6f6e4174abfa79acd5f7e9ebf754dee5cc9a09ccf8aae94595cbd1b8da93",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "replay.truncated": [
+      "c20e7d81b785f74295d9e3f92c3668d38d125e9e9705fcfaeef6ba037f7ab9f0",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "replay.next": [
+      "e8a8a8ff6912004bd4277211e354c858d89fbbc10909ae3f8080f68e15fdc76a",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "replay.previous": [
+      "d28b9aedca3cc9ab07a17b8947a5681981ddcf8dda2d33f469f112eaec40a198",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "request.replayEvidence": [
+      "461a37d4a4263bb5cdb590920abfbe5af7f4c3ccf9a3184cf087cb1957a56322",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "request.replayInput": [
+      "9f56058a9f3417e29f620ccdd2f89b54b4f8f2469ec39a875effd6c5ee03559e",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "request.replayRevision": [
+      "93be9d79a10212ba6242071f7afdb28b5bab8390ca25bf685f7055039f6b51ff",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "request.replayModels": [
+      "b77a4327374b4128c7c1838f1734c0c7a3358b66deafe56bc7a3a8cb9b90b235",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "request.replayHosted": [
+      "3466578528a3f14082641de24034726d9d8e9862f8c9782e0745a6f14760cdcc",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "request.replayBusy": [
+      "5559da8d6d3da91dc98422c997d3899ab00fa9c0e10242d1ee7dc653c28ad32b",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "request.replayComparison": [
+      "2800901dec9c4a6df65c6f9f70580c4437dcfa51bda5115cada82c3eee0a371b",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
     "trace.exportAgain": [
       "03e4213e0bfd92867b6abdd0392b1481b4c5eb556a63c2e0a3fafd419cc8fcfc",
       "editor",
@@ -1385,6 +1745,181 @@
       "f9bd20b7f24dd7591666f24f2a63800ba9c81a58a3e37d26315420e06ea020cd",
       "editor",
       "637efb695268d0dd99151b4e0cec660c"
+    ],
+    "cases.title": [
+      "4c4f2716d713fe3f630ad4bd5adb6b4afc0b5483bf24c0279cda81ad3616bf20",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "cases.hint": [
+      "7fb2d466f5c8199476ac4abc511903d6d36dc83e077346e856cc65a97a059fd0",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "cases.invalid": [
+      "a917b05ee911d4a4543f1d96d4a7aa06f46ca6afa3aa3a460023cdf6eeaa7a60",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "cases.clear": [
+      "a3d331aa6a3b79416cef5ec456c1a1f46e3f53abc45df60c13a1d46eb486539c",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "cases.recorded": [
+      "0b47f58e21ea344f76dcace9f3e624bd4d51009ae6314222823ff1078ce9a365",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "cases.simulation": [
+      "5752e3d38489fd8fde4a3cd9c5854615b54aa61953223458993e363c5ff095c4",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "cases.coverage": [
+      "3cb9b969ea3feebc493b1e87051a83a33fc2dfb8696b34c7b3094bb4ea0524d1",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "cases.pairs": [
+      "3b53c637ad28b2cb38d6681dbca001adf56577149e831502c20c64dccc36f27f",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "cases.effects": [
+      "392d522624bbc2a60ccf5c6804edc075ffc69845a903c8eefbfb662627cccbb2",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "cases.taskOutcome": [
+      "b7efe8a38c796eff19c0836dfa3b70a2472b1c7fb9b7ed731f589f9c4fbc9d66",
+      "kimi-k3.1-pro",
+      "74eb6b3f2e9ab1e7defec14bfa0d0f08"
+    ],
+    "cases.effect": [
+      "6f2dac9fdeadf586c15ddc1f52486bd8590e764c291e463377ea71aa625a1d2c",
+      "kimi-k3.1-pro",
+      "74eb6b3f2e9ab1e7defec14bfa0d0f08"
+    ],
+    "cases.difference": [
+      "3d947b55649f1d16713627f42a26d6e01d0c4b4869a5eca839c2a3b8a550bee8",
+      "kimi-k3.1-pro",
+      "ff2c7371aab39e898a52eabf047c3bd0"
+    ],
+    "cases.details": [
+      "72c088ad14efc8825b77e8254e6ce90b66dd8bad199c3436435612de4a26d3bf",
+      "kimi-k3.1-pro",
+      "3983d87dc38172786aa432ae2df8fdea"
+    ],
+    "cases.expected": [
+      "4148baa587ac921a0b0c7dd6bc8b4bb10cd8fa16913ff7985eccf971cdb02127",
+      "kimi-k3.1-pro",
+      "3983d87dc38172786aa432ae2df8fdea"
+    ],
+    "cases.actual": [
+      "00fcf89364bf1447af9d76ac1fa245189e539725fd10448b8648e95072107472",
+      "kimi-k3.1-pro",
+      "3983d87dc38172786aa432ae2df8fdea"
+    ],
+    "toolCheck.action": [
+      "b6f2f85ffa08235071bb7bd0120844ddbd2575ffb27f832153e6aa1302a29f9d",
+      "kimi-k3.1-pro",
+      "3983d87dc38172786aa432ae2df8fdea"
+    ],
+    "toolCheck.explain": [
+      "d94fcba822e2dc4b4750a9308ab8857cc527a2410feec68ce7c6d20dbec7c37a",
+      "kimi-k3.1-pro",
+      "3983d87dc38172786aa432ae2df8fdea"
+    ],
+    "toolCheck.checking": [
+      "bac3e5aaba10abb004aef4d6af12f0a2239fe28c233a7cd211e7b63629a21789",
+      "kimi-k3.1-pro",
+      "3983d87dc38172786aa432ae2df8fdea"
+    ],
+    "toolCheck.ready": [
+      "e8207e0c851b854439d7a88fe45b113471db76731511f87c54665f51ed182cca",
+      "kimi-k3.1-pro",
+      "3983d87dc38172786aa432ae2df8fdea"
+    ],
+    "toolCheck.attention": [
+      "eb6f07de26b8b087c7e768fe744587f302be778bfd9e40911cef1d5b185463b4",
+      "kimi-k3.1-pro",
+      "3983d87dc38172786aa432ae2df8fdea"
+    ],
+    "toolCheck.unavailable": [
+      "d3df7c72b454aacf9a55cd68ba550e620047f47eb1787e0371f9cdb97efb5a05",
+      "kimi-k3.1-pro",
+      "3983d87dc38172786aa432ae2df8fdea"
+    ],
+    "toolCheck.when": [
+      "acc1088297d0f158161c8b9949206b8d4d158f865a688d526c3c2c79b69a16f7",
+      "kimi-k3.1-pro",
+      "3983d87dc38172786aa432ae2df8fdea"
+    ],
+    "toolCheck.login": [
+      "a6a24f992260684bd30b2f1b4589274f0fbc5caaf849ae0f39c4cae8f3213207",
+      "kimi-k3.1-pro",
+      "3983d87dc38172786aa432ae2df8fdea"
+    ],
+    "toolCheck.incomplete": [
+      "608c7a8c52d6ca99979a04a79720251995b0ecb73b03f380afb807707cf23f45",
+      "kimi-k3.1-pro",
+      "3983d87dc38172786aa432ae2df8fdea"
+    ],
+    "toolCheck.protocol": [
+      "f86ceb87048decaf2f0613f7944ce81424027c19ad470832a42ea3493acdba0e",
+      "kimi-k3.1-pro",
+      "3983d87dc38172786aa432ae2df8fdea"
+    ],
+    "toolCheck.capability": [
+      "44556629ec93524493132baeb51e976b66aec011a5f3ea2a969e439fe9ac51d4",
+      "kimi-k3.1-pro",
+      "3983d87dc38172786aa432ae2df8fdea"
+    ],
+    "toolCheck.unused": [
+      "28f4e930ae45bec8bf6d7e31efef0d4430687f0d03e35558414104d7734e4f8c",
+      "kimi-k3.1-pro",
+      "3983d87dc38172786aa432ae2df8fdea"
+    ],
+    "toolCheck.visible": [
+      "651e72c4a89d1476dcccb33ad0e19839a218c911fb2759040778feb2a8f2e8fe",
+      "kimi-k3.1-pro",
+      "3983d87dc38172786aa432ae2df8fdea"
+    ],
+    "toolCheck.missing": [
+      "4d92a7ed1da3f8dd1c328b6e7ef30f8dd5d3eb5aa79232e02a7c513751dfbb23",
+      "kimi-k3.1-pro",
+      "3983d87dc38172786aa432ae2df8fdea"
+    ],
+    "toolCheck.changed": [
+      "0f2177b9734f0182ba50644c912f7a3978a666d9d33fe7be01555e699e84128a",
+      "kimi-k3.1-pro",
+      "3983d87dc38172786aa432ae2df8fdea"
+    ],
+    "toolCheck.arguments": [
+      "f5003c94ebe36596401887c304f3ba09a5d442d7926aa0cd42aab0278039e9ac",
+      "kimi-k3.1-pro",
+      "3983d87dc38172786aa432ae2df8fdea"
+    ],
+    "toolCheck.invalid": [
+      "e02791e3e77c43ea1945305c4ad169cae012dd337c5857b8471491cf90e60809",
+      "kimi-k3.1-pro",
+      "3983d87dc38172786aa432ae2df8fdea"
+    ],
+    "toolCheck.headers": [
+      "88984fbac6256a526438ccf54b50434b200248c02d45ad080ee5c9d8faa423b8",
+      "kimi-k3.1-pro",
+      "3983d87dc38172786aa432ae2df8fdea"
+    ],
+    "toolCheck.review": [
+      "51c9285df448ff94d21ce0eeb88a35c38dcd6cf098c988037b457704e3748430",
+      "kimi-k3.1-pro",
+      "3983d87dc38172786aa432ae2df8fdea"
+    ],
+    "toolCheck.hints": [
+      "5e421f72c455789f4dff4c114757b23e83a171830dd92bb32bb7350ed0ee2a39",
+      "kimi-k3.1-pro",
+      "3983d87dc38172786aa432ae2df8fdea"
     ]
   }
 }

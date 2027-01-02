@@ -1,9 +1,10 @@
 import { useNotice, notice, type Notice, t, hostStatus, current, type MessageKey } from "./i18n";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   connectionPath, flowPath, json, message, type Api, type ConnectionStatus,
   type Flow, type InputField, type ModelStatus, type Preparation,
 } from "./api";
+import { ConnectedTools } from "./ConnectedTools";
 import { inspectHref, PageTitle, Problem, ReadFailure, useResource } from "./common";
 
 export interface Draft {
@@ -117,10 +118,11 @@ function httpUrl(value: string, httpsOnly = false): string | null {
 }
 
 function Connection({
-  api, connection, defaults, statusConfirmed, refresh, setChanging,
+  api, connection, defaults, statusConfirmed, refresh, setChanging, toolCheck,
 }: {
   api: Api;
   connection: ConnectionStatus;
+  toolCheck: ReactNode;
   defaults?: NonNullable<Flow["setup"]>["connections"][string];
   statusConfirmed: boolean;
   refresh: () => void;
@@ -190,6 +192,7 @@ function Connection({
       </span>
     </div>
     {connection.status && <p className="subtle">{hostStatus(connection.status)}</p>}
+    {!busy && !signInPending && !token && url === connection.url && toolCheck}
     <details open={connection.connected ? undefined : true} onToggle={(event) => {
       if (!event.currentTarget.open) setToken("");
     }}>
@@ -407,15 +410,19 @@ export function Prepare({
             <h2 id="connections-heading">{t("connection.title")}</h2>
             <ul className="requirements">{preparation.connections.map((connection) => {
               const defaults = preparation.flow.setup?.connections[connection.name];
+              const selection = preparation.toolCheckIds?.[connection.name];
+              const toolCheck = selection && connection.connected && !resource.error && !resource.loading &&
+                <ConnectedTools key={selection} api={api} sha={sha} selection={selection} connection={connection} />;
               if (defaults?.auth === "anonymous") return <li key={connection.name}>
                 <div className="requirement-heading">
                   <strong dir="auto">{connection.name}</strong>
                   <span className="pill ready">{t("connection.public")}</span>
                 </div>
                 <p className="subtle" dir="ltr">{connection.url}</p>
+                {toolCheck}
               </li>;
               return <Connection
-                key={connection.name} api={api} connection={connection} defaults={defaults}
+                key={connection.name} api={api} connection={connection} defaults={defaults} toolCheck={toolCheck}
                 statusConfirmed={!resource.loading && !resource.error} refresh={resource.refresh} setChanging={markChanging}
               />;
             })}</ul>

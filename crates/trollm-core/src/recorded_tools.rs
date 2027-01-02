@@ -1,5 +1,7 @@
 //! Private, explicitly captured tool evidence and a gateway for fresh authoring runs.
 
+mod comparison;
+
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -20,7 +22,8 @@ use crate::events::{EventLog, MAX_EVENT_LOG_BYTES};
 use crate::plan::hex_sha256;
 use crate::{artifacts, RunDir};
 
-pub(crate) const FORMAT: &str = "trollm.recorded-tools.v1";
+pub const FORMAT: &str = "trollm.recorded-tools.v1";
+pub const COMPARISON_FORMAT: &str = "trollm.exact-replay-comparison.v1";
 const DIRECTORY: &str = "tool-recording";
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_TOTAL_BYTES: u64 = 128 * 1024 * 1024;
@@ -352,6 +355,7 @@ struct PreviousResult {
 /// arguments and captured gateway output qualify for replay.
 pub struct Recording {
     run_id: String,
+    entry_sha256: String,
     journal_sha256: String,
     directory: PathBuf,
     calls: Vec<PreviousCall>,
@@ -362,6 +366,27 @@ pub struct Recording {
 }
 
 impl Recording {
+    /// Identity from the verified journal, independent of its directory name.
+    pub fn run_id(&self) -> &str {
+        &self.run_id
+    }
+
+    pub fn entry_sha256(&self) -> &str {
+        &self.entry_sha256
+    }
+
+    pub fn journal_pin(&self) -> &str {
+        &self.journal_sha256
+    }
+
+    pub fn has_missing_results(&self) -> bool {
+        !self.omitted_calls.is_empty() || self.calls.iter().any(|call| call.result.is_none())
+    }
+
+    pub fn uncertain_mutation(&self) -> bool {
+        self.uncertain_mutation
+    }
+
     /// A cheap eligibility check for owner UI. Preparing an export still
     /// verifies the complete contents and every referenced sidecar.
     pub fn is_closed(run: &Path, run_id: &str) -> Result<bool> {
@@ -403,6 +428,12 @@ impl Recording {
                 .last()
                 .is_some_and(|event| event["type"] == "run_ended"),
             "source run must be terminal before replay"
+        );
+        ensure!(
+            !events[1..events.len() - 1].iter().any(|event| {
+                matches!(event["type"].as_str(), Some("run_started" | "run_ended"))
+            }),
+            "ambiguous source run boundaries"
         );
         let directory = run.canonicalize()?.join(DIRECTORY);
         let run_id = first["runId"]
@@ -684,6 +715,10 @@ impl Recording {
         export_entries.extend(budget.entries);
         Ok(Self {
             run_id,
+            entry_sha256: first["sha256"]
+                .as_str()
+                .context("missing source entry digest")?
+                .to_owned(),
             journal_sha256: journal_sha256.to_owned(),
             directory,
             calls,
@@ -1095,9 +1130,37 @@ pub struct RecordedGateway<G> {
     policies: BTreeMap<String, Value>,
     run: RunDir,
     options: ReplayOptions,
+    exact_constraints: BTreeMap<String, Value>,
     decision: Option<Decision>,
     used_recorded_result: bool,
     simulated_write: bool,
+}
+
+impl RecordedGateway<trollm_mcp::McpGateway> {
+    /// Construct a validation-only gateway. No server, token provider, cached
+    /// catalogue, preparation lease or live dispatch permission is installed.
+    /// Setup constraints can include remote tools, so enforce them directly
+    /// against recorded calls without constructing their network clients.
+    pub fn exact(
+        recording: Recording,
+        policies: BTreeMap<String, Value>,
+        constraints: BTreeMap<String, Value>,
+        run: RunDir,
+    ) -> Result<Self> {
+        let checks = trollm_mcp::McpGateway::new(
+            Vec::new(),
+            trollm_mcp::PolicySet::from_yaml_value(&serde_yaml::to_value(&policies)?)?,
+            run.path().join("cache"),
+            run.artifacts_dir(),
+            None,
+        )?;
+        let mut gateway = Self::new(recording, checks, policies, run, ReplayOptions::default())?;
+        for schema in constraints.values() {
+            ToolArgumentSchema::compile(schema)?;
+        }
+        gateway.exact_constraints = constraints;
+        Ok(gateway)
+    }
 }
 
 impl<G: ToolGateway> RecordedGateway<G> {
@@ -1131,6 +1194,7 @@ impl<G: ToolGateway> RecordedGateway<G> {
             policies,
             run,
             options,
+            exact_constraints: BTreeMap::new(),
             decision: None,
             used_recorded_result: false,
             simulated_write: false,
@@ -1489,6 +1553,9 @@ impl<G: ToolGateway> ToolGateway for RecordedGateway<G> {
     }
 
     fn argument_constraints(&self, server: &str, tool: &str) -> Option<Value> {
+        if let Some(schema) = self.exact_constraints.get(&policy_key(server, tool)) {
+            return Some(schema.clone());
+        }
         self.recording
             .calls
             .iter()
@@ -1525,8 +1592,10 @@ impl<G: ToolGateway> ToolGateway for RecordedGateway<G> {
                 )
             })?;
             if self
-                .current
-                .argument_constraints(&call.server, &call.tool)
+                .exact_constraints
+                .get(&policy_key(&call.server, &call.tool))
+                .cloned()
+                .or_else(|| self.current.argument_constraints(&call.server, &call.tool))
                 .is_some_and(|current| {
                     ToolArgumentSchema::compile(&current)
                         .and_then(|schema| {

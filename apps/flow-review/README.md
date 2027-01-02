@@ -108,9 +108,10 @@ in this mode to the selected host. Check the address before opening files.
    Details open in the inspector. Package information and
    validation/root selection live in the Package tab. A valid package does not
    establish accurate model output.
-3. Attach comments to the relevant phase, node, task, file or field in Feedback. Export
-   feedback before closing/reloading the page. Comments retain their original
-   revision and target; reloading does not resolve them automatically.
+3. In **Feedback**, attach each comment to its phase, node, task, file or
+   field. Choose **Add comment** to include it in **Export feedback**.
+   Read the Markdown before sharing it. It includes the relevant source
+   excerpts, which can contain an entire prompt.
 4. Give that Markdown to the authoring LLM with the package and
    [authoring instructions](../../docs/FLOW-AUTHORING.md). It updates executable
    sources and descriptions and runs applicable checks.
@@ -120,8 +121,8 @@ in this mode to the selected host. Check the address before opening files.
 
 Uploaded imports are staged in request-private transient directories and removed
 after inspection, including errors. The mapped directory is never rewritten.
-Snapshots and comments remain in browser page state; feedback export is the
-durable handoff. Runtime credentials and model weights are not inputs.
+The comparison baseline stays in the open tab. Runtime credentials and
+model weights are outside the review.
 
 Server imports are bounded to 64 MiB encoded requests/aggregate text, 32 MiB per
 member, 1,024 files or directory entries, 256 flows and 10,000 nodes. Browser file
@@ -130,6 +131,34 @@ paths and flow references are bounded. Two inspections run concurrently; the
 60-second HTTP timeout does not interrupt an already running bounded validation
 worker, whose staging is removed when it finishes. Validation covers the selected
 entry and referenced subflows; unused flows remain visible with warnings.
+
+## Recover or delete review notes
+
+In 2.6.0, look for **Delete all review notes** on the Review start screen.
+The browser automatically saves added comments and the comment you are
+writing. Wait for **Saved on this device**. The 2.5.2 editor
+keeps comments in the tab only. In that version, add each comment and
+export feedback before closing or refreshing.
+
+- To continue, use the same site, browser profile and review mode. Reopen
+  the same files with the same entry flow and task registry, then open
+  **Feedback**. If the files changed, reopen the original revision first.
+  Choose **Use current as baseline** and load the newer revision to compare.
+  Earlier comments keep their original targets and remain visible for export.
+- **Discard draft** drops the unfinished comment. **Remove comment**
+  removes one added comment. **Delete notes for this revision** clears the
+  selected revision in this mode after confirmation. Check the revision
+  shown next to any unfinished comment before switching targets.
+- To clear this site's saved reviews in both modes without the original
+  files, open Review in a fresh tab and choose **Delete all review notes**.
+  Flow drafts, files and downloaded exports stay intact. Close any other
+  review tabs on a shared device. Anyone using the same browser profile
+  may be able to read comments, file paths and target names.
+- If a save fails, copy the unfinished text and use **Export feedback**
+  for added comments. Retry saving when possible. If a different tab
+  changed the notes, keep a copy of your edits before reloading. Browsers
+  can suppress a leave warning, especially on phones. Clearing site data,
+  private browsing and storage eviction can remove saved notes.
 
 ## Business descriptions for authoring LLMs
 

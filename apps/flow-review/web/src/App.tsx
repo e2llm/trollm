@@ -7,10 +7,18 @@ import {
   menu,
   LanguagePicker,
 } from "./i18n";
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Ref,
+  useImperativeHandle,
+  Suspense,
+  lazy,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import fuzz from "./trollm_fuzz.webp";
 import {
-  type Comment,
   type Inspection,
   type RecordValue,
   compare,
@@ -29,6 +37,8 @@ import {
   taskExecutionLabel,
 } from "./model";
 import { inspectBundle, inspectLocal } from "./editor";
+import { useReviewNotes, type ReviewSession } from "./useReviewNotes";
+import { type Anchor } from "./reviewNotes";
 import "./style.css";
 const Graph = lazy(() => import("./Graph"));
 
@@ -80,23 +90,30 @@ function Detail({ title, value }: { title: string; value: unknown }) {
   );
 }
 function Download({
-  text,
-  name,
+  doc,
+  notes,
   label,
 }: {
-  text: string;
-  name: string;
+  doc: Inspection | null;
+  notes: ReviewSession;
   label: string;
 }) {
   return (
     <button
+      disabled={!doc}
       onClick={() => {
+        if (
+          !doc ||
+          (notes.hasUnfinished && !window.confirm(t("feedback.exportWithout")))
+        )
+          return;
+        const text = feedback(doc, notes.comments);
         const url = URL.createObjectURL(
           new Blob([text], { type: "text/markdown;charset=utf-8" }),
         );
         const a = document.createElement("a");
         a.href = url;
-        a.download = name;
+        a.download = "flow-review-feedback.md";
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       }}
@@ -105,7 +122,15 @@ function Download({
     </button>
   );
 }
-export function App({ local = false }: { local?: boolean }) {
+export function App({
+  local = false,
+  ref,
+}: {
+  local?: boolean;
+  ref?: Ref<ReviewSession>;
+}) {
+  const notes = useReviewNotes();
+  useImperativeHandle(ref, () => notes, [notes]);
   const language = useLanguage();
   const inspectSources = local ? inspectLocal : inspectFiles;
   const [connected, setConnected] = useState(false);
@@ -118,23 +143,19 @@ export function App({ local = false }: { local?: boolean }) {
     [catalog, setCatalog] = useState<
       { id: string; name: string; kind: string }[]
     >([]),
-    [busy, setBusy] = useState(false),
+    [inspecting, setBusy] = useState(false),
     [error, setError] = useNotice(),
     [selected, setSelected] = useState(""),
     [flow, setFlow] = useState(""),
     [phase, setPhase] = useState(""),
     [search, setSearch] = useState(""),
     [count, setCount] = useState(100),
-    [comments, setComments] = useState<Comment[]>([]),
-    [draft, setDraft] = useState({
-      revision: "",
-      target: "package",
-      excerpt: "",
-      text: "",
-    }),
     [source, setSource] = useState(""),
     [roots, setRoots] = useState({ entryFlow: "", taskRegistry: "" });
-  const { target, excerpt, text: comment } = draft;
+  const busy = inspecting || notes.deleting;
+  const comments = notes.comments;
+  const draft = notes.draft;
+  const comment = draft?.text ?? "";
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     setError("");
@@ -152,7 +173,7 @@ export function App({ local = false }: { local?: boolean }) {
       setBusy(false);
     }
   };
-  const accept = (next: Inspection) => {
+  const accept = async (next: Inspection) => {
     if (next.format !== "trollm.flow-review.v1")
       throw new NoticeError(notice("review.format"));
     if (next.presentation && !isPresentation(next.presentation))
@@ -172,6 +193,7 @@ export function App({ local = false }: { local?: boolean }) {
           },
         ],
       };
+    await notes.open(next, local);
     setDoc(next);
     const initialPlan =
       next.plans.find((p) => p.path === next.entryFlow) ?? next.plans[0];
@@ -187,16 +209,6 @@ export function App({ local = false }: { local?: boolean }) {
     setSearch("");
     setInspectorTab(!next.valid ? "package" : baseline ? "changes" : "node");
     setSource("");
-    setDraft((current) =>
-      current.text.trim()
-        ? current
-        : {
-            revision: next.packageId,
-            target: "package",
-            excerpt: next.name,
-            text: "",
-          },
-    );
     setRoots({
       entryFlow: next.entryFlow ?? "",
       taskRegistry: next.taskRegistry ?? "",
@@ -251,17 +263,8 @@ export function App({ local = false }: { local?: boolean }) {
     () => (doc && baseline ? compare(baseline, doc) : []),
     [doc, baseline, language],
   );
-  const anchor = (name: string, value: unknown) => {
-    setDraft((current) =>
-      current.text.trim()
-        ? current
-        : {
-            revision: doc?.packageId ?? "",
-            target: name,
-            excerpt: typeof value === "string" ? value : pretty(value),
-            text: "",
-          },
-    );
+  const anchor = (value: Anchor) => {
+    if (doc) notes.select(doc, value);
   };
   const selectNode = (id: string) => {
     if (!plan || !Object.hasOwn(plan.nodes, id)) return;
@@ -286,14 +289,14 @@ export function App({ local = false }: { local?: boolean }) {
     }
     setSelected(id);
     setInspectorTab("node");
-    if (plan) anchor(`node:${plan.id}/${id}`, plan.nodes[id]);
+    if (plan) anchor(["node", plan.id, id]);
   };
   const importFiles = (files: FileList | null) => {
     if (!files?.length) return;
     void run(async () => {
       const entries = Array.from(files);
       if (entries.length === 1 && entries[0].name.endsWith(".tar")) {
-        accept(
+        await accept(
           local
             ? await inspectBundle(entries[0])
             : await request<Inspection>("/api/upload", {
@@ -321,7 +324,7 @@ export function App({ local = false }: { local?: boolean }) {
           content: await f.text(),
         })),
       );
-      accept(await inspectSources(texts));
+      await accept(await inspectSources(texts));
     });
   };
   const phaseSelect = (id: string) => {
@@ -337,16 +340,14 @@ export function App({ local = false }: { local?: boolean }) {
     setInspectorTab("node");
     anchor(
       selectedPhase
-        ? `phase:${selectedPhase.id}`
+        ? ["phase", selectedPhase.id]
         : id === "@unassigned"
-          ? "unassigned-nodes"
-          : "package",
-      selectedPhase ??
-        (id === "@unassigned" ? doc?.unassignedNodes : doc?.name),
+          ? ["unassigned"]
+          : ["package"],
     );
   };
-  const commentOn = (name: string, value: unknown) => {
-    anchor(name, value);
+  const commentOn = (value: Anchor) => {
+    anchor(value);
     setInspectorTab("feedback");
   };
   const openSource = (path: string) => {
@@ -403,11 +404,7 @@ export function App({ local = false }: { local?: boolean }) {
           >
             {t("review.baseline")}
           </button>
-          <Download
-            text={doc ? feedback(doc, comments) : ""}
-            name="flow-review-feedback.md"
-            label={t("review.export")}
-          />
+          <Download doc={doc} notes={notes} label={t("review.export")} />
           <a href="#edit" className="review-nav">
             {t("ui.edit")}
           </a>
@@ -435,7 +432,7 @@ export function App({ local = false }: { local?: boolean }) {
           ) : (
             <>
               <label>
-                {t("review.mounted")}{" "}
+                <span>{t("review.mounted")}</span>
                 <select
                   aria-label={t("review.mounted")}
                   value=""
@@ -466,8 +463,28 @@ export function App({ local = false }: { local?: boolean }) {
               <a href="#review">{t("review.localAction")}</a>
             </>
           )}
-          {busy && <span role="status">{t("review.inspecting")}</span>}
+          {inspecting && <span role="status">{t("review.inspecting")}</span>}
         </section>
+        {notes.issue && (
+          <div className="error" role="alert">
+            {t(notes.issue)}{" "}
+            {notes.canRetry && (
+              <button disabled={busy} onClick={() => notes.retry()}>
+                {t("feedback.retry")}
+              </button>
+            )}
+          </div>
+        )}
+        {notes.deleteFailed && (
+          <p className="error" role="alert">
+            {t("feedback.deleteError")}
+          </p>
+        )}
+        {notes.deleted && (
+          <span className="hint" role="status">
+            {t("feedback.deleted")}
+          </span>
+        )}
         {error && (
           <p role="alert" className="error">
             {error}
@@ -482,6 +499,13 @@ export function App({ local = false }: { local?: boolean }) {
                 {local ? t("review.localHint") : t("review.serverHint")}{" "}
                 {t("review.commentsHint")}
               </p>
+              <button
+                className="clear-notes"
+                disabled={busy}
+                onClick={() => void notes.erase(true)}
+              >
+                {t("feedback.clear")}
+              </button>
             </div>
             <img src={fuzz} alt="" width={176} height={176} />
           </section>
@@ -777,9 +801,7 @@ export function App({ local = false }: { local?: boolean }) {
                           </p>
                           <button
                             className="comment-node"
-                            onClick={() =>
-                              commentOn(`node:${flow}/${selected}`, node)
-                            }
+                            onClick={() => commentOn(["node", flow, selected])}
                           >
                             {t("node.comment")}
                           </button>
@@ -797,7 +819,7 @@ export function App({ local = false }: { local?: boolean }) {
                               </p>
                               <button
                                 onClick={() =>
-                                  commentOn(`task:${node.taskRef}`, task)
+                                  commentOn(["task", String(node.taskRef)])
                                 }
                               >
                                 {t("node.sharedComment")}
@@ -822,10 +844,7 @@ export function App({ local = false }: { local?: boolean }) {
                                 <button
                                   onClick={() => {
                                     openSource(path);
-                                    anchor(
-                                      `prompt:${path}`,
-                                      prompt?.content ?? t("node.missing"),
-                                    );
+                                    anchor(["prompt", path]);
                                   }}
                                 >
                                   {path}
@@ -846,10 +865,7 @@ export function App({ local = false }: { local?: boolean }) {
                               <pre>{String(node.promptSupplement)}</pre>
                               <button
                                 onClick={() =>
-                                  commentOn(
-                                    `field:${flow}/${selected}.promptSupplement`,
-                                    node.promptSupplement,
-                                  )
+                                  commentOn(["supplement", flow, selected])
                                 }
                               >
                                 {t("node.commentSupplement")}
@@ -983,7 +999,7 @@ export function App({ local = false }: { local?: boolean }) {
                           <button
                             onClick={() => {
                               openSource(plan!.path);
-                              anchor(`node:${flow}/${selected}`, node);
+                              anchor(["node", flow, selected]);
                             }}
                           >
                             {t("node.planSource")}
@@ -1091,7 +1107,7 @@ export function App({ local = false }: { local?: boolean }) {
                             ),
                           }}
                         />
-                        <button onClick={() => commentOn("package", doc.name)}>
+                        <button onClick={() => commentOn(["package"])}>
                           {t("package.comment")}
                         </button>
                         <Detail title={t("package.setup")} value={doc.setup} />
@@ -1224,12 +1240,7 @@ export function App({ local = false }: { local?: boolean }) {
                               value={plan.input}
                             />
                             <button
-                              onClick={() =>
-                                commentOn(
-                                  `field:${plan.id}.limits`,
-                                  plan.limits,
-                                )
-                              }
+                              onClick={() => commentOn(["limits", plan.id])}
                             >
                               {t("package.commentLimits")}
                             </button>
@@ -1238,11 +1249,31 @@ export function App({ local = false }: { local?: boolean }) {
                       )}
                     </>
                   )}
-                  {inspectorTab === "feedback" && (
+                  {inspectorTab === "feedback" && draft && (
                     <>
                       <section className="feedback">
                         <h2>{t("feedback.title")}</h2>
                         <p className="hint">{t("feedback.hint")}</p>
+                        <div className="feedback-storage">
+                          <span aria-live="polite">
+                            {notes.pending
+                              ? t("editor.saving")
+                              : notes.unsaved
+                                ? t("editor.unsaved")
+                                : notes.hasNotes
+                                  ? t("editor.saved")
+                                  : ""}
+                          </span>
+                          {notes.hasNotes && (
+                            <button
+                              className="clear-notes"
+                              disabled={busy || notes.pending}
+                              onClick={() => void notes.erase(false)}
+                            >
+                              {t("feedback.delete")}
+                            </button>
+                          )}
+                        </div>
                         {comment.trim() && (
                           <p role="status">
                             {t("feedback.draft", { revision: draft.revision })}
@@ -1253,60 +1284,40 @@ export function App({ local = false }: { local?: boolean }) {
                           <input
                             dir="auto"
                             aria-label={t("feedback.commentTarget")}
-                            value={target}
+                            disabled={notes.deleting}
+                            value={draft.target}
                             onChange={(e) =>
-                              setDraft({ ...draft, target: e.target.value })
+                              notes.edit({ target: e.target.value })
                             }
                           />
                         </label>
-                        <Detail title={t("feedback.excerpt")} value={excerpt} />
+                        <Detail
+                          title={t("feedback.excerpt")}
+                          value={draft.excerpt}
+                        />
                         <label>
                           {t("feedback.comment")}
                           <textarea
                             dir="auto"
                             aria-label={t("feedback.comment")}
+                            disabled={notes.deleting}
                             value={comment}
                             onChange={(e) =>
-                              setDraft({ ...draft, text: e.target.value })
+                              notes.edit({ text: e.target.value })
                             }
                             placeholder={t("feedback.placeholder")}
                           />
                         </label>
                         <button
-                          disabled={!comment.trim()}
-                          onClick={() => {
-                            setComments([
-                              ...comments,
-                              {
-                                id: Array.from(
-                                  crypto.getRandomValues(new Uint32Array(4)),
-                                ).join("-"),
-                                revision: draft.revision,
-                                target,
-                                excerpt,
-                                text: comment.trim(),
-                              },
-                            ]);
-                            setDraft({
-                              revision: doc.packageId,
-                              target: "package",
-                              excerpt: doc.name,
-                              text: "",
-                            });
-                          }}
+                          disabled={!comment.trim() || notes.deleting}
+                          onClick={() => notes.finish(true)}
                         >
                           {t("feedback.add")}
                         </button>
-                        {comment.trim() && (
+                        {comment && (
                           <button
-                            onClick={() =>
-                              setDraft({
-                                revision: doc.packageId,
-                                target: "package",
-                                excerpt: doc.name,
-                                text: "",
-                              })
-                            }
+                            disabled={notes.deleting}
+                            onClick={() => notes.finish(false)}
                           >
                             {t("feedback.discard")}
                           </button>
@@ -1322,19 +1333,16 @@ export function App({ local = false }: { local?: boolean }) {
                                 : ""}
                             </small>
                             <button
-                              onClick={() =>
-                                setComments(
-                                  comments.filter((x) => x.id !== c.id),
-                                )
-                              }
+                              disabled={notes.deleting}
+                              onClick={() => notes.remove(c)}
                             >
                               {t("feedback.remove")}
                             </button>
                           </article>
                         ))}
                         <Download
-                          text={feedback(doc, comments)}
-                          name="flow-review-feedback.md"
+                          doc={doc}
+                          notes={notes}
                           label={t("feedback.export", {
                             count: comments.length,
                           })}
@@ -1395,11 +1403,7 @@ export function App({ local = false }: { local?: boolean }) {
                             value={source}
                             onChange={(e) => {
                               setSource(e.target.value);
-                              anchor(
-                                `file:${e.target.value}`,
-                                doc.files.find((f) => f.path === e.target.value)
-                                  ?.content,
-                              );
+                              anchor(["file", e.target.value]);
                             }}
                           >
                             <option value="">{t("source.select")}</option>
@@ -1423,15 +1427,7 @@ export function App({ local = false }: { local?: boolean }) {
                               {doc.files.find((f) => f.path === source)
                                 ?.content ?? t("source.unavailable")}
                             </pre>
-                            <button
-                              onClick={() =>
-                                commentOn(
-                                  `file:${source}`,
-                                  doc.files.find((f) => f.path === source)
-                                    ?.content,
-                                )
-                              }
-                            >
+                            <button onClick={() => commentOn(["file", source])}>
                               {t("source.comment")}
                             </button>
                           </>

@@ -68,6 +68,12 @@ and context settings, within the 8 GiB container limit above.
    the E2LLM extension in the intended browser with the same account. That browser
    can be on another computer. [Extension setup](https://e2llm.com/start/)
 
+Under **Service connections**, choose
+[**Check connected tools**](../../integrations/mcp/README.md#check-connected-tools)
+to see which required tools the selected service exposes to your connection.
+Only this action requests the list during setup. The check runs no tool or
+model and leaves Start available if an optional tool is missing.
+
 A public MCP connection declared as `anonymous` shows **No sign-in required**
 and its HTTPS endpoint during preparation. Start and Resume use that address
 without account credentials, including when a different flow uses the same
@@ -92,6 +98,17 @@ An interrupted run keeps its recording choice across Resume. **Delete
 trace…** removes the saved trace and turns recording off for future workers
 of that run. [Read the timeline and coverage markers](../../docs/PERFETTO.md)
 
+### Open a local flow test report
+
+In **History → Open a flow test report**, choose the JSON file from the
+[local case runner](../../integrations/evidence/cases/README.md). Desktop
+checks the case counts and pair membership in this tab. Open a row to see
+the overall outcome, task result, observed effect and first difference.
+In the queue example, the `wrong` trial fails because it changes the wrong
+record even though its answer matches. Only reports explicitly generated with
+`--private` contain sample text. Close the report when you finish. Opening
+a report runs no flow, tools or models.
+
 ### Save tool calls for replay
 
 Before a fresh Start, select **Save tool calls for replay** to retain effective
@@ -99,7 +116,16 @@ tool arguments, results and per-call artifact copies on this desktop. The
 option starts unchecked. Resume uses the run’s saved choice. Tool calls still
 use the flow’s declared grants and configured destinations.
 
-After the run ends, keep its complete `trollm/runs/<run-id>/` folder under the
+After a recorded local-model run finishes, open **Run history**, choose the
+run and click **Replay with revision**. Review the saved input, local model
+settings and installed revision, then choose **Start replay**. The new run
+can be cancelled independently. Its comparison shows the first changed
+request, call or route alongside both reports. Models run again. Tools
+use only exact recorded results. No new write can occur.
+[Follow the History walkthrough](../../docs/RECORDED-TOOL-REPLAY.md#replay-a-revision-in-desktop-history).
+
+Keep the original `trollm/desktop-replay-pins/<run-id>` receipt, both
+installed revisions and the complete `trollm/runs/<run-id>/` folder under the
 desktop data directory. Treat the journal and `tool-recording/` as private.
 They can contain input values and remote results. The replay command needs
 the SHA-256 of the closed `events.jsonl` and its original recordings.

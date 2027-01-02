@@ -1,5 +1,8 @@
 package com.trollm.app.ui
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -89,6 +92,7 @@ internal fun BenchContributionScreen(
     var exact by rememberSaveable(review?.selection?.sha256) { mutableStateOf(false) }
     var compare by rememberSaveable(campaign?.id) { mutableStateOf(false) }
     var browserMissing by remember { mutableStateOf(false) }
+    var settingsMissing by remember(state.issue) { mutableStateOf(false) }
     val scroll = rememberLazyListState()
     val rows = remember(review, exact) { if (review != null && exact) measurementRows(review.exactJson) else emptyList() }
     fun open(url: String) {
@@ -116,6 +120,16 @@ internal fun BenchContributionScreen(
             }
             notice?.let {
                 Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }.padding(vertical = 8.dp))
+            }
+            if (notice == R.string.benchmark_no_links) {
+                Text(stringResource(R.string.benchmark_link_help))
+                SecondaryAction(stringResource(R.string.benchmark_link_settings), {
+                    val address = Uri.fromParts("package", context.packageName, null)
+                    settingsMissing = runCatching {
+                        context.startActivity(Intent(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, address))
+                    }.isFailure
+                })
+                if (settingsMissing) Text(stringResource(R.string.benchmark_link_settings_missing))
             }
             if (receipt != null && !state.wrongAccount) {
                 Text(nativeString(R.string.benchmark_receipt, receipt.revision, receipt.id),

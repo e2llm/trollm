@@ -289,12 +289,19 @@ small,
   border-bottom: 1px solid var(--line);
 }
 .catalog label {
+  max-width: 100%;
+  flex-wrap: wrap;
   flex-direction: row;
   align-items: center;
   gap: 0.6rem;
 }
+.catalog label span {
+  flex: none;
+  max-width: 100%;
+}
 .catalog select {
-  min-width: min(230px, 100%);
+  width: clamp(230px, 24vw, 500px);
+  flex-shrink: 0;
   max-width: min(500px, 100%);
 }
 label {
@@ -605,6 +612,29 @@ pre {
   padding: 0.6rem;
   margin: 0;
 }
+.feedback-storage {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .4rem;
+  font-size: .85rem;
+  color: var(--muted);
+}
+.clear-notes {
+  color: var(--danger);
+  background: transparent;
+  font-size: .85rem;
+  white-space: normal;
+}
+.welcome .clear-notes {
+  margin-top: 1rem;
+  color: #ffb4a6;
+  border-color: currentColor;
+}
+.welcome .clear-notes:hover {
+  background: #58251e;
+}
 .feedback textarea {
   min-height: 130px;
   width: 100%;
@@ -697,10 +727,6 @@ code {
   .review-navigation, .inspector-scroll {
     overscroll-behavior: auto;
     scrollbar-gutter: auto;
-  }
-  .catalog label {
-    max-width: 100%;
-    flex-wrap: wrap;
   }
   .review-tools {
     display: grid;

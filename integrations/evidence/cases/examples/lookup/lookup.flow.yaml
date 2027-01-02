@@ -1,0 +1,20 @@
+schemaVersion: ledger.execution-plan.v1
+id: lookup
+version: 1
+limits: {maxSteps: 2, maxReasonerCalls: 0, maxTokensTotal: 4096, timeoutS: 30, artifactMaxMb: 1}
+onLimit: abort
+models: {coder: {ctx: 4096}}
+mcp:
+  servers: []
+  policies:
+    catalogue.list: {class: read, resultArtifact: records}
+    local.select_unique: {class: read, resultArtifact: chosen}
+entryStep: read
+nodes:
+  read: {kind: task, taskRef: list, onVerified: select}
+  select:
+    kind: task
+    taskRef: choose
+    onVerified: done
+    routes: {decline: done}
+  done: {kind: end, outcome: succeeded}

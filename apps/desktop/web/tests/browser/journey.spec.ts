@@ -46,6 +46,8 @@ async function simulate(page: Page, backend: Bootstrap["backend"] = "stub", conn
     needsSetup: true,
     models: [{ ...model }],
     connection: { ...available },
+    toolCheckId: undefined as string | undefined,
+    checks: [] as { name: string; selection: string }[],
     run: undefined as Run | undefined,
     trace: undefined as PerfettoInfo | undefined,
     traceDeletes: 0,
@@ -108,13 +110,24 @@ async function simulate(page: Page, backend: Bootstrap["backend"] = "stub", conn
       const selected = path.endsWith(connectedFlow.sha256) ? connectedFlow : flow;
       const connections = selected === connectedFlow ? [state.connection] : [];
       const canStart = state.models.every((model) => model.status === "ready") && connections.every((item) => item.connected);
-      return reply({ flow: selected, models: state.models, connections, canStart, blockers: canStart ? [] : ["Finish model or connection setup."] });
+      const toolCheckIds = selected === connectedFlow && state.toolCheckId ? { browser: state.toolCheckId } : {};
+      return reply({ flow: selected, models: state.models, connections, canStart, toolCheckIds, blockers: canStart ? [] : ["Finish model or connection setup."] });
     }
     if (/^\/api\/flows\/[^/]+\/models\/coder\/(download|pause)$/.test(path) && method === "POST") {
       const action = path.endsWith("/pause") ? "pause" : "download";
       state.modelActions.push(action);
       state.models = [{ ...model, status: action === "pause" ? "paused" : "downloading", downloadedBytes: model.sizeBytes / 2 }];
       return reply({ models: state.models });
+    }
+    if (path === `/api/flows/${connectedFlow.sha256}/check-tools` && method === "POST") {
+      state.checks.push(req.postDataJSON());
+      return reply({
+        status: "attention", issue: null, protocol: "2026-07-28", checkedAt: 1234567890,
+        tools: [{
+          name: "read_page", visible: true, changed: true, invalid: false, arguments: ["tenant"], headers: [],
+          review: false, hints: { readOnlyHint: true },
+        }],
+      });
     }
     if (path === "/api/connections/browser/oauth/start" && method === "POST") {
       expect(req.postDataJSON()).toEqual({ url: available.url });
@@ -474,6 +487,33 @@ test("simulated preparation renders dynamic input, download progress and service
   await page.getByRole("button", { name: "Start run" }).click();
   await expect(page.getByText("Writing a summary")).toBeVisible();
   expect(JSON.parse(state.starts[0].input)).toEqual({ url: "https://example.org/", question: "What happened?" });
+});
+
+test("checking tools is explicit, advisory and scoped to the current credential", async ({ page }) => {
+  const state = await simulate(page);
+  state.toolCheckId = "d".repeat(64);
+  state.connection = { ...available, mode: "bearer", connected: true, status: "Available." };
+  await setup(page);
+  await page.getByRole("link", { name: "Open Browse and summarize" }).click();
+  const check = page.getByRole("button", { name: "Check connected tools" });
+  await expect(check).toBeVisible();
+  await expect(page.getByText(/Check the tool list at .*mcp.example.org/)).toBeVisible();
+  expect(state.checks).toHaveLength(0);
+  await check.click();
+  const marker = page.getByText("Needs attention", { exact: true });
+  await expect(marker).toBeVisible();
+  await expect(page.getByText(/MCP 2026-07-28/)).toBeVisible();
+  await expect(page.getByText("tenant", { exact: true })).toBeVisible();
+  await expect(page.getByText("readOnlyHint=true", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start run" })).toBeEnabled();
+  expect(state.checks).toEqual([{ name: "browser", selection: state.toolCheckId }]);
+  state.toolCheckId = "e".repeat(64);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(marker).toHaveCount(0);
+  await expect(check).toBeVisible();
+  expect(state.checks).toHaveLength(1);
+  expect(state.connectionSaves).toHaveLength(0);
+  expect(state.starts).toHaveLength(0);
 });
 
 test("simulated OAuth clears completed links and shows a fresh link during re-sign-in", async ({ page, context }) => {
@@ -884,6 +924,110 @@ async function chooseLanguage(page: Page, code: string) {
   await expect(picker.locator("summary")).toBeFocused();
 }
 
+test("recording review, explicit pinned replay, cancellation and private call preview at 320px", async ({ page }) => {
+  const state = await simulate(page);
+  state.run = {
+    id: runId, phase: "succeeded", workerActive: false, canResume: false,
+    flowSha256: flow.sha256, recordedTools: true, report, lastSeq: 2,
+  };
+  const journal = "d".repeat(64);
+  const install = "e".repeat(64);
+  const freshId = "11111111-2222-4333-8444-555555555556";
+  const original = `/api/runs/${runId}`;
+  const replay = `/api/runs/${freshId}`;
+  const call = { server: "local", tool: "calculate", argsSha256: "f".repeat(64) };
+  const summary = {
+    runId, entryFlowSha256: flow.sha256, journalSha256: journal, outcome: "succeeded",
+    modelCalls: 1, finishReasons: { stop: 1 }, tokensIn: 45, tokensOut: 12, modelMs: 320,
+    route: [], requests: [{ seq: 2, node: "check", slot: "coder", finishReason: "stop" }],
+  };
+  // Strict Mode can abort and repeat a read on mount. Keep the fixture
+  // unavailable until the person chooses Refresh, regardless of request count.
+  let ready = false, starts = 0, reveals = 0, cancelled = false;
+  await page.route("**/api/runs/**", async (route) => {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+    if (pathname === original + "/replay") {
+      if (request.method() === "POST") {
+        starts++;
+        expect(request.postDataJSON()).toEqual({
+          requestId: expect.any(String), flowSha256: flow.sha256,
+          installationSha256: install, sourceJournalSha256: journal,
+        });
+        return route.fulfill({ json: { id: freshId, phase: "running" } });
+      }
+      if (!ready) return route.fulfill({ status: 409, json: { error: {
+        code: "REPLAY_EVIDENCE",
+        message: "The recording is missing, incomplete or has changed. Choose another recorded run.",
+      } } });
+      return route.fulfill({ json: {
+        input: "Private original input", entryFlowSha256: flow.sha256, journalSha256: journal,
+        installationSha256: install, incomplete: false, uncertainMutation: true, modelsReady: true,
+        models: [{ slot: model.slot, engine: "llama", sha256: model.sha256, ctx: 2048, temperature: 0.2, topP: 0.95 }],
+        revisions: [{ title: flow.title, version: 1, flowSha256: flow.sha256, installationSha256: install }],
+      } });
+    }
+    if (pathname === original + "/recorded-calls/3") {
+      reveals++;
+      return route.fulfill({ json: { arguments: { text: "<script>private</script>", truncated: true }, result: null } });
+    }
+    if (!pathname.startsWith(replay)) return route.fallback();
+    const run = () => ({
+      id: freshId, replayOf: runId, flowSha256: flow.sha256, phase: cancelled ? "failed" : "running",
+      workerActive: !cancelled, canResume: false, error: cancelled ? "Cancelled." : undefined, lastSeq: 4,
+    });
+    if (pathname === replay) return route.fulfill({ json: { run: run(), events: [], nextSeq: 4, hasMore: false } });
+    if (pathname === replay + "/action") {
+      expect(request.postDataJSON()).toEqual({ action: "cancel" });
+      cancelled = true;
+      return route.fulfill({ json: { run: run() } });
+    }
+    if (pathname === replay + "/perfetto/info") return route.fulfill({ json: { workers: 0 } });
+    expect(pathname).toBe(replay + "/comparison");
+    return route.fulfill({ json: {
+      comparison: {
+        source: summary, replay: { ...summary, runId: freshId, outcome: "cancelled" },
+        matchedResults: 0, unusedSourceResults: 1, simulatedMutations: 0, promptPinsAvailable: true,
+        firstToolDifference: { position: 1, source: call, replay: null },
+        sourceCalls: [{ ...call, requestSeq: 3, resultSeq: 4 }], matches: [],
+      },
+      sourceReport: report, replayReport: null, sourceInstallationSha256: install,
+      replayInstallationSha256: install, models: [],
+    } });
+  });
+  await setup(page);
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.getByRole("link", { name: "History", exact: true }).click();
+  await page.getByRole("link", { name: "Tool recording" }).click();
+  await page.getByRole("button", { name: "Replay with revision" }).click();
+  await expect(page.getByRole("alert")).toContainText("recording is missing");
+  expect(starts).toBe(0);
+  ready = true;
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect(page.getByText("Private original input")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start replay" })).toBeDisabled();
+  await page.getByRole("combobox", { name: "Revision to test" }).selectOption(install);
+  expect(starts).toBe(0);
+  await page.getByRole("button", { name: "Start replay" }).click();
+  await expect(page.getByRole("button", { name: "Cancel run…" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pause" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Cancel run…" }).click();
+  await page.getByRole("button", { name: "Cancel run", exact: true }).click();
+  await expect(page.getByText("First changed tool call · 1")).toBeVisible();
+  expect(starts).toBe(1);
+  expect(reveals).toBe(0);
+  await page.getByRole("button", { name: "Reveal arguments and result" }).click();
+  await expect(page.locator(".replay pre")).toHaveText("<script>private</script>");
+  await expect(page.locator(".replay script, .replay img")).toHaveCount(0);
+  const revealedReads = reveals;
+  expect(revealedReads).toBeGreaterThan(0);
+  await chooseLanguage(page, "he");
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  await expect(page.locator(".replay pre")).toHaveText("<script>private</script>");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  expect(reveals).toBe(revealedReads);
+});
+
 test("each bundled language works at 320px without contacting the desktop service", async ({ page }) => {
   await simulate(page);
   await page.setViewportSize({ width: 320, height: 740 });
@@ -960,4 +1104,94 @@ test("a blocked preference store leaves the language menu and passphrase usable"
   await page.locator(".language-picker summary").click();
   await page.keyboard.press("Escape");
   await expect(page.locator(".language-picker summary")).toBeFocused();
+});
+
+test("History checks local flow reports and reveals private text only on request", async ({ page }) => {
+  const state = await simulate(page);
+  await setup(page);
+  await page.getByRole("link", { name: "History", exact: true }).click();
+  const title = "Open a flow test report";
+  await page.getByText(title, { exact: true }).click();
+  const picker = page.getByLabel(title, { exact: true });
+  const load = (data: unknown) => picker.setInputFiles({
+    name: "checks.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(data)),
+  });
+  const pin = "0".repeat(64);
+  const trial = {
+    id: "answer-a", pair: "answer", variant: "baseline", repeat: 1, split: "held-out",
+    status: "passed", taskSuccess: true, effect: "unavailable", blocked: 0, unknownEffect: false,
+    firstDifference: null, steps: [],
+  };
+  const data = {
+    format: "trollm.flow-case-report.v1", mode: "recorded", inferenceCalls: 0, liveToolCalls: 0,
+    pins: { casesSha256: pin, fixturesSha256: null, flowSha256: null, engineSha256: null,
+      observationsSha256: pin, runnerSha256: pin, scorerSha256: pin },
+    summary: { planned: 2, scored: 2, passed: 1, failed: 1, missing: 0, blocked: 0, unknown: 0,
+      forbidden: 0, unsupported: 0, timeout: 0, error: 0, invalid: 0, baselineSuccess: 1,
+      changedSuccess: 0, regressions: 1, recoveries: 0 },
+    trials: [trial, { ...trial, id: "answer-b", variant: "changed", status: "failed", taskSuccess: false,
+      firstDifference: { kind: "answer", position: 2, node: null },
+      sample: { input: "Private example", expected: "r17", actual: "<img src=x onerror=alert(1)>" } }],
+  };
+  await load(data);
+  await expect(page.getByText("2 of 2 scored · 1 passed · 1 failed · 0 missing")).toBeVisible();
+  await page.getByText(/answer-b · answer/).click();
+  const outcomes = page.locator(".trial-outcomes");
+  await expect(outcomes.locator("dt")).toHaveText(["Outcome", "Task result", "Observed effect"]);
+  await expect(outcomes.locator("dd")).toHaveText(["failed", "failed", "unavailable"]);
+  await expect(page.getByText("answer · 2")).toBeVisible();
+  await expect(page.getByText("Private example")).toHaveCount(0);
+  await page.getByText("Show private input, expected answer and actual answer").click();
+  await expect(page.getByText("Private example")).toBeVisible();
+  await expect(page.getByText("<img src=x onerror=alert(1)>", { exact: true })).toBeVisible();
+  await expect(page.locator("img[src=x]")).toHaveCount(0);
+  await page.getByRole("button", { name: "Close report" }).click();
+  await expect(page.getByText("Private example")).toHaveCount(0);
+  await load({ ...data, summary: { ...data.summary, passed: 2 } });
+  await expect(page.getByRole("alert")).toContainText("matching case totals");
+  await load({ ...data, trials: [trial, trial] });
+  await expect(page.getByRole("alert")).toContainText("matching case totals");
+  await load({ ...data, summary: { ...data.summary, changedSuccess: 1 },
+    trials: [trial, { ...data.trials[1], taskSuccess: true }] });
+  await expect(page.getByRole("alert")).toContainText("matching case totals");
+  const tool = { kind: "tool", node: "act", seq: 1, effect: "none", ruleIndex: 0, dispatched: true };
+  const simulation = {
+    ...data, mode: "simulation",
+    pins: { ...data.pins, fixturesSha256: pin, flowSha256: pin, engineSha256: pin, observationsSha256: null },
+    trials: data.trials.map((row) => ({ ...row, effect: "unchanged", steps: [tool] })),
+  };
+  // The queue example's correct answer cannot excuse a forbidden state change.
+  const wrong = {
+    ...trial, id: "wrong", variant: "changed", status: "failed", taskSuccess: true, effect: "forbidden",
+    firstDifference: { kind: "effect", position: 3, node: "act" },
+    steps: [{ ...tool, seq: 3, intentSeq: 2, effect: "forbidden" }],
+  };
+  await load({ ...simulation, summary: { ...data.summary, changedSuccess: 1, forbidden: 1 },
+    trials: [simulation.trials[0], wrong] });
+  await page.getByText(/wrong · answer/).click();
+  await expect(outcomes.locator("dd")).toHaveText(["failed", "passed", "forbidden"]);
+  await expect(page.getByText("Show private input, expected answer and actual answer")).toHaveCount(0);
+  const lost = {
+    ...wrong, id: "lost", status: "unknown", taskSuccess: null, effect: "unknown", unknownEffect: true,
+    steps: [{ kind: "tool", node: "act", seq: 3, dispatched: true, intentSeq: 2, effect: "unknown" }],
+  };
+  await load({ ...simulation, summary: { ...data.summary, scored: 1, failed: 0, missing: 1, unknown: 1, regressions: 0 },
+    trials: [simulation.trials[0], lost] });
+  await page.getByText(/lost · answer/).click();
+  await expect(outcomes.locator("dd")).toHaveText(["unknown", "unknown", "unknown"]);
+  for (const steps of [
+    [{ ...tool, intentSeq: 2, effect: "forbidden" }],
+    [{ kind: "tool", node: "act", seq: 1, dispatched: true, intentSeq: 2, effect: "unknown" }],
+    [{ kind: "model", node: "act", seq: 1, proposal: "tool" },
+      { kind: "error", node: "act", seq: 2, decision: "tool-call-parse" }],
+  ]) {
+    await load(simulation);
+    await expect(page.getByText("1 regressions · 0 recoveries")).toBeVisible();
+    await load({ ...simulation, trials: [{ ...simulation.trials[0], steps }, simulation.trials[1]] });
+    await expect(page.getByRole("alert")).toContainText("matching case totals");
+  }
+  await load(data);
+  await expect(page.getByText("1 regressions · 0 recoveries")).toBeVisible();
+  expect(state.starts).toEqual([]);
+  expect(state.actions).toEqual([]);
 });

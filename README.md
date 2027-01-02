@@ -9,12 +9,22 @@ call a tool such as the calculator, or connect to a service you choose.
 [Explore phone measurements on Bench](https://bench.trollm.im/)
 
 **Android 13 or later** · [Get it on Google Play](https://play.google.com/store/apps/details?id=com.trollm.app)
+· [Xiaomi GetApps](https://global.app.mi.com/details?la=en_US&id=com.trollm.app)
 or [download the latest signed APK](https://github.com/e2llm/trollm/releases/latest/download/app-release.apk).
 Already have trollm? Keep it installed to preserve your flows, models and
 run history. From 2.4.1 or earlier, [follow the upgrade steps](docs/INSTALL-ANDROID.md#choose-your-apk)
-before switching to Play.
+before switching to a store.
 
-**[New in 2.5.2](https://github.com/e2llm/trollm/releases/tag/v2.5.2)** · [Linux Desktop](apps/desktop/README.md) and
+**In the 2.6.0 source** · [Try a text file](docs/ANDROID-FLOW-SHARING.md#use-a-note-as-text),
+[pack a flow](docs/FLOW-AUTHORING.md#package-an-existing-v1-flow),
+[check connected tools](integrations/mcp/README.md#check-connected-tools)
+or [replay a revision](apps/desktop/README.md#save-tool-calls-for-replay).
+You can [try a ticket example](flows/examples/selection-tickets/README.md)
+and [test a pair of decisions](integrations/evidence/cases/README.md)
+without a browser service or model download. Check the version on your
+chosen [release](https://github.com/e2llm/trollm/releases/latest) before following these steps.
+
+[Linux Desktop](apps/desktop/README.md) and
 [Flow Editor](docs/FLOW-EDITOR.md#choose-a-language) now offer the same
 [29 languages as Android](docs/INSTALL-ANDROID.md#choose-a-language).
 On your phone, you can [compare a benchmark or offer it to Bench](docs/SUMMARY-BENCHMARK-ANDROID.md#contribute-to-bench).
@@ -69,7 +79,7 @@ inspect the saved prompt as well.
    copy it or use **Share result** on a flow that offers it. **Run history**
    lets you come back to the same result.
 
-Open **Settings → About trollm** in 2.5.2 or **Manage flows → About trollm**
+Open **Settings → About trollm** in 2.5.2 or later, or **Manage flows → About trollm**
 in 2.5.0 to see the installed version, Android update code, build type
 and source revision. The website has its own release
 version in the footer. [Version and build identity](docs/VERSIONING.md)

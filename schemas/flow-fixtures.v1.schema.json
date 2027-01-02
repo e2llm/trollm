@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "trollm scripted simulation fixtures, version 1",
+  "type": "object", "additionalProperties": false, "required": ["format", "source", "tools", "cases"],
+  "properties": {
+    "format": {"const": "trollm.flow-fixtures.v1"},
+    "source": {
+      "type": "object", "additionalProperties": false, "required": ["id", "kind", "observedAt"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "kind": {"enum": ["synthetic", "derived"]},
+        "observedAt": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+        "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      },
+      "if": {"properties": {"kind": {"const": "derived"}}}, "then": {"required": ["sha256"]}
+    },
+    "tools": {
+      "type": "object", "maxProperties": 32, "propertyNames": {"$ref": "#/$defs/tool"},
+      "additionalProperties": {"type": "object"}
+    },
+    "cases": {
+      "type": "object", "minProperties": 1, "maxProperties": 256,
+      "propertyNames": {"$ref": "#/$defs/id"}, "additionalProperties": {"$ref": "#/$defs/fixture"}
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$", "not": {"pattern": "[\\r\\n]"}},
+    "tool": {"type": "string", "maxLength": 128, "pattern": "^(?!(?:local|flow)\\.)[A-Za-z0-9_-]+\\.[A-Za-z0-9_.-]+$", "not": {"pattern": "[\\r\\n]"}},
+    "ids": {"type": "array", "maxItems": 64, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+    "state": {"type": "object", "maxProperties": 64, "propertyNames": {"$ref": "#/$defs/id"}},
+    "pointer": {"type": "string", "maxLength": 512, "pattern": "^/(?:[^~]|~[01])*$"},
+    "rule": {
+      "type": "object", "additionalProperties": false, "required": ["tool", "args"],
+      "properties": {
+        "tool": {"$ref": "#/$defs/tool"}, "args": {"type": "object"},
+        "result": {}, "read": {"$ref": "#/$defs/id"}, "set": {"$ref": "#/$defs/state"},
+        "unknown": {"const": true}
+      },
+      "oneOf": [{"required": ["result"]}, {"required": ["read"]}, {"required": ["unknown"]}],
+      "dependentRequired": {"set": ["result"]}
+    },
+    "check": {
+      "type": "object", "additionalProperties": false, "required": ["path"],
+      "properties": {
+        "path": {"$ref": "#/$defs/pointer"}, "equals": {},
+        "oneOf": {"type": "array", "minItems": 1, "maxItems": 32}, "absent": {"const": true}
+      },
+      "oneOf": [{"required": ["equals"]}, {"required": ["oneOf"]}, {"required": ["absent"]}]
+    },
+    "fixture": {
+      "type": "object", "additionalProperties": false, "required": ["scripted", "rules", "state", "expect"],
+      "properties": {
+        "scripted": {
+          "type": "object", "maxProperties": 16, "propertyNames": {"$ref": "#/$defs/id"},
+          "additionalProperties": {"type": "array", "maxItems": 64, "items": {"type": "string", "maxLength": 65536}}
+        },
+        "rules": {"type": "array", "maxItems": 64, "items": {"$ref": "#/$defs/rule"}},
+        "state": {"$ref": "#/$defs/state"},
+        "change": {
+          "type": "object", "additionalProperties": false, "required": ["path", "visible", "hidden"],
+          "properties": {
+            "path": {"$ref": "#/$defs/pointer"},
+            "visible": {"$ref": "#/$defs/ids"}, "hidden": {"$ref": "#/$defs/ids"}
+          }
+        },
+        "expect": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "answer": {"$ref": "#/$defs/pointer"},
+            "outcome": {"enum": ["succeeded", "paused", "failed"]},
+            "allowedChanges": {"$ref": "#/$defs/ids"},
+            "checks": {"type": "array", "maxItems": 64, "items": {"$ref": "#/$defs/check"}}
+          }
+        }
+      }
+    }
+  }
+}

@@ -52,7 +52,8 @@ or create a document-length scrolling page.
   Show a static instruction preview with unresolved runtime values identified.
   Node, Package, Source, Feedback and Changes tabs share the independent right
   pane. Choosing a node or source opens its relevant tab; comment actions open
-  Feedback. Draft revision/target/excerpt remain pinned until saved or discarded.
+  Feedback. The target and revision stay pinned until the user adds or
+  discards the comment, including while the browser saves the draft.
 - Limits: distinguish generation limits, task-loop limits and flow-frame budgets.
   Explain omission/defaults and actual timeout enforcement. Reserved inactive
   `input.promptTemplate` must be visibly inactive. Package model/setup defaults
@@ -105,9 +106,12 @@ Serve built browser assets and the inspection API from the same origin.
   normal security headers. Document trusted operator hosting and external TLS/
   access-control integration. This release has no accounts or shared database.
 
-Comments and baseline snapshots live in the browser review session; export is
-the durable handoff. Users must be able to download feedback without a live LLM
-connection. Do not send packages to third-party renderers or telemetry.
+The browser stores [review notes](../../apps/flow-review/README.md#recover-or-delete-review-notes)
+separately from editor projects. Persist only comment text, labels, anchors
+and identifiers. Reopen matching sources to recover excerpts. Keep baseline
+snapshots in memory. Warn about unsaved edits if storage is unavailable or
+another tab has changed the record. Keep Markdown export available offline.
+Keep packages and comments out of telemetry and third-party renderers.
 
 ## Delivery and validation
 

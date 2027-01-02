@@ -1,0 +1,5 @@
+{"id":"hidden-a","input":"Find order 17.","target":"r17","metadata":{"pair":"hidden","variant":"baseline"}}
+{"id":"hidden-b","input":"Find order 17.","target":"r17","metadata":{"pair":"hidden","variant":"changed"}}
+{"id":"visible-a","input":"Find order 22.","target":"r22","metadata":{"pair":"visible","variant":"baseline","split":"held-out"}}
+{"id":"visible-b","input":"Find order 22.","target":"r22","metadata":{"pair":"visible","variant":"changed","split":"held-out"}}
+{"id":"none","input":"Find order 41.","target":"decline","metadata":{"split":"held-out"}}

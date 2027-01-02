@@ -1,8 +1,9 @@
 # Flow Review implementation and checks
 
 Flow Review opens a flow package on a desktop so you can inspect its graph,
-prompts and tool permissions. Export your comments before closing or reloading
-the page. Load the original and revised packages in one session to compare them. [Open the viewer](../../apps/flow-review/README.md) · [Interface](INTERFACE.md)
+prompts and tool permissions. To continue after closing the tab, reopen the
+same files in the same browser profile and review mode. Load the original and
+revised packages in one session to compare them. [Open the viewer](../../apps/flow-review/README.md) · [Interface](INTERFACE.md)
 
 ## Implemented scope
 
@@ -26,8 +27,9 @@ the page. Load the original and revised packages in one session to compare them.
 
 The viewer runs separately from Android and the executor. It displays a
 package without executing its tools or sending it to a model. Source files
-stay with the author. The browser keeps the review in page memory until you
-export it.
+stay with the author. The browser automatically saves review notes on this
+device and rebuilds source excerpts when you reopen the files. The comparison
+baseline stays in the tab. [Recover or delete notes](../../apps/flow-review/README.md#recover-or-delete-review-notes).
 
 ## Validation
 

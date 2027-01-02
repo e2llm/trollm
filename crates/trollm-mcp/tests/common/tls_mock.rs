@@ -18,7 +18,7 @@ impl TlsMcpServer {
     pub fn start_with_protocol(version: &'static str) -> Self {
         Self::wrap(MockMcpServer::start_with_protocol(version))
     }
-    fn wrap(inner: MockMcpServer) -> Self {
+    pub(crate) fn wrap(inner: MockMcpServer) -> Self {
         let target = inner
             .url
             .strip_prefix("http://")

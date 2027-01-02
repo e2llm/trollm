@@ -1,7 +1,8 @@
 import { t, useLanguage, menu, LanguagePicker } from "./i18n";
-import { StrictMode, useEffect, useState } from "react";
+import { StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { App, ColorTheme } from "./App";
+import type { ReviewSession } from "./useReviewNotes";
 import { Editor } from "./Editor";
 import { Traces } from "./Traces";
 import fuzz from "./trollm_fuzz.webp";
@@ -26,6 +27,7 @@ function tab() {
 }
 function Workspace() {
   const language = useLanguage();
+  const notes = useRef<ReviewSession>(null);
   const [page, setPage] = useState(tab);
   const [review, setReview] = useState<"catalog" | "review" | undefined>(() =>
     page === "catalog" || page === "review" ? page : undefined,
@@ -33,13 +35,27 @@ function Workspace() {
   useEffect(() => {
     function changed() {
       const next = tab();
-      if (next === "review" || next === "catalog") setReview(next);
+      if (next === "review" || next === "catalog") {
+        // Switching the review mode replaces its React tree. A hash change
+        // bypasses the browser's beforeunload safeguard.
+        if (
+          review &&
+          review !== next &&
+          notes.current?.unsaved &&
+          !window.confirm(t("feedback.leave"))
+        ) {
+          history.replaceState(history.state, "", "#" + review);
+          setPage(review);
+          return;
+        }
+        setReview(next);
+      }
       setPage(next);
       window.scrollTo(0, 0);
     }
     window.addEventListener("hashchange", changed);
     return () => window.removeEventListener("hashchange", changed);
-  }, []);
+  }, [review]);
   const reviewing = page === "review" || page === "catalog";
   return (
     <>
@@ -92,7 +108,7 @@ function Workspace() {
       </div>
       {review && (
         <div className="review-workspace" hidden={!reviewing}>
-          <App key={review} local={review === "review"} />
+          <App ref={notes} key={review} local={review === "review"} />
         </div>
       )}
     </>

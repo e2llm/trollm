@@ -229,6 +229,9 @@ details > summary:hover { text-decoration: underline; }
 .run-status ~ .actions, .run-status ~ .notice { margin-top: 0.7rem; }
 .report-text { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 1rem; max-width: 80ch; }
 .report-panel .subtle:not(:empty) { margin-top: 0.7rem; }
+.trial-outcomes { display: grid; grid-template-columns: fit-content(55%) minmax(0, 1fr); gap: 0.3rem 1rem; margin-block: 0.75rem; overflow-wrap: anywhere; }
+.trial-outcomes dt { color: var(--muted); }
+.trial-outcomes dd { margin: 0; font-weight: 650; }
 .activity[open] summary { margin-bottom: 0.6rem; }
 .event-list { padding: 0; margin: 0.55rem 0; list-style: none; font-size: 0.88rem; }
 .event-list li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); gap: 0.7rem; padding: 0.42rem 0; overflow-wrap: anywhere; }

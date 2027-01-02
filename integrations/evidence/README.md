@@ -10,6 +10,9 @@ check, and optional lab tracing.
 
 Use a labelled case pack to ask the same questions of two candidates. Each observation records one kind of evidence. The report shows semantic scores, execution checks and device measurements separately. All preparation and scoring commands below work with local files. They can run without an Android device or a platform account.
 
+For a local check with JSON Lines, paired inputs, disposable simulated tools
+or a report you can open in Desktop, follow [Test a flow revision](cases/README.md).
+
 ## Try the comparison
 
 From the repository root, run the four synthetic purchasing cases.

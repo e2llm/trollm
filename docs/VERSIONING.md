@@ -54,6 +54,14 @@ updates must preserve the installed app's signing identity or provide
 an authorized signing history. Keep each released checksum and certificate
 record with the release it describes.
 
+**2.6.0** uses Android code 96. It combines the planned maintenance
+changes with the v1 source packer, local paired tests, Desktop replay,
+explicit tool discovery checks and Android text file intake. Existing
+bundles still use v1. The additional portable test formats have their own
+versions. The Android benchmark keeps its v2 measurement format.
+No separate 2.5.3 is planned. A build number in source identifies a
+candidate until the signed release and its checksums are available.
+
 **2.5.2** uses Android code 95. It combines the held patch work and
 [phone contributions](SUMMARY-BENCHMARK-ANDROID.md#contribute-to-bench).
 There is no separately released 2.5.1. Code 94 results retain their
@@ -64,7 +72,7 @@ Start a new campaign for the new build. The benchmark workload is unchanged.
 
 ## App, website and manual versions
 
-In 2.5.2, open **Settings → About trollm**. In 2.4 and 2.5.0,
+From 2.5.2, open **Settings → About trollm**. In 2.4 and 2.5.0,
 choose **Manage flows → About trollm**. This shows the installed
 app version, its update code, build type, source revision, embedded editor
 and Perfetto version. **Copy build details** copies the build identity for

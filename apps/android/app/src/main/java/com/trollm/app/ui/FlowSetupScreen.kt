@@ -33,6 +33,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -95,10 +96,13 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import uniffi.trollm_uniffi.FlowInfo
+import uniffi.trollm_uniffi.TrollmRuntime
 
 /** Observe saved setup and model files. Mutations require an explicit user action. */
 @Composable
 internal fun FlowSetupScreen(
+    runtime: TrollmRuntime,
+    installation: String?,
     pinned: FlowSetup,
     flow: FlowInfo,
     sourceInstallation: String?,
@@ -570,6 +574,23 @@ internal fun FlowSetupScreen(
                         if (saved == SavedSignIn.MISSING) SecondaryAction(
                             nativeString(R.string.set_up_value_connection, name), { onOpenConnection(name, connection.url) }, enabled = !starting,
                         )
+                    }
+                    // Check only the selected saved connection. Leaving this
+                    // setup (including sign-in) discards the previous result.
+                    if (remoteAllowed && installation != null && sourceInstallation == null &&
+                        lifecycleState == Lifecycle.State.RESUMED && settingsError == null &&
+                        (connection.isAnonymous || saved == SavedSignIn.SAVED)) {
+                        key(installation, name, connection.url, settingsRevision) {
+                            ConnectedTools(
+                                endpoint = connection.url,
+                                enabled = !starting,
+                                check = {
+                                    runtime.checkConnectedTools(
+                                        flow.sha256, installation, name, connection.url, remoteAllowed,
+                                    )
+                                },
+                            )
+                        }
                     }
                 }
                 when {

@@ -1,4 +1,5 @@
 import { useNotice, t } from "./i18n";
+import { CaseReport } from "./CaseReport";
 import { useCallback, useState, type FormEvent } from "react";
 import { flowPath, json, message, type Revision, type Api, type Flow, type Run } from "./api";
 import { flowHref, PageTitle, Problem, ReadFailure, runHref, runLabel, useResource } from "./common";
@@ -133,6 +134,7 @@ export function History({
         </div>
       </> : <button type="button" className="secondary" disabled={!history.value || !!history.error} onClick={() => setConfirm(true)}>{t("history.reviewed")}</button>}
     </section>}
+    <CaseReport />
     {history.loading && <p role="status">{t("history.loading")}</p>}
     {history.error && <ReadFailure text={history.error} retry={history.refresh} />}
     {history.value && (history.value.runs.length ? (
@@ -140,7 +142,11 @@ export function History({
         {history.value.runs.map((run) => (
           <li key={run.id} className="list-row">
             <a dir="auto" href={runHref(run.id)}>{flows.find((flow) => flow.sha256 === run.flowSha256)?.title ?? t("history.saved")}</a>
-            <span className={`pill ${run.phase}`}>{runLabel(run)}</span>
+            <div className="actions">
+              {run.replayOf && <a className="pill" href={runHref(run.id)}>{t("replay.title")}</a>}
+              {run.recordedTools && <a className="pill" href={runHref(run.id)}>{t("replay.recorded")}</a>}
+              <span className={`pill ${run.phase}`}>{runLabel(run)}</span>
+            </div>
           </li>
         ))}
       </ul>

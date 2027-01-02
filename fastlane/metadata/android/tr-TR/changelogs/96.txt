@@ -1,0 +1,1 @@
+Uyumlu bir iş akışında kısa bir .txt dosyası açın. Başlatmadan önce metni önizleyin ve düzenleyin. Bir MCP bağlantısının hangi araçları sunduğunu, araçları çalıştırmadan inceleyin. Camp oturum açma işlemi takılırsa trollm içinden Android bağlantı ayarlarını açın.

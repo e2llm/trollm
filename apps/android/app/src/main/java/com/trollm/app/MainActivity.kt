@@ -223,6 +223,7 @@ class MainActivity : ComponentActivity() {
                     navigate(AppNavigation.flow(flow, "flow:${UUID.randomUUID()}", installation, association, personalInstallation)
                         .copy(sharedDraft = sharedDraft?.save()))
                 }
+                var noteSlot by remember(navigation.runScreenKey) { mutableStateOf<NoteSlot>(NoteSlot.Waiting) }
                 val notice = incoming
                 var shareTargets by remember(notice) { mutableStateOf<List<ShareTarget>?>(null) }
                 LaunchedEffect(navigation.page, modeActive, modeReady) {
@@ -264,14 +265,18 @@ class MainActivity : ComponentActivity() {
                     catchingOperation {
                         StarterFlows.ensureInstalled(applicationContext, runtime)
                         withContext(Dispatchers.IO) {
-                            (if (modeActive) runtime.listFlows() else runtime.activeFlows()).mapNotNull { flow ->
-                                if (modeActive && flow != modeSelection?.flow) return@mapNotNull null
-                                catchingOperation {
-                                    runtime.flowSetup(flow.sha256)?.let { FlowSetup.parse(it).matchShare(flow, share) }
-                                        ?.copy(installation = runtime.flowInstallationSha256(flow.sha256),
-                                            usesRemote = (!modeActive || modeSelection?.allowRemote == true) &&
-                                                runtime.flowUsesRemoteTools(flow.sha256))
-                                }.getOrNull()
+                            (if (modeActive) runtime.listFlows() else runtime.activeFlows()).flatMap { flow ->
+                                if (modeActive && flow != modeSelection?.flow) return@flatMap emptyList()
+                                catchingOperation scanFlow@{
+                                    val options = runtime.flowSetup(flow.sha256)?.let {
+                                        FlowSetup.parse(it).shareOptions(flow, share)
+                                    }.orEmpty()
+                                    if (options.isEmpty()) return@scanFlow emptyList<ShareTarget>()
+                                    val installation = runtime.flowInstallationSha256(flow.sha256)
+                                    val remote = (!modeActive || modeSelection?.allowRemote == true) &&
+                                        runtime.flowUsesRemoteTools(flow.sha256)
+                                    options.map { it.copy(installation = installation, usesRemote = remote) }
+                                }.getOrDefault(emptyList())
                             }
                         }
                     }.onSuccess { shareTargets = it }.onFailure { shareTargets = emptyList() }
@@ -377,6 +382,11 @@ class MainActivity : ComponentActivity() {
                                 sourceAssociation = screen.sourceAssociation,
                                 personalInstallation = screen.personalInstallation,
                                 sharedDraft = visibleShare,
+                                registerNoteEditor = { noteSlot = it },
+                                notePicker = incomingShares.picker,
+                                onPickNote = if (!modeActive || modeSelection?.allowIncoming == true) {
+                                    { uri, target -> incomingShares.chooseNote(applicationContext, runtime, uri, target, key) }
+                                } else null,
                                 operatorInstallation = modeSelection?.installation.takeIf { modeActive },
                                 operatorShare = modeActive && modeSelection?.allowOutgoing == true,
                                 operatorRemoteAllowed = modeSelection?.allowRemote.takeIf { modeActive },
@@ -501,14 +511,32 @@ class MainActivity : ComponentActivity() {
                     ShareIntakeDialog(
                         incoming = notice.share,
                         matches = shareTargets,
-                        busy = staging == IncomingShareViewModel.Stage.Copying,
-                        error = (staging as? IncomingShareViewModel.Stage.Failed)?.message,
-                        onSelect = { target ->
+                        stage = staging,
+                        delivery = (staging as? IncomingShareViewModel.Stage.NotePreview)
+                            ?.delivery(navigation.noteDraftKey, noteSlot),
+                        onConfirmNote = confirm@{ preview ->
+                            if (incomingShares.stage.value !== preview || incomingShares.notice.value !== notice) return@confirm
+                            val target = preview.target
+                            val slot = noteSlot
+                            when (preview.delivery(navigation.noteDraftKey, slot)) {
+                                NoteDelivery.REPLACE -> (slot as NoteEditor).applyText(preview.value)
+                                NoteDelivery.NEW -> openFlow(target.flow, sharedDraft = ShareDraft(
+                                    target.mapping.input, preview.value, installation = target.installation))
+                                NoteDelivery.WAIT, NoteDelivery.CHANGED -> return@confirm
+                            }
+                            incomingShares.dismiss(notice)
+                        },
+                        onSelect = select@{ target ->
+                            if (incomingShares.notice.value !== notice || incomingShares.stage.value != null) return@select
                             val text = target.text
                             if (text != null) {
                                 openFlow(target.flow, sharedDraft = ShareDraft(target.mapping.input, text,
                                     installation = target.installation))
                                 incomingShares.dismiss(notice)
+                            } else if (target.readsNote) {
+                                val draft = navigation.noteDraftFor(target.flow.sha256)
+                                if (!modeActive && draft != null && draft != navigation) navigate(draft)
+                                incomingShares.stageNote(applicationContext, runtime, notice, target, draft?.noteDraftKey)
                             } else {
                                 incomingShares.stageFiles(applicationContext, runtime, notice, target)
                             }

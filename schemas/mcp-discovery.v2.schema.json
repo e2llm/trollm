@@ -14,7 +14,7 @@
       "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
       "not": { "enum": ["local", "flow"] }
     },
-    "protocolVersion": { "enum": ["2025-03-26", "2025-06-18"] },
+    "protocolVersion": { "enum": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"] },
     "endpointSha256": { "$ref": "#/$defs/sha256" },
     "visibleTools": { "type": "integer", "minimum": 1, "maximum": 1024 },
     "descriptorSha256": { "$ref": "#/$defs/sha256" },

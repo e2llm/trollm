@@ -795,7 +795,7 @@ async fn returns_the_shared_runtimes_saved_report_with_the_stub_backend() {
         .write(true)
         .create_new(true)
         .mode(0o600)
-        .open(file)
+        .open(&file)
         .unwrap()
         .write_all(model)
         .unwrap();
@@ -836,7 +836,7 @@ async fn returns_the_shared_runtimes_saved_report_with_the_stub_backend() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert!(verified, "stub model fixture did not verify");
-    let start = json!({"requestId":START_ID,"flowSha256":sha,"input":"A short article."});
+    let start = json!({"requestId":START_ID,"flowSha256":sha,"input":"A short article.","recordToolCalls":true});
     let (status, started) = send(
         &app,
         request("POST", "/api/runs", Some(&token), Some(start)),
@@ -846,6 +846,44 @@ async fn returns_the_shared_runtimes_saved_report_with_the_stub_backend() {
     let view = wait_for_run(&app, &token, &started["id"]).await;
     assert_eq!(view["run"]["phase"], "succeeded", "{view}");
     assert_eq!(view["run"]["report"], "stub model response");
+    let source = started["id"].as_str().unwrap();
+    let replay = format!("/api/runs/{source}/replay");
+    let (status, preview) = send(&app, request("GET", &replay, Some(&token), None)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(preview["models"][0]["sha256"], model_sha);
+    assert_eq!(preview["models"][0]["ctx"], 4096);
+    assert_eq!(preview["modelsReady"], true);
+    assert!(!preview.to_string().contains(file.to_str().unwrap()));
+    let start = || {
+        json!({
+            "requestId":uuid::Uuid::new_v4(), "flowSha256":sha,
+            "installationSha256":preview["installationSha256"],
+            "sourceJournalSha256":preview["journalSha256"]
+        })
+    };
+    let (status, replayed) =
+        send(&app, request("POST", &replay, Some(&token), Some(start()))).await;
+    assert_eq!(status, StatusCode::OK, "{replayed}");
+    let fresh = wait_for_run(&app, &token, &replayed["id"]).await;
+    assert_eq!(fresh["run"]["phase"], "succeeded");
+    assert!(
+        fresh["run"]["report"].is_null(),
+        "show reports only with verified comparisons"
+    );
+    let uri = format!("/api/runs/{}/comparison", replayed["id"].as_str().unwrap());
+    let (status, result) = send(&app, request("GET", &uri, Some(&token), None)).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(result["sourceReport"], "stub model response");
+    assert_eq!(result["replayReport"], "stub model response");
+    assert_eq!(result["comparison"]["replay"]["modelCalls"], 1);
+    assert_eq!(result["comparison"]["replay"]["tokensOut"], 4);
+    fs::remove_file(file).unwrap();
+    let (_, unavailable) = send(&app, request("GET", &replay, Some(&token), None)).await;
+    assert_eq!(unavailable["modelsReady"], false);
+    let (status, rejected) =
+        send(&app, request("POST", &replay, Some(&token), Some(start()))).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(rejected["error"]["code"], "REPLAY_MODELS");
 }
 
 fn copy_tree(source: &Path, destination: &Path) {
@@ -874,6 +912,53 @@ async fn save_fixture_bearer(app: &Router, session: &str) {
     .await;
     assert_eq!(status, StatusCode::OK, "{value}");
     assert!(!value.to_string().contains("test-bearer-secret"));
+}
+
+#[tokio::test]
+async fn check_tools_requires_the_current_selection_and_skips_unused_connections() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = open(&dir.path().join("live"));
+    let token = login(&app).await;
+    save_fixture_bearer(&app, &token).await;
+    let (sha, archive) = calculation_bundle(false, true, Some((FIXTURE_ENDPOINT, "bearer")), None);
+    let (status, imported) = send(&app, import_request(&token, archive)).await;
+    assert_eq!(status, StatusCode::OK, "{imported}");
+    let view = format!("/api/flows/{sha}");
+    let check = format!("{view}/check-tools");
+    let (_, detail) = send(&app, request("GET", &view, Some(&token), None)).await;
+    let selection = &detail["toolCheckIds"]["fixture"];
+    assert_eq!(selection.as_str().unwrap().len(), 64);
+    let body = json!({"name":"fixture","selection":selection});
+    let (status, _) = send(&app, request("POST", &check, None, Some(body.clone()))).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let mut override_url = body.clone();
+    override_url["url"] = json!("https://different.example.invalid/mcp");
+    let (status, _) = send(
+        &app,
+        request("POST", &check, Some(&token), Some(override_url)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, result) = send(
+        &app,
+        request("POST", &check, Some(&token), Some(body.clone())),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(result["issue"], "unused");
+    assert_eq!(result["tools"], json!([]));
+    assert!(!result.to_string().contains("test-bearer-secret"));
+    assert!(!result.to_string().contains(FIXTURE_ENDPOINT));
+    let (_, same) = send(&app, request("GET", &view, Some(&token), None)).await;
+    assert_eq!(&same["toolCheckIds"]["fixture"], selection);
+    assert_eq!(same["canStart"], true);
+    save_fixture_bearer(&app, &token).await;
+    let (status, _) = send(&app, request("POST", &check, Some(&token), Some(body))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, changed) = send(&app, request("GET", &view, Some(&token), None)).await;
+    assert_ne!(&changed["toolCheckIds"]["fixture"], selection);
+    let (_, history) = send(&app, request("GET", "/api/runs", Some(&token), None)).await;
+    assert_eq!(history["runs"], json!([]));
 }
 
 #[tokio::test]
@@ -1286,3 +1371,6 @@ async fn active_revision_is_an_authenticated_exact_manifest_choice() {
         StatusCode::OK
     );
 }
+
+#[path = "http/replay.rs"]
+mod replay;

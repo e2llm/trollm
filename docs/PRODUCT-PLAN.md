@@ -101,7 +101,7 @@ covers the issue and pull request process.
 | [#1 Show file and field paths in example-validation errors](https://github.com/e2llm/trollm/issues/1) | Add actionable diagnostics and malformed-input tests for the current format, including invalid registry versions under `python3 -O`. Good first issue. |
 | [#2 Validate final-report selection and copying on Android](https://github.com/e2llm/trollm/issues/2) | Check selection, partial and full copying, scrolling and reopening a completed report from history on a device or emulator with a stub build. The report already supports selection and has a dedicated full-copy action. |
 | [#3 Validate run-control layout at narrow widths and large text](https://github.com/e2llm/trollm/issues/3) | The issue describes the earlier wrapping row. Check Pause and Resume in the run screen and Cancel in the **Run actions** menu at the requested widths, font sizes and run states. A stub build is enough for these layout checks. |
-| [#4 Add a deterministic packer for existing v1 flow bundles](https://github.com/e2llm/trollm/issues/4) | Package arbitrary current-format flow sources using the existing manifest and reader. The starter and replay packers already serve their specific inputs. |
+| [#4 Add a deterministic packer for existing v1 flow bundles](https://github.com/e2llm/trollm/issues/4) | The [packing command](FLOW-AUTHORING.md#package-an-existing-v1-flow) accepts existing v1 sources. Test your own packages with the intended models and tools. |
 | [#5 Add a small non-browser selection replay walkthrough](https://github.com/e2llm/trollm/issues/5) | The replay helper and tests are available. Add synthetic fixtures and a walkthrough for supported, unsupported and ambiguous selections using that helper. Good first issue. |
 | [#6 Collect third-party license and NOTICE material for APK delivery](https://github.com/e2llm/trollm/issues/6) | The issue predates the generated notices and manifest in the 1.1.0 APK. Review what remains against that build and the [notice collector documentation](../THIRD_PARTY_NOTICES.md#notices-accompanying-an-apk) with the maintainer before duplicating the inventory. |
 
@@ -148,6 +148,6 @@ what happened on the device.
 
 Today's flows use the current [plan and bundle formats](../flows/README.md).
 The [flow contract direction](FLOW-CONTRACT-DIRECTION.md) and the wider
-[authoring pack](FLOW-AUTHORING.md) describe proposals. The packer in issue #4
-works with the existing format and can proceed independently. Discuss changes
+[authoring pack](FLOW-AUTHORING.md) describe proposals. The [source packer](FLOW-AUTHORING.md#package-an-existing-v1-flow)
+works with the existing format. Discuss changes
 that affect readers or compatibility with the maintainer.

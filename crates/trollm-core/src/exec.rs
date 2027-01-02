@@ -3094,6 +3094,10 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
                 });
                 if let Some(replay) = &replay {
                     fields["replay"] = json!(replay);
+                    fields["server"] = json!(call.server);
+                    fields["tool"] = json!(call.tool);
+                    fields["actualArgsSha256"] =
+                        json!(recorded_tools::arguments_sha256(&call.args));
                     if is_mutation && !simulated {
                         fields["mutationOutcome"] = json!("unknown");
                     }
@@ -3503,20 +3507,30 @@ impl<M: ModelSlot, G: ToolGateway> Executor<M, G> {
         stage: &str,
         failure: TaskFailure,
     ) -> TaskFailure {
-        if let Some(replay @ trollm_mcp::ReplayDispatch::LiveFallback { .. }) =
-            self.gateway.replay_dispatch()
-        {
-            let event = json!({
-                "node": context.node, "taskRef": context.task_ref, "callContext": context.call_context,
-                "server": call.server, "tool": call.tool, "class": failure.class.as_str(),
-                "detail": failure.detail, "phase": "tool_preflight", "stage": stage,
-                "toolDispatched": false, "replay": replay
-            });
-            if let Err(e) = self.emit(EventType::Error, event) {
-                return TaskFailure::new(ErrorClass::ArtifactIo, e.to_string());
-            }
-            self.tool_failure_observed = true;
+        let fallback = self
+            .gateway
+            .replay_dispatch()
+            .filter(|dispatch| matches!(dispatch, trollm_mcp::ReplayDispatch::LiveFallback { .. }));
+        if failure.class != ErrorClass::RecordedToolReplay && fallback.is_none() {
+            return failure;
         }
+        // Exact replay can stop before a dispatch exists. Preserve the
+        // effective call's identity without adding its private arguments.
+        let mut event = json!({
+            "node": context.node, "taskRef": context.task_ref, "callContext": context.call_context,
+            "plan": self.current_position().ok().map(|(plan, _)| plan),
+            "server": call.server, "tool": call.tool, "class": failure.class.as_str(),
+            "actualArgsSha256": recorded_tools::arguments_sha256(&call.args),
+            "detail": failure.detail, "phase": "tool_preflight", "stage": stage,
+            "toolDispatched": false
+        });
+        if let Some(replay) = fallback {
+            event["replay"] = json!(replay);
+        }
+        if let Err(e) = self.emit(EventType::Error, event) {
+            return TaskFailure::new(ErrorClass::ArtifactIo, e.to_string());
+        }
+        self.tool_failure_observed = true;
         failure
     }
 

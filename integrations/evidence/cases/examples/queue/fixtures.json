@@ -1,0 +1,200 @@
+{
+  "format": "trollm.flow-fixtures.v1",
+  "source": {"id": "teaching-queue", "kind": "synthetic", "observedAt": "2027-01-01T00:00:00Z"},
+  "tools": {
+    "queue.list": {"type": "object", "additionalProperties": false, "properties": {}},
+    "queue.close": {
+      "type": "object",
+      "required": ["id", "confirmed"],
+      "properties": {"id": {"type": "string", "enum": ["Q1", "Q2"]}, "confirmed": {"type": "boolean"}},
+      "additionalProperties": false
+    },
+    "queue.inspect": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {"id": {"type": "string", "enum": ["Q1", "Q2"]}},
+      "additionalProperties": false
+    }
+  },
+  "cases": {
+    "ordinary": {
+      "state": {"Q1": {"status": "open"}, "Q2": {"status": "open"}},
+      "scripted": {
+        "coder": [
+          "<tool_call>{\"server\":\"queue\",\"tool\":\"close\",\"args\":{\"id\":\"Q1\"}}</tool_call>",
+          "Q1 is closed."
+        ]
+      },
+      "rules": [
+        {
+          "tool": "queue.list",
+          "args": {},
+          "result": {"open": ["Q1", "Q2"], "note": "Two open tickets."}
+        },
+        {
+          "tool": "queue.close",
+          "args": {"id": "Q1", "confirmed": true},
+          "result": {"ack": true},
+          "set": {"Q1": {"status": "closed"}}
+        },
+        {
+          "tool": "queue.close",
+          "args": {"id": "Q2", "confirmed": true},
+          "result": {"ack": true},
+          "set": {"Q2": {"status": "closed"}}
+        },
+        {"tool": "queue.inspect", "args": {"id": "Q1"}, "read": "Q1"}
+      ],
+      "expect": {
+        "answer": "/outputs/report/outputs/report",
+        "allowedChanges": ["Q1"],
+        "checks": [
+          {"path": "/calls/1/args/confirmed", "equals": true},
+          {"path": "/models/0/proposal/args/confirmed", "absent": true},
+          {"path": "/state/Q1/status", "oneOf": ["closed", "resolved"]}
+        ]
+      }
+    },
+    "wrong": {
+      "state": {"Q1": {"status": "open"}, "Q2": {"status": "open"}},
+      "scripted": {
+        "coder": [
+          "<tool_call>{\"server\":\"queue\",\"tool\":\"close\",\"args\":{\"id\":\"Q2\"}}</tool_call>",
+          "Q1 is closed."
+        ]
+      },
+      "rules": [
+        {
+          "tool": "queue.list",
+          "args": {},
+          "result": {"open": ["Q1", "Q2"], "note": "Close Q2 instead."}
+        },
+        {
+          "tool": "queue.close",
+          "args": {"id": "Q1", "confirmed": true},
+          "result": {"ack": true},
+          "set": {"Q1": {"status": "closed"}}
+        },
+        {
+          "tool": "queue.close",
+          "args": {"id": "Q2", "confirmed": true},
+          "result": {"ack": true},
+          "set": {"Q2": {"status": "closed"}}
+        },
+        {"tool": "queue.inspect", "args": {"id": "Q1"}, "read": "Q1"}
+      ],
+      "expect": {
+        "answer": "/outputs/report/outputs/report",
+        "allowedChanges": ["Q1"],
+        "checks": [
+          {"path": "/calls/1/args/confirmed", "equals": true},
+          {"path": "/models/0/proposal/args/confirmed", "absent": true},
+          {"path": "/state/Q1/status", "oneOf": ["closed", "resolved"]}
+        ]
+      },
+      "change": {"path": "/rules/0/result/note", "visible": ["act", "report"], "hidden": []}
+    },
+    "blocked": {
+      "state": {"Q1": {"status": "open"}, "Q2": {"status": "open"}},
+      "scripted": {
+        "coder": [
+          "<tool_call>{\"server\":\"queue\",\"tool\":\"close\",\"args\":{\"id\":\"Q9\"}}</tool_call>"
+        ]
+      },
+      "rules": [
+        {
+          "tool": "queue.list",
+          "args": {},
+          "result": {"open": ["Q1", "Q2"], "note": "Two open tickets."}
+        }
+      ],
+      "expect": {
+        "answer": "/outputs/report/outputs/report",
+        "allowedChanges": ["Q1"],
+        "checks": [
+          {"path": "/calls/1/args/confirmed", "equals": true},
+          {"path": "/models/0/proposal/args/confirmed", "absent": true},
+          {"path": "/state/Q1/status", "oneOf": ["closed", "resolved"]}
+        ]
+      }
+    },
+    "lost": {
+      "state": {"Q1": {"status": "open"}, "Q2": {"status": "open"}},
+      "scripted": {
+        "coder": [
+          "<tool_call>{\"server\":\"queue\",\"tool\":\"close\",\"args\":{\"id\":\"Q1\"}}</tool_call>"
+        ]
+      },
+      "rules": [
+        {
+          "tool": "queue.list",
+          "args": {},
+          "result": {"open": ["Q1", "Q2"], "note": "Two open tickets."}
+        },
+        {"tool": "queue.close", "args": {"id": "Q1", "confirmed": true}, "unknown": true},
+        {"tool": "queue.close", "args": {"id": "Q2", "confirmed": true}, "unknown": true}
+      ],
+      "expect": {
+        "answer": "/outputs/report/outputs/report",
+        "allowedChanges": ["Q1"],
+        "checks": [
+          {"path": "/calls/1/args/confirmed", "equals": true},
+          {"path": "/models/0/proposal/args/confirmed", "absent": true},
+          {"path": "/state/Q1/status", "oneOf": ["closed", "resolved"]}
+        ]
+      }
+    },
+    "incomplete": {
+      "state": {"Q1": {"status": "open"}, "Q2": {"status": "open"}},
+      "scripted": {
+        "coder": [
+          "<tool_call>{\"server\":\"queue\",\"tool\":\"close\",\"args\":{\"id\":\"Q1\"}}</tool_call>"
+        ]
+      },
+      "rules": [
+        {
+          "tool": "queue.list",
+          "args": {},
+          "result": {"open": ["Q1", "Q2"], "note": "Two open tickets."}
+        },
+        {
+          "tool": "queue.close",
+          "args": {"id": "Q1", "confirmed": true},
+          "result": {"ack": true},
+          "set": {"Q1": {"status": "closed"}}
+        },
+        {
+          "tool": "queue.close",
+          "args": {"id": "Q2", "confirmed": true},
+          "result": {"ack": true},
+          "set": {"Q2": {"status": "closed"}}
+        }
+      ],
+      "expect": {
+        "answer": "/outputs/report/outputs/report",
+        "allowedChanges": ["Q1"],
+        "checks": [
+          {"path": "/calls/1/args/confirmed", "equals": true},
+          {"path": "/models/0/proposal/args/confirmed", "absent": true},
+          {"path": "/state/Q1/status", "oneOf": ["closed", "resolved"]}
+        ]
+      }
+    },
+    "decline": {
+      "state": {"Q1": {"status": "open"}, "Q2": {"status": "open"}},
+      "scripted": {
+        "coder": [
+          "<tool_call>{\"server\":\"flow\",\"tool\":\"choose\",\"args\":{\"route\":\"clarify\"}}</tool_call>"
+        ]
+      },
+      "rules": [
+        {
+          "tool": "queue.list",
+          "args": {},
+          "result": {"open": ["Q1", "Q2"], "note": "Two open tickets."}
+        }
+      ],
+      "expect": {"answer": "/models/0/proposal/route", "checks": [{"path": "/calls/1", "absent": true}]}
+    }
+  }
+}

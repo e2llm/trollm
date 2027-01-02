@@ -98,7 +98,7 @@ test("import, inspect shared prompt, comment, export, compare and keep anchors",
   await page.getByRole("button", { name: "Add comment", exact: true }).click();
   const download = page.waitForEvent("download");
   await page
-    .getByRole("button", { name: "Export 1 comments as Markdown" })
+    .getByRole("button", { name: "Export comments as Markdown (1)" })
     .click();
   expect((await download).suggestedFilename()).toBe("flow-review-feedback.md");
   await page.getByRole("button", { name: "Use current as baseline" }).click();
@@ -406,6 +406,13 @@ for (const viewport of [
       route.fulfill({ json: doc }),
     );
     await page.goto("/#catalog");
+    const mountedLabel = page.locator(".catalog label span");
+    await expect(mountedLabel).toHaveText("Mounted packages");
+    expect(
+      await mountedLabel.evaluate(
+        (el) => el.clientHeight / parseFloat(getComputedStyle(el).lineHeight),
+      ),
+    ).toBeLessThan(1.1);
     await page.getByLabel("Mounted packages").selectOption("desktop");
     const canvas = page.locator(".graph-canvas");
     const inspector = page.getByRole("complementary", { name: "Inspector" });

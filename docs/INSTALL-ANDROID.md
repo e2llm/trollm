@@ -1,6 +1,6 @@
 # Install trollm on Android
 
-In trollm 2.5.2, choose **Manage flows → Create from example** to edit
+In trollm 2.6.0, choose **Manage flows → Create from example** to edit
 and try a personal flow on the phone. The editor and Perfetto viewer come
 with the APK and open offline on first use. **Manage flows → Import flow file**
 continues to accept bundles from the browser editor or another computer.
@@ -14,24 +14,24 @@ and recording tool results for replay require trollm 2.1 or later.
 ## Choose your APK
 
 On Android 13 or later, get trollm from [Google Play](https://play.google.com/store/apps/details?id=com.trollm.app)
-or use the [signed APK on GitHub](https://github.com/e2llm/trollm/releases/latest).
+or [Xiaomi GetApps](https://global.app.mi.com/details?la=en_US&id=com.trollm.app).
+You can also use the [signed APK on GitHub](https://github.com/e2llm/trollm/releases/latest).
 Model files download separately.
 
 | What’s on your phone | What to do |
 | --- | --- |
-| No installation | Choose **Install** in Play or open the downloaded APK. |
-| trollm 2.5.0 or later | Keep it installed. Tap **Update** in Play when offered, or [verify the direct APK](#verify-the-download), open it and choose **Update**. |
-| trollm 2.4.1 or earlier | Before switching to Play, install [the project’s 2.5.0 APK](https://github.com/e2llm/trollm/releases/download/v2.5.0/app-release.apk) over your existing copy. Tap **Update** and check your library. You can then update through Play or use the latest direct APK. |
+| No installation | Choose **Install** in your store or open the downloaded APK. |
+| trollm 2.5.0 or later | Keep it installed. Tap **Update** in your store when offered, or [verify the direct APK](#verify-the-download), open it and choose **Update**. |
+| trollm 2.4.1 or earlier | Before switching to a store, install [the project’s 2.5.0 APK](https://github.com/e2llm/trollm/releases/download/v2.5.0/app-release.apk) over your existing copy. Tap **Update** and check your library. You can then use a higher version from the store or update with the latest direct APK. |
 
-The signing certificate changed in 2.5.0. The project APKs for 2.5.0 and
-2.5.2 carry the signed history linking both certificates. The Play builds
-use the new certificate alone. Starting with the 2.5.0 APK lets an older
-installation move to the new certificate while leaving 2.5.2 available
-as a higher version in Play. Play offers an update only when its version
-code is higher than the installed one.
+The signing certificate changed in 2.5.0. The direct 2.5.0 APK carries
+the signed history linking both certificates. Installing it first lets
+an older installation move to the new certificate and keeps your data.
+Store builds may carry only the new certificate. Availability and update
+timing vary by store and region.
 
 After updating, check **Settings → About trollm** and open a saved run
-in **Run history**. For 2.5.2 the update code is 95.
+in **Run history**. For 2.6.0 the update code is 96. Version 2.5.2 uses 95.
 
 If Android refuses the update, keep the app installed and
 [check the download and signer](#verify-the-download). Uninstalling
@@ -46,7 +46,7 @@ used. Keep Play Protect enabled.
 
 Open **trollm** from the launcher. Look for the pink, furry mascot with
 two lime eyes. Android can tint it when themed icons are enabled.
-In 2.5.2, **Settings → About trollm** shows the installed version, update
+From 2.5.2, **Settings → About trollm** shows the installed version, update
 code, build type and source revision. In 2.5.0 look under **Manage flows**. Use **Copy build details** when reporting
 an issue with that installed build. Older APKs also show their version in
 Android's **App info**.
@@ -60,7 +60,7 @@ change the app language in Android's settings. The choice is available
 offline and applies to this Android profile.
 
 Your instructions, imported files, previous results and downloaded models
-stay the same. In 2.5.2, the embedded Flow Editor follows the app
+stay the same. From 2.5.2, the embedded Flow Editor follows the app
 language. The full Perfetto viewer uses English. Some models handle a
 language better than others.
 Try a short note with a known answer before relying on a result.
@@ -109,6 +109,18 @@ To try a different engine, import the small BitNet example on a 64-bit phone.
 Its first run offers the verified weights as a separate download.
 [Run BitNet on Android](BITNET.md#try-it-on-android)
 
+### Open a note from a file
+
+In **Summarize text**, tap **Open a .txt file**. Choose one short plain
+text note saved as UTF-8. The starter accepts 8,192 bytes. If a file is
+too long, shorten it yourself. The app never silently takes the first part.
+
+Read the preview. **Use as text** replaces the input field. Cancel to
+keep your previous text. You can still edit the note before **Start run**.
+The file picker may contact your storage provider. For a fully offline
+exercise, choose a file already on the phone and prepare the model first.
+[More about sharing notes](ANDROID-FLOW-SHARING.md#use-a-note-as-text)
+
 ## Make and try your own flow
 
 Choose **Create from example**, then **Make a copy** under Summarize text.
@@ -132,6 +144,14 @@ in the browser that should visit the page and connect it to **the same
 account**. That browser can be on your computer. Enter its name or ID, the
 page URL and an optional question on the phone, then start the flow.
 [Connect the browser extension](https://e2llm.com/start/)
+
+Before starting, choose **Check connected tools** under **Before you run**.
+This asks the selected service which tools your account can see and checks
+their definitions against the flow. It can refresh sign-in. It sends no
+workflow input and runs no business tool or model. If a tool is missing,
+check the connection and account. If its definition changed, review the
+change before updating the flow. Repeat the check after switching accounts.
+[What the results mean](../integrations/mcp/README.md#check-connected-tools)
 
 To use the Amazon example, download its `.tar` bundle, open **Manage flows
 → Import flow file**, choose the file and tap **Open this flow**. Use the
@@ -195,6 +215,30 @@ captured build and model digests, flow installation and capture level when
 available. Unknown fields in an earlier recording remain unknown.
 [Report a problem](../CONTRIBUTING.md) · [Report a security issue privately](../SECURITY.md)
 
+### Camp sign-in stops before the browser opens
+
+If Android says it could not verify the return link, keep trollm installed.
+Camp’s management pages can open in a browser even while sign-in is
+blocked. Sign-in also needs Android to confirm that `camp.trollm.im` can
+send you back to trollm.
+
+1. In Android’s **App info** for trollm, open **Open by default** and
+   turn on **Open supported links**. Selecting the domain by hand does
+   not complete Android’s verification.
+2. For a direct installation, go online and open `app-release.apk`
+   again from **Downloads**. You can also get the
+   [latest APK](https://github.com/e2llm/trollm/releases/latest)
+   and [verify it](#verify-the-download). For a store installation, look
+   for the update in that store. Choose **Update**. If Android offers
+   no update or asks you to uninstall, stop. Keep your app data.
+3. Wait a couple of minutes. In trollm choose **Benchmark this phone →
+   Check contribution access → Sign in with browser**. You can try this
+   without downloading models or sending measurements.
+
+If the error persists, [report the problem](../CONTRIBUTING.md) with your
+Android version and trollm version. Leave out login codes and browser
+return URLs. [Android can cache the previous verification result](https://developer.android.com/training/app-links/verify-applinks#digital-asset-links-update-latency).
+
 ## Verify the download
 
 For the public release, put `app-release.apk`, `build-info.json` and
@@ -215,7 +259,7 @@ certificate as well.
 apksigner verify --verbose --print-certs app-release.apk
 ```
 
-For the direct 2.5.0 and 2.5.2 upgrades, check the signing certificate and
+For a direct upgrade from 2.5.0 onward, check the signing certificate and
 its link to the previous one. Android 13 and later use this SHA-256 fingerprint.
 
 ```text

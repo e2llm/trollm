@@ -40,7 +40,7 @@ data class ShareSend(val artifact: String?, val mimeType: String)
 
 data class FlowSharing(val receive: List<ShareReceive>, val send: List<ShareSend>) {
     companion object {
-        private const val MAX_TEXT_BYTES = 48 * 1024L
+        internal const val MAX_TEXT_BYTES = 48 * 1024L
         internal const val MAX_FILE_BYTES = 8 * 1024 * 1024L
         internal const val MAX_FILE_ITEMS = 8
         private val artifactName = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,63}")

@@ -1,11 +1,13 @@
 //! Hand-rolled MCP "streamable HTTP" transport (§9 leaves rmcp vs hand-rolled
-//! to us): JSON-RPC 2.0 over POST with initialize/session handling, tools/list,
+//! to us): JSON-RPC 2.0 over POST with modern discovery or a legacy handshake, tools/list,
 //! tools/call. Synchronous, on reqwest::blocking, so the public ToolGateway
 //! trait stays sync.
 
+use crate::protocol::{self, DiscoveryFailure};
 use crate::trace;
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -166,7 +168,11 @@ pub struct McpClient {
     next_id: u64,
     initialized: bool,
     protocol_version: String,
-    strict_protocol: bool,
+    pinned: bool,
+    // Rebuilt on each fresh paginated catalogue. Header data is never
+    // persisted. Only the gateway can register reviewed descriptor pins.
+    parameter_headers: HashMap<String, Vec<protocol::Parameter>>,
+    reviewed_tools: HashSet<String>,
 }
 
 impl McpClient {
@@ -240,18 +246,20 @@ impl McpClient {
             session_id: None,
             next_id: 1,
             initialized: false,
-            protocol_version: "2025-03-26".into(),
-            strict_protocol: false,
+            protocol_version: protocol::CURRENT.into(),
+            pinned: false,
+            parameter_headers: HashMap::new(),
+            reviewed_tools: HashSet::new(),
         })
     }
 
     pub fn with_protocol_version(mut self, version: &str) -> Result<Self> {
         anyhow::ensure!(
-            matches!(version, "2025-03-26" | "2025-06-18"),
+            !self.initialized && protocol::accepts(version),
             "unsupported MCP protocol version"
         );
         self.protocol_version = version.into();
-        self.strict_protocol = true;
+        self.pinned = true;
         Ok(self)
     }
 
@@ -260,29 +268,86 @@ impl McpClient {
         self
     }
 
-    /// Lazily performs the MCP initialize handshake once.
+    pub(crate) fn set_reviewed_tools(&mut self, names: impl Iterator<Item = String>) {
+        self.reviewed_tools = names.collect();
+    }
+
+    // Invalid annotations exclude this tool only. Count the original
+    // entry in the discovery budgets and duplicate checks before filtering.
+    pub(crate) fn register_parameters(&mut self, name: &str, input: &Value) -> Option<Vec<String>> {
+        if self.protocol_version != protocol::CURRENT {
+            return Some(Vec::new());
+        }
+        self.parameter_headers.remove(name);
+        let parameters = protocol::parameters(input).ok()?;
+        let paths = parameters
+            .iter()
+            .map(protocol::Parameter::pointer)
+            .collect();
+        self.parameter_headers.insert(name.to_owned(), parameters);
+        Some(paths)
+    }
+
+    pub fn negotiated_protocol(&self) -> Option<&str> {
+        self.initialized.then_some(self.protocol_version.as_str())
+    }
+
+    /// Resolve the HTTP lifecycle once, before any call with effects.
+    /// Never change a pinned version or retry a tools/call.
     pub fn ensure_session(&mut self, timeout: Option<Duration>) -> Result<()> {
         if self.initialized {
             return Ok(());
         }
-        let _phase = trace::phase("transport", "Initialize MCP session");
+        let _phase = trace::phase("transport", "Resolve MCP protocol");
         let started = Instant::now();
+        let timeout = Some(timeout.unwrap_or(Duration::from_secs(30)));
+        self.session_id = None;
+        if !self.pinned {
+            self.protocol_version = protocol::CURRENT.into();
+        }
+        let mut exact_previous = false;
+        if self.protocol_version == protocol::CURRENT {
+            match self.rpc_raw("server/discover", json!({}), timeout) {
+                Ok(result) => {
+                    if !protocol::versions_include(&result["supportedVersions"], protocol::CURRENT)
+                    {
+                        return Err(DiscoveryFailure::Protocol.into());
+                    }
+                    require_tools(&result)?;
+                    self.initialized = true;
+                    return Ok(());
+                }
+                Err(error) if !self.pinned => {
+                    exact_previous = match error.downcast_ref::<DiscoveryFailure>() {
+                        Some(DiscoveryFailure::Legacy) => false,
+                        Some(DiscoveryFailure::SelectPrevious) => true,
+                        _ => return Err(error),
+                    };
+                    self.protocol_version = protocol::PREVIOUS.into();
+                }
+                Err(error) => return Err(error),
+            }
+        }
         let result = self.rpc_raw(
             "initialize",
             json!({
                 "protocolVersion": self.protocol_version,
                 "capabilities": {},
-                "clientInfo": { "name": "trollm-mcp", "version": env!("CARGO_PKG_VERSION") }
+                "clientInfo": protocol::client_info(),
             }),
-            timeout,
+            remaining_timeout(timeout, started)?,
         )?;
-        if self.strict_protocol {
-            anyhow::ensure!(
-                result.get("protocolVersion").and_then(Value::as_str)
-                    == Some(&self.protocol_version),
-                "MCP negotiated protocol mismatch"
-            );
+        let version = result["protocolVersion"]
+            .as_str()
+            .ok_or(DiscoveryFailure::Protocol)?;
+        if !protocol::accepts(version)
+            || version == protocol::CURRENT
+            || ((self.pinned || exact_previous) && version != self.protocol_version)
+        {
+            return Err(DiscoveryFailure::Protocol.into());
         }
+        require_tools(&result)?;
+        self.protocol_version = version.into();
         self.notify(
             "notifications/initialized",
             json!({}),
@@ -293,7 +358,16 @@ impl McpClient {
     }
 
     pub fn list_tools(&mut self, timeout: Option<Duration>) -> Result<Value> {
-        self.list_tools_page(None, timeout)
+        let mut page = self.list_tools_page(None, timeout)?;
+        if let Some(tools) = page.get_mut("tools").and_then(Value::as_array_mut) {
+            tools.retain(|tool| {
+                tool["name"].as_str().is_some_and(|name| {
+                    self.register_parameters(name, &tool["inputSchema"])
+                        .is_some()
+                })
+            });
+        }
+        Ok(page)
     }
 
     pub(crate) fn list_tools_page(
@@ -303,6 +377,9 @@ impl McpClient {
     ) -> Result<Value> {
         let started = Instant::now();
         self.ensure_session(timeout)?;
+        if cursor.is_none() {
+            self.parameter_headers.clear();
+        }
         self.rpc_raw(
             "tools/list",
             cursor.map_or_else(|| json!({}), |cursor| json!({ "cursor": cursor })),
@@ -406,9 +483,7 @@ impl McpClient {
         if let Some(session) = &self.session_id {
             req = req.header(MCP_SESSION_HEADER, session);
         }
-        if self.strict_protocol {
-            req = req.header("MCP-Protocol-Version", &self.protocol_version);
-        }
+        req = req.header("MCP-Protocol-Version", &self.protocol_version);
         req = self.with_auth(req)?;
         if let Some(timeout) =
             remaining_timeout(Some(timeout.unwrap_or(Duration::from_secs(30))), started)?
@@ -420,7 +495,7 @@ impl McpClient {
             .map_err(|error| post_send_error(error, "MCP notification POST failed"))?;
         if !resp.status().is_success() {
             let (status, headers, bytes) =
-                read_http_response(resp).map_err(|error| with_rpc_method(error, method))?;
+                read_http_response(resp, None).map_err(|error| with_rpc_method(error, method))?;
             let mut capture = HttpResponseCapture::new(status, &headers);
             capture.observe(&bytes);
             return Err(with_rpc_method(
@@ -457,6 +532,11 @@ impl McpClient {
         let started = Instant::now();
         let id = self.next_id;
         self.next_id += 1;
+        let mut params = params;
+        let modern = self.protocol_version == protocol::CURRENT;
+        if modern {
+            params["_meta"] = protocol::metadata();
+        }
         let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
         let mut req = self
             .http
@@ -464,10 +544,28 @@ impl McpClient {
             .header("Accept", "application/json, text/event-stream")
             .header("Content-Type", "application/json")
             .json(&body);
-        if let Some(session) = &self.session_id {
-            req = req.header(MCP_SESSION_HEADER, session.clone());
+        if modern {
+            req = req.header("Mcp-Method", method);
+            if method == "tools/call" {
+                let name = params["name"].as_str().context("missing MCP tool name")?;
+                let parameters = self
+                    .parameter_headers
+                    .get(name)
+                    .context("modern MCP tool must be discovered before dispatch")?;
+                anyhow::ensure!(
+                    parameters.is_empty() || self.reviewed_tools.contains(name),
+                    "MCP argument headers require a reviewed descriptor pin"
+                );
+                req = req.headers(protocol::call_headers(
+                    name,
+                    &params["arguments"],
+                    parameters,
+                )?);
+            }
+        } else if let Some(session) = &self.session_id {
+            req = req.header(MCP_SESSION_HEADER, session);
         }
-        if self.strict_protocol {
+        if method != "initialize" {
             req = req.header("MCP-Protocol-Version", &self.protocol_version);
         }
         req = self.with_auth(req)?;
@@ -544,10 +642,13 @@ impl McpClient {
             let resp = req
                 .send()
                 .map_err(|error| post_send_error(error, &format!("MCP {method} POST failed")))?;
-            read_http_response(resp).map_err(|error| with_rpc_method(error, method))?
+            read_http_response(resp, Some(id)).map_err(|error| with_rpc_method(error, method))?
         };
         drop(request);
         let _phase = trace::phase("transport", "Process MCP response");
+        if method == "server/discover" && status == 400 {
+            return Err(protocol::discover_bad_request(&bytes, id));
+        }
         if !(200..300).contains(&status) {
             let mut capture = HttpResponseCapture::new(status, &headers);
             capture.observe(&bytes);
@@ -557,30 +658,30 @@ impl McpClient {
             ));
         }
         if method == "initialize" {
-            if let Some(session) = headers
-                .get(MCP_SESSION_HEADER)
-                .and_then(|v| v.to_str().ok())
-            {
+            if let Some(value) = headers.get(MCP_SESSION_HEADER) {
+                let session = value.to_str().context("invalid MCP session header")?;
+                anyhow::ensure!(
+                    headers.get_all(MCP_SESSION_HEADER).iter().count() == 1
+                        && !session.is_empty()
+                        && session.bytes().all(|b| b.is_ascii_graphic()),
+                    "invalid MCP session header"
+                );
                 self.session_id = Some(session.to_string());
             }
         }
-        let content_type = headers
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("");
+        let streaming = event_stream(&headers);
         let body = String::from_utf8(bytes).context("MCP response is not UTF-8")?;
-        let message = if content_type.contains("text/event-stream") {
+        let message = if streaming {
             parse_sse_response(&body, id)?
         } else {
             serde_json::from_str(&body).context("parsing MCP JSON response")?
         };
-        if self.strict_protocol {
-            anyhow::ensure!(
-                message.get("jsonrpc").and_then(Value::as_str) == Some("2.0")
-                    && message.get("id").and_then(Value::as_u64) == Some(id),
-                "MCP response identity mismatch"
-            );
-        }
+        anyhow::ensure!(
+            message.get("jsonrpc").and_then(Value::as_str) == Some("2.0")
+                && message.get("id").and_then(Value::as_u64) == Some(id)
+                && !(message.get("result").is_some() && message.get("error").is_some()),
+            "MCP response identity mismatch"
+        );
         if let Some(error) = message.get("error") {
             if let Some(code) = error.get("code").and_then(Value::as_i64) {
                 return Err(received_response_error(
@@ -595,10 +696,24 @@ impl McpClient {
                 format!("MCP {method} returned error with invalid or missing code"),
             ));
         }
-        message
+        let result = message
             .get("result")
-            .cloned()
-            .ok_or_else(|| anyhow!("MCP {method} response had no result field"))
+            .filter(|v| v.is_object())
+            .ok_or_else(|| anyhow!("MCP {method} response had no result object"))?;
+        if result["resultType"] == "input_required" || result.get("inputRequests").is_some() {
+            return Err(received_response_error(
+                result,
+                method,
+                "MCP additional input requests are unsupported".into(),
+            ));
+        }
+        anyhow::ensure!(
+            result
+                .get("resultType")
+                .is_none_or(|kind| kind == "complete"),
+            "unsupported MCP result type"
+        );
+        Ok(result.clone())
     }
 
     fn with_auth(
@@ -619,11 +734,22 @@ impl McpClient {
     }
 }
 
+fn require_tools(result: &Value) -> Result<()> {
+    let capabilities = result
+        .get("capabilities")
+        .and_then(Value::as_object)
+        .context("invalid MCP capabilities")?;
+    if !capabilities.get("tools").is_some_and(Value::is_object) {
+        return Err(DiscoveryFailure::Capability.into());
+    }
+    Ok(())
+}
+
 pub(crate) fn required_grant_token(getter: Option<&TokenGetter>) -> Result<String> {
     getter
         .and_then(|getter| getter())
         .filter(|token| !token.trim().is_empty())
-        .context("MCP connection is no longer authorized; reconnect this connection")
+        .ok_or_else(|| DiscoveryFailure::Credentials.into())
 }
 
 /// Keep a safe category in the outer display: callers may discard source chains.
@@ -728,8 +854,47 @@ pub fn find_items_field(payload: &Value) -> Option<(String, Vec<Value>)> {
     }
 }
 
+fn event_stream(headers: &reqwest::header::HeaderMap) -> bool {
+    headers
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/event-stream"))
+}
+
+/// A server may keep the POST response open after the matching event. Scan
+/// each complete event once, ignoring comments and unrelated notifications.
+#[derive(Default)]
+struct EventProgress {
+    offset: usize,
+    line: usize,
+    start: usize,
+}
+
+impl EventProgress {
+    fn final_event(&mut self, bytes: &[u8], id: u64) -> Option<usize> {
+        while self.offset < bytes.len() {
+            self.offset += 1;
+            if bytes[self.offset - 1] != b'\n' {
+                continue;
+            }
+            let line = &bytes[self.line..self.offset - 1];
+            self.line = self.offset;
+            if line.is_empty() || line == b"\r" {
+                let event = &bytes[self.start..self.offset];
+                self.start = self.offset;
+                if std::str::from_utf8(event).is_ok_and(|s| parse_sse_response(s, id).is_ok()) {
+                    return Some(self.offset);
+                }
+            }
+        }
+        None
+    }
+}
+
 fn read_http_response(
     resp: reqwest::blocking::Response,
+    id: Option<u64>,
 ) -> Result<(u16, reqwest::header::HeaderMap, Vec<u8>)> {
     let _phase = trace::phase("transport", "Read response body");
     let status = resp.status().as_u16();
@@ -737,6 +902,8 @@ fn read_http_response(
     const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
     let mut capture = HttpResponseCapture::new(status, &headers);
     let mut bytes = Vec::new();
+    let stream_id = id.filter(|_| resp.status().is_success() && event_stream(&headers));
+    let mut events = EventProgress::default();
     let mut resp = resp;
     loop {
         let mut chunk = [0u8; 8192];
@@ -751,6 +918,10 @@ fn read_http_response(
             return Err(capture.failure("response-limit", false).into());
         }
         bytes.extend_from_slice(&chunk[..count]);
+        if let Some(end) = stream_id.and_then(|id| events.final_event(&bytes, id)) {
+            bytes.truncate(end);
+            break;
+        }
     }
     Ok((status, headers, bytes))
 }
@@ -760,9 +931,11 @@ fn with_rpc_method(error: anyhow::Error, method: &str) -> anyhow::Error {
         Ok(mut received) => {
             received.private["rpcMethod"] = Value::String(
                 match method {
-                    "initialize" | "notifications/initialized" | "tools/list" | "tools/call" => {
-                        method
-                    }
+                    "server/discover"
+                    | "initialize"
+                    | "notifications/initialized"
+                    | "tools/list"
+                    | "tools/call" => method,
                     _ => "other",
                 }
                 .to_owned(),
@@ -777,6 +950,16 @@ fn with_rpc_method(error: anyhow::Error, method: &str) -> anyhow::Error {
 mod tests {
     use super::*;
     use std::net::TcpListener;
+
+    #[test]
+    fn streamed_events_use_the_matching_response_without_waiting_for_eof() {
+        let body = b": keep-alive\r\n\r\ndata: {\"id\":4}\n\ndata: {\"id\":7,\r\ndata: \"result\":{}}\r\n\r\n";
+        let mut seen = EventProgress::default();
+        for end in 1..body.len() {
+            assert_eq!(seen.final_event(&body[..end], 7), None);
+        }
+        assert_eq!(seen.final_event(body, 7), Some(body.len()));
+    }
 
     #[test]
     fn private_capture_bounds_headers_prefix_and_keeps_debug_closed() {
@@ -891,6 +1074,7 @@ mod tests {
             .unwrap();
             // This isolates the actual prepared RPC boundary after session setup;
             // it does not substitute for genuine native authority or app/JNI tests.
+            client.protocol_version = protocol::PREVIOUS.into();
             client.initialized = true;
             let checks = AtomicUsize::new(0);
             let error = client
@@ -1013,6 +1197,7 @@ mod tests {
         );
         let mut client = McpClient::for_local_test(&url, None).unwrap();
         // Invalid header syntax makes send fail before touching the socket.
+        client.protocol_version = protocol::PREVIOUS.into();
         client.session_id = Some("secret-session\r\ninvalid".into());
         for (error, context) in [
             (

@@ -121,8 +121,11 @@ transfer the batch owns.
 ## Contribute to Bench
 
 Direct sending in 2.5.2 requires a supported release build, a verified
-Android return link and a compatible Camp service. If sign-in cannot return
-to the app, keep the campaign and use **Save measurements file**. Open
+Android return link and a compatible Camp service. If Android cannot verify
+the link, [try these sign-in steps](INSTALL-ANDROID.md#camp-sign-in-stops-before-the-browser-opens).
+Keep the saved campaign on your phone.
+
+To compare in a browser, choose **Save measurements file**. Open
 [Compare runs in Camp](https://camp.trollm.im/measurements/) and choose
 that file. Comparing a file locally leaves the decision to send it to you.
 

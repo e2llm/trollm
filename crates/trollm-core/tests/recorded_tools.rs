@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::{Arc, Mutex};
 use trollm_core::recorded_tools::{RecordedGateway, Recording, ReplayOptions};
-use trollm_core::{EventLog, ExecutionPlan, Executor, RunDir, RunStatus, SlotMap, TaskRegistry};
+use trollm_core::{
+    artifacts, EventLog, ExecutionPlan, Executor, RunDir, RunStatus, SlotMap, TaskRegistry,
+};
 use trollm_mcp::policy::ToolClass;
 use trollm_mcp::preparation::{PreparationContext, PreparedCall};
 use trollm_mcp::{Provenance, ToolCall, ToolDescriptor, ToolGateway, ToolResult};
@@ -55,6 +57,7 @@ struct FakeTrack {
     class: ToolClass,
     fails: bool,
     selected: bool,
+    cold_catalog: bool,
 }
 
 impl ToolGateway for FakeTrack {
@@ -80,6 +83,11 @@ impl ToolGateway for FakeTrack {
             .collect())
     }
     fn available_tools(&self, grants: &[String]) -> Vec<ToolDescriptor> {
+        // Like remote MCP, a cold host has no schema for generation. Preparing
+        // the first selected call populates the catalog before request capture.
+        if self.cold_catalog && self.calls.lock().unwrap().prepared == 0 {
+            return vec![];
+        }
         self.list_tools()
             .unwrap()
             .into_iter()
@@ -125,6 +133,39 @@ impl ToolGateway for FakeTrack {
             provenance: Provenance::Live,
         })
     }
+    fn begin_result_artifact_attempt(&mut self, _: &str, _: &str, name: &str) -> Result<()> {
+        artifacts::write_meta(
+            &self.run.artifacts_dir().join(format!("{name}.json")),
+            &artifacts::ArtifactMeta {
+                complete: false,
+                fetched_at: 0,
+            },
+        )?;
+        Ok(())
+    }
+    fn call_with_result_artifact(
+        &mut self,
+        call: &ToolCall,
+        name: Option<&str>,
+    ) -> Result<ToolResult> {
+        let mut result = self.call(call)?;
+        if let Some(name) = name {
+            let artifact = artifacts::write_atomic(
+                &self.run.artifacts_dir(),
+                &format!("{name}.json"),
+                &serde_json::to_vec(&result.content_for_model)?,
+            )?;
+            artifacts::write_meta(
+                &artifact.path,
+                &artifacts::ArtifactMeta {
+                    complete: true,
+                    fetched_at: 7,
+                },
+            )?;
+            result.artifacts.push(artifact.path);
+        }
+        Ok(result)
+    }
 }
 
 struct Model {
@@ -169,6 +210,7 @@ impl Fixture {
             class: self.class,
             fails,
             selected,
+            cold_catalog: false,
         }
     }
 
@@ -355,6 +397,13 @@ fn changed_types_stop_before_authored_error_route_and_reuse_requires_an_explicit
         .any(|event| event["class"] == "recorded-tool-replay"));
     assert!(!events.iter().any(|event| event["type"] == "transition"));
     assert_eq!(live.lock().unwrap().prepared, 0);
+    let report = compare_recording(&fixture, &source, &events).unwrap();
+    assert_eq!(report["firstReplayStop"]["reason"], "changed-arguments");
+    assert_eq!(report["firstToolDifference"]["position"], 1);
+    assert_ne!(
+        report["firstToolDifference"]["source"]["argsSha256"],
+        report["firstToolDifference"]["replay"]["actualArgsSha256"]
+    );
     let (status, events, prompts, live) = fixture.replay(
         &source,
         &[NUMBER_CALL, "replayed"],
@@ -450,6 +499,14 @@ tasks:
         .iter()
         .any(|event| event["type"] == "transition" && event["to"] == "alternate"));
     assert!(live.lock().unwrap().dispatched.is_empty());
+
+    let report = compare_recording(&fixture, &source, &events).unwrap();
+    assert_eq!(
+        report["firstTransitionDifference"]["replay"]["to"],
+        "alternate"
+    );
+    assert_eq!(report["firstTransitionDifference"]["source"]["to"], "done");
+    assert_eq!(report["matchedResults"], 0);
 
     let pin = Recording::journal_sha256(source.path()).unwrap();
     let recording = Recording::load(source.path(), &pin).unwrap();
@@ -592,6 +649,7 @@ tasks:
 
 fn execute_cli(command: &str, options: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_trollm-recorded-flow"))
+        .env_clear()
         .arg(command)
         .args(options)
         .output()
@@ -604,7 +662,122 @@ fn successful_json(output: Output) -> Value {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
+    assert!(
+        output.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn command_help_version_and_rejections_are_offline_and_private() {
+    let version = execute_cli("--version", &[]);
+    assert!(version.status.success() && version.stderr.is_empty());
+    assert_eq!(version.stdout, execute_cli("version", &[]).stdout);
+    let version = String::from_utf8(version.stdout).unwrap();
+    for item in [
+        env!("CARGO_PKG_VERSION"),
+        "trollm.recorded-tools.v1",
+        "trollm.exact-replay-comparison.v1",
+    ] {
+        assert!(version.contains(item));
+    }
+    let help = execute_cli("-h", &[]);
+    assert!(help.status.success() && help.stderr.is_empty());
+    assert!(String::from_utf8(help.stdout)
+        .unwrap()
+        .contains("direct-calculation"));
+    for (cmd, args) in [
+        ("record", &[][..]),
+        ("--help", &["--work"]),
+        ("inspect", &["--source", "one", "--source", "two"]),
+        ("compare", &["--format", "xml"]),
+        (
+            "replay",
+            &[
+                "--live-tool",
+                "local.calculate",
+                "--live-tool",
+                "local.calculate",
+            ],
+        ),
+        ("replay", &["--reuse-previous", "--reuse-previous"]),
+        (
+            "replay",
+            &["--anonymous", "unused", "--anonymous", "unused"],
+        ),
+        ("replay", &["--use-previous", "local.calculate=0"]),
+        ("record", &["--flow", "--tasks"]),
+        ("record", &["--PRIVATE-PAYLOAD", "ignored"]),
+    ] {
+        let result = execute_cli(cmd, args);
+        assert_eq!(result.status.code(), Some(2));
+        assert!(result.stdout.is_empty());
+        let error = String::from_utf8(result.stderr).unwrap();
+        assert!(error.contains("Example"));
+        assert!(!error.contains("PRIVATE-PAYLOAD"));
+    }
+}
+
+#[test]
+fn invalid_or_oversized_inputs_leave_no_run_or_payload_diagnostics() {
+    let root = common::tmp_dir("recorded-private-input");
+    let flow = root.join("local.flow.yaml");
+    let tasks = root.join("local.tasks.yaml");
+    let input = root.join("input");
+    let work = root.join("work");
+    let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../flows");
+    fs::copy(sources.join("tasks/direct-calculation.tasks.yaml"), &tasks).unwrap();
+    fs::write(&input, "PRIVATE-PAYLOAD").unwrap();
+    let args = [
+        "--flow",
+        flow.to_str().unwrap(),
+        "--tasks",
+        tasks.to_str().unwrap(),
+        "--input",
+        input.to_str().unwrap(),
+        "--work",
+        work.to_str().unwrap(),
+    ];
+    let check = || {
+        let result = execute_cli("record", &args);
+        assert_eq!(result.status.code(), Some(2));
+        assert!(result.stdout.is_empty());
+        assert!(!String::from_utf8_lossy(&result.stderr).contains("PRIVATE-PAYLOAD"));
+        assert!(!work.exists());
+    };
+    fs::write(&flow, "version: PRIVATE-PAYLOAD\n").unwrap();
+    check();
+    fs::copy(sources.join("examples/direct-calculation.flow.yaml"), &flow).unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&input)
+        .unwrap()
+        .set_len(trollm_flow::tar::MAX_MEMBER_BYTES + 1)
+        .unwrap();
+    check();
+}
+
+#[cfg(unix)]
+#[test]
+fn broken_output_pipe_is_reported_without_a_panic() {
+    use std::{
+        os::{fd::OwnedFd, unix::net::UnixStream},
+        process::Stdio,
+    };
+    let (reader, writer) = UnixStream::pair().unwrap();
+    drop(reader);
+    let result = Command::new(env!("CARGO_BIN_EXE_trollm-recorded-flow"))
+        .env_clear()
+        .arg("--help")
+        .stdout(Stdio::from(OwnedFd::from(writer)))
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(2));
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(error.contains("stdout failed"));
+    assert!(!error.contains("panicked"));
 }
 
 #[test]
@@ -778,14 +951,419 @@ fn workstation_cli_replays_real_check_total_flow_and_its_overwritten_calculator_
         .iter()
         .any(|event| event["type"] == "direct_tool_step"));
 
+    let pair = [
+        "--source",
+        source_path,
+        "--journal-sha256",
+        pin,
+        "--replay-dir",
+        run_path.to_str().unwrap(),
+        "--replay-sha256",
+        result["journalSha256"].as_str().unwrap(),
+    ];
+    let comparison = successful_json(execute_cli("compare", &pair));
+    assert_eq!(comparison["format"], "trollm.exact-replay-comparison.v1");
+    assert_eq!(comparison["matchedResults"], 2);
+    assert_eq!(comparison["source"]["runId"], source["runId"]);
+    assert_eq!(comparison["replay"]["runId"], result["runId"]);
+    assert_eq!(comparison["replay"]["finishReasons"]["stop"], 3);
+    assert!(comparison["replay"]["tokensIn"].as_u64().unwrap() > 0);
+    assert!(comparison["replay"]["modelMs"].is_u64());
+    assert!(comparison["firstReplayStop"].is_null());
+    assert!(comparison["firstTransitionDifference"].is_null());
+    assert_eq!(comparison["firstRequestDifference"]["position"], 1);
+    assert_ne!(
+        comparison["firstRequestDifference"]["source"]["requestPromptSha256"],
+        comparison["firstRequestDifference"]["replay"]["requestPromptSha256"]
+    );
+    assert!(comparison["firstToolDifference"].is_null());
+    assert_eq!(comparison["source"]["requests"][0]["node"], "sum");
+    assert_eq!(comparison["matches"][0]["tool"], "calculate");
+    assert_eq!(
+        comparison["sourceCalls"][1]["argsSha256"],
+        comparison["matches"][1]["actualArgsSha256"]
+    );
+    let printed = comparison.to_string();
+    for private in [
+        "39.99",
+        "80.09",
+        "Original report",
+        "Revised report",
+        "Revised advice",
+        "Revised prompt",
+        source_path,
+    ] {
+        assert!(!printed.contains(private));
+    }
+    for pos in [3, 7] {
+        let mut wrong = pair;
+        wrong[pos] = "bad-pin";
+        assert_eq!(execute_cli("compare", &wrong).status.code(), Some(2));
+    }
+    let mut extra = pair.to_vec();
+    extra.extend(["--live-tool", "local.calculate"]);
+    assert_eq!(execute_cli("compare", &extra).status.code(), Some(2));
+    assert_eq!(
+        Recording::journal_sha256(Path::new(source_path)).unwrap(),
+        pin
+    );
+
     let result_seq = inspected["calls"][0]["resultSeq"].as_u64().unwrap();
     fs::write(
         Path::new(source_path).join(format!("tool-recording/{result_seq}.result.json")),
         b"tampered",
     )
     .unwrap();
+    assert_eq!(execute_cli("compare", &pair).status.code(), Some(2));
     let tampered = execute_cli("replay", &replay_args);
     assert_eq!(tampered.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&tampered.stderr).contains("integrity check"));
     fs::remove_dir_all(root).unwrap();
+}
+
+fn compare_recording(
+    fixture: &Fixture,
+    source: &RunDir,
+    events: &[Value],
+) -> anyhow::Result<Value> {
+    let directory = fixture
+        .root
+        .join("runs")
+        .join(events[0]["runId"].as_str().unwrap());
+    Recording::load(source.path(), &Recording::journal_sha256(source.path())?)?
+        .compare_exact(&directory, &Recording::journal_sha256(&directory)?)
+}
+
+fn rewrite_events(path: &Path, records: &[Value]) {
+    let mut bytes = Vec::new();
+    for record in records {
+        serde_json::to_writer(&mut bytes, record).unwrap();
+        bytes.push(b'\n');
+    }
+    fs::write(path, bytes).unwrap();
+}
+
+#[test]
+fn same_revision_can_gain_required_argument_guidance_when_replaying_a_cold_remote_call() {
+    let fixture = Fixture::new(ToolClass::Read);
+    let models = |prompts| {
+        SlotMap::new().with(
+            "coder",
+            Model {
+                slot: MockModel::scripted([STRING_CALL, "same reply"]),
+                prompts,
+            },
+        )
+    };
+    // Change only the initial availability of the source catalog. A warm
+    // capture is the control for the same input, prompts and scripted choices.
+    for cold in [true, false] {
+        let source = RunDir::under(&fixture.root);
+        let mut remote = fixture.gateway(&source, false, false);
+        remote.cold_catalog = cold;
+        let calls = remote.calls.clone();
+        let before = Arc::new(Mutex::new(Vec::new()));
+        let mut capture = Executor::new(
+            fixture.plan.clone(),
+            fixture.tasks.clone(),
+            "same input".into(),
+            models(before.clone()),
+            remote,
+            source.clone(),
+        )
+        .unwrap();
+        capture.enable_tool_recording().unwrap();
+        assert_eq!(capture.run_until_blocked().unwrap(), RunStatus::Succeeded);
+        let pin = Recording::journal_sha256(source.path()).unwrap();
+        let recording = Recording::load(source.path(), &pin).unwrap();
+        let run = RunDir::under(&fixture.root);
+        let offline = RecordedGateway::exact(
+            recording,
+            fixture.plan.mcp.policies.clone(),
+            Default::default(),
+            run.clone(),
+        )
+        .unwrap();
+        let after = Arc::new(Mutex::new(Vec::new()));
+        let mut replay = Executor::new(
+            fixture.plan.clone(),
+            fixture.tasks.clone(),
+            "same input".into(),
+            models(after.clone()),
+            offline,
+            run.clone(),
+        )
+        .unwrap();
+        assert_eq!(replay.run_until_blocked().unwrap(), RunStatus::Succeeded);
+        let hint = "Required argument names and types for tracker.observe";
+        assert_eq!(before.lock().unwrap()[0].contains(hint), !cold);
+        assert!(after.lock().unwrap()[0].contains(hint));
+        let report =
+            compare_recording(&fixture, &source, &common::read_events(run.path())).unwrap();
+        assert_eq!(
+            report["source"]["entryFlowSha256"],
+            report["replay"]["entryFlowSha256"]
+        );
+        assert_eq!(report["promptPinsAvailable"], true);
+        let difference = &report["firstRequestDifference"];
+        if cold {
+            assert_eq!(difference["position"], 1);
+            for field in ["requestPromptSha256", "grammarSha256"] {
+                assert!(difference["source"][field].is_string());
+                assert!(difference["replay"][field].is_string());
+                assert_ne!(difference["source"][field], difference["replay"][field]);
+            }
+        } else {
+            assert!(difference.is_null());
+        }
+        assert_eq!(report["matchedResults"], 1);
+        assert!(report["firstToolDifference"].is_null());
+        assert!(report["firstTransitionDifference"].is_null());
+        assert!(report["firstReplayStop"].is_null());
+        assert_eq!(calls.lock().unwrap().dispatched.len(), 1);
+        assert_eq!(Recording::journal_sha256(source.path()).unwrap(), pin);
+    }
+}
+
+#[test]
+fn changed_result_destination_reports_a_failed_exact_run_without_consuming_the_result() {
+    let mut fixture = Fixture::new(ToolClass::Read);
+    fixture.plan.mcp.policies.insert(
+        "tracker.observe".into(),
+        json!({"class":"read","resultArtifact":"default-read"}),
+    );
+    let named = |name: &str| {
+        let registry = json!({
+            "schemaVersion": "ledger.task-registry.v1",
+            "tasks": {"work": {
+                "model": "coder", "prompt": "work.md", "tools": ["tracker.observe"],
+                "completion": "tool-result", "resultArtifact": name, "loop": {"maxSteps": 1},
+                "outputContract": {
+                    "outputs": {"item": {"fromArtifact":name, "format":"json", "type":"object"}},
+                    "requireArtifactComplete":[name]
+                }
+            }}
+        });
+        TaskRegistry::from_yaml_str(&registry.to_string(), &fixture.root).unwrap()
+    };
+    fixture.tasks = named("original");
+    let (source, status) = fixture.capture(&[STRING_CALL], false);
+    assert_eq!(status, RunStatus::Succeeded);
+    let pin = Recording::journal_sha256(source.path()).unwrap();
+    fixture.tasks = named("revised");
+    let (status, events, _, live) =
+        fixture.replay(&source, &[STRING_CALL], ReplayOptions::default(), false);
+    assert!(matches!(status, RunStatus::Failed { .. }));
+    assert_eq!(live.lock().unwrap().prepared, 0);
+    assert!(live.lock().unwrap().dispatched.is_empty());
+    let failed = events
+        .iter()
+        .position(|event| event["type"] == "error" && event["replay"]["mode"] == "recorded")
+        .unwrap();
+    let event = &events[failed];
+    assert_eq!(event["server"], "tracker");
+    assert_eq!(event["tool"], "observe");
+    assert_eq!(
+        event["actualArgsSha256"],
+        event["replay"]["sourceArgsSha256"]
+    );
+    assert!(event["detail"].as_str().unwrap().contains("resultArtifact"));
+    let run = fixture
+        .root
+        .join("runs")
+        .join(events[0]["runId"].as_str().unwrap());
+    let report = successful_json(execute_cli(
+        "compare",
+        &[
+            "--source",
+            source.path().to_str().unwrap(),
+            "--journal-sha256",
+            &pin,
+            "--replay-dir",
+            run.to_str().unwrap(),
+            "--replay-sha256",
+            &Recording::journal_sha256(&run).unwrap(),
+        ],
+    ));
+    assert_eq!(report["replay"]["outcome"], "failed");
+    assert_eq!(report["firstReplayStop"]["reason"], "unavailable");
+    assert_eq!(report["firstReplayStop"]["server"], "tracker");
+    assert_eq!(report["firstReplayStop"]["tool"], "observe");
+    assert_eq!(report["firstToolDifference"]["position"], 1);
+    assert_eq!(
+        report["firstReplayStop"]["actualArgsSha256"],
+        report["sourceCalls"][0]["argsSha256"]
+    );
+    assert_eq!(report["matchedResults"], 0);
+    assert_eq!(report["unusedSourceResults"], 1);
+    assert!(!report.to_string().contains("resultArtifact"));
+    let path = run.join("events.jsonl");
+    let mut legacy = events.clone();
+    for key in ["server", "tool", "actualArgsSha256"] {
+        legacy[failed].as_object_mut().unwrap().remove(key);
+    }
+    rewrite_events(&path, &legacy);
+    let previous = compare_recording(&fixture, &source, &legacy).unwrap();
+    assert_eq!(previous["firstReplayStop"], report["firstReplayStop"]);
+    for field in [
+        "tool",
+        "digest",
+        "fallback",
+        "substitution",
+        "sequence",
+        "intent",
+    ] {
+        let mut invalid = events.clone();
+        let stop = &mut invalid[failed];
+        match field {
+            "tool" => stop["tool"] = json!("other"),
+            "digest" => stop["actualArgsSha256"] = json!("a".repeat(64)),
+            "fallback" => stop["replay"]["mode"] = json!("live-fallback"),
+            "substitution" => stop["replay"]["changedArguments"] = json!(true),
+            "sequence" => stop["replay"]["sourceEventSeq"] = json!(0),
+            "intent" => stop["intentSeq"] = json!(1),
+            _ => unreachable!(),
+        }
+        rewrite_events(&path, &invalid);
+        assert!(
+            compare_recording(&fixture, &source, &invalid).is_err(),
+            "{field}"
+        );
+    }
+    assert_eq!(Recording::journal_sha256(source.path()).unwrap(), pin);
+}
+
+#[test]
+fn comparison_checks_occurrences_and_keeps_partial_evidence() {
+    let fixture = Fixture::new(ToolClass::Read);
+    let (source, _) = fixture.capture(&[STRING_CALL, STRING_CALL, "original"], false);
+    let (_, one, _, calls) = fixture.replay(
+        &source,
+        &[STRING_CALL, "shorter"],
+        ReplayOptions::default(),
+        false,
+    );
+    let result = compare_recording(&fixture, &source, &one).unwrap();
+    assert_eq!(result["unusedSourceResults"], 1);
+    assert_eq!(result["matchedResults"], 1);
+    assert!(calls.lock().unwrap().dispatched.is_empty());
+
+    let (_, events, _, calls) = fixture.replay(
+        &source,
+        &[STRING_CALL, STRING_CALL, STRING_CALL],
+        ReplayOptions::default(),
+        false,
+    );
+    let report = compare_recording(&fixture, &source, &events).unwrap();
+    assert_eq!(report["replay"]["outcome"], "failed");
+    assert_eq!(report["firstReplayStop"]["node"], "work");
+    assert_eq!(report["firstReplayStop"]["reason"], "exhausted");
+    assert_eq!(report["firstToolDifference"]["position"], 3);
+    assert_eq!(report["matchedResults"], 2);
+    assert_eq!(report["unusedSourceResults"], 0);
+    assert_eq!(report["matches"].as_array().unwrap().len(), 2);
+    assert_ne!(
+        report["matches"][0]["sourceResultSeq"],
+        report["matches"][1]["sourceResultSeq"]
+    );
+    assert!(calls.lock().unwrap().dispatched.is_empty());
+    let path = fixture
+        .root
+        .join("runs")
+        .join(events[0]["runId"].as_str().unwrap())
+        .join("events.jsonl");
+    let indices = events
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r["type"] == "tool_call_result")
+        .map(|(i, _)| i)
+        .collect::<Vec<_>>();
+    let mut incomplete = events.clone();
+    let sample = incomplete
+        .iter_mut()
+        .find(|e| e["type"] == "model_call")
+        .unwrap()
+        .as_object_mut()
+        .unwrap();
+    sample.remove("tokensOut");
+    sample.remove("requestPromptSha256");
+    rewrite_events(&path, &incomplete);
+    let limited = compare_recording(&fixture, &source, &events).unwrap();
+    assert!(limited["replay"]["tokensOut"].is_null());
+    assert_eq!(limited["promptPinsAvailable"], false);
+    assert!(limited["firstRequestDifference"].is_null());
+
+    // Even a new candidate pin cannot make mismatched occurrence evidence valid.
+    for mode in [
+        "reuse",
+        "issuer",
+        "source",
+        "actual",
+        "event",
+        "missing",
+        "order",
+        "success",
+        "control",
+        "destination",
+    ] {
+        let mut revised = events.clone();
+        let pos = indices[1];
+        match mode {
+            "reuse" => revised[pos]["replay"] = events[indices[0]]["replay"].clone(),
+            "issuer" => revised[0]["recordedReplay"] = json!("another-run"),
+            "source" => revised[0]["sourceJournalSha256"] = json!("b".repeat(64)),
+            "actual" => revised[pos]["replay"]["actualArgsSha256"] = json!("0".repeat(64)),
+            "destination" => revised[pos]["resultArtifact"] = json!("changed"),
+            "control" => revised[pos]["source"] = json!("runtime_control"),
+            "event" => revised[pos]["argsHash"] = json!("1".repeat(64)),
+            "missing" => {
+                revised.pop();
+            }
+            "order" => revised[pos]["replay"]["changedArguments"] = json!(true),
+            "success" => revised.last_mut().unwrap()["outcome"] = json!("succeeded"),
+            _ => unreachable!(),
+        }
+        rewrite_events(&path, &revised);
+        assert!(
+            compare_recording(&fixture, &source, &events).is_err(),
+            "{mode}"
+        );
+    }
+}
+
+#[test]
+fn comparison_distinguishes_simulated_mutations_and_refuses_live_or_substituted_results() {
+    let fixture = Fixture::new(ToolClass::Mutation);
+    let (source, _) = fixture.capture(&[STRING_CALL, "source"], false);
+    let (_, exact, _, calls) = fixture.replay(
+        &source,
+        &[STRING_CALL, "updated"],
+        ReplayOptions::default(),
+        false,
+    );
+    let report = compare_recording(&fixture, &source, &exact).unwrap();
+    assert_eq!(report["simulatedMutations"], 1);
+    assert!(calls.lock().unwrap().dispatched.is_empty());
+    let (_, real, _, _) = fixture.replay(
+        &source,
+        &[NUMBER_CALL, "different"],
+        ReplayOptions {
+            live_mutations: ["tracker.observe".into()].into(),
+            ..Default::default()
+        },
+        false,
+    );
+    assert!(compare_recording(&fixture, &source, &real).is_err());
+    let read = Fixture::new(ToolClass::Read);
+    let (source, _) = read.capture(&[STRING_CALL, "original"], false);
+    let (_, substituted, _, _) = read.replay(
+        &source,
+        &[NUMBER_CALL, "different"],
+        ReplayOptions {
+            reuse_previous: true,
+            ..Default::default()
+        },
+        false,
+    );
+    assert!(compare_recording(&read, &source, &substituted).is_err());
 }

@@ -16,7 +16,7 @@ that use one. A manually authored summary can start with the user’s text.
 
 | Already available | Possible addition |
 | --- | --- |
-| An installable manifest with member checksums and an entry plan | A general-purpose packer that accepts the documented authoring inputs. |
+| [trollm-pack](FLOW-AUTHORING.md#package-an-existing-v1-flow) generates an installable v1 manifest and checks the bundle | Extend the authoring kit after agreeing any additional metadata. |
 | Task model slots, tool grants, bindings and output contracts | A portable description of required capabilities and operator choices across different hosts. |
 | Android setup descriptors and optional Flow Review presentation | Shared catalogue and result-presentation metadata with explicit bindings. |
 

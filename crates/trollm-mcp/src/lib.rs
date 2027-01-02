@@ -19,6 +19,7 @@ pub mod local;
 pub mod policy;
 pub mod preparation;
 pub mod private_guard;
+pub mod protocol;
 mod schema;
 pub mod trace;
 pub mod transport;

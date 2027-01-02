@@ -447,16 +447,27 @@ impl ExecutionPlan {
     /// Load a plan from YAML, pin its sha256, and recursively load every plan
     /// referenced via `flowRef` from sibling files named `<flowRef>.flow.yaml`.
     pub fn from_yaml_file(path: &Path) -> anyhow::Result<Self> {
+        Self::from_yaml_files_with(path, |file, _depth| Ok(std::fs::read(file)?))
+    }
+
+    /// Apply the same loader and frame identities with a host-specific read
+    /// budget. The reader receives the root at depth zero and every child.
+    pub fn from_yaml_files_with(
+        path: &Path,
+        mut read: impl FnMut(&Path, usize) -> anyhow::Result<Vec<u8>>,
+    ) -> anyhow::Result<Self> {
         let mut seen = std::collections::BTreeSet::new();
-        Self::load_recursive(path, &mut seen)
+        Self::load_recursive(path, &mut seen, 0, &mut read)
     }
 
     fn load_recursive(
         path: &Path,
         seen: &mut std::collections::BTreeSet<PathBuf>,
+        depth: usize,
+        read: &mut impl FnMut(&Path, usize) -> anyhow::Result<Vec<u8>>,
     ) -> anyhow::Result<Self> {
         let canon = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-        let bytes = std::fs::read(path)
+        let bytes = read(path, depth)
             .map_err(|e| anyhow::anyhow!("reading plan {}: {e}", path.display()))?;
         let sha256 = hex_sha256(&bytes);
         let mut plan: ExecutionPlan = serde_yaml::from_slice(&bytes)
@@ -482,7 +493,7 @@ impl ExecutionPlan {
                     continue;
                 }
                 let sub_path = dir.join(format!("{r}.flow.yaml"));
-                let sub = Self::load_recursive(&sub_path, seen)
+                let sub = Self::load_recursive(&sub_path, seen, depth + 1, read)
                     .map_err(|e| anyhow::anyhow!("flowRef '{r}' of plan '{}': {e}", plan.id))?;
                 plan.subflows.insert(sub.id.clone(), sub);
             }

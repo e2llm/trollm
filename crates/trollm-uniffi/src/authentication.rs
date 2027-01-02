@@ -81,6 +81,8 @@ impl RunAuthentication {
             bail!("selected credential differs from installed private account binding");
         }
         let fenced = std::sync::atomic::AtomicBool::new(false);
+        // This private installed profile was reviewed at this exact historical
+        // revision. Upgrading ordinary HTTP discovery must not rewrite that pin.
         Ok(config
             .with_protocol_version("2025-06-18")?
             .with_grant_token_getter(Arc::new(move || {

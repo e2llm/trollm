@@ -20,6 +20,41 @@ summarize**. Check **Page URL**, the browser name and its E2LLM connection,
 then start the flow. If an app sends more than the address, paste the URL
 into the field yourself. [Set up a connected browser](INSTALL-ANDROID.md#browser-workflows)
 
+## Use a note as text
+
+In 2.6.0 open **Summarize text → Open a .txt file** or share one
+plain text file from a file manager. When the chooser offers two ways
+to use a file, choose **Use as text** to read it into an editable field.
+**Use as an attachment** keeps the original bytes for a flow that accepts
+files. A tool that lists attachments sees their metadata.
+
+Try a note containing two sentences. The file must have a `.txt` name,
+a `text/plain` media type and nonblank UTF-8 text. The provider may
+contact a storage service. Read the preview, then tap **Use as text**.
+The text replaces one field in a matching draft. Other fields and
+attachments stay with that draft. Opening another flow replaces the
+draft. Cancel to keep what you had. No model or tool runs until you start.
+
+The setup must have one unambiguous `as: text` receiver accepting
+`text/plain`. Its `maxBytes` applies to the original bytes, including
+any UTF-8 byte order mark. **Summarize text** allows 8,192 bytes. A
+structured text field also keeps its existing character limit. The reader
+checks one stream through its end, reads at most one byte beyond the limit
+and drops an initial byte order mark. A size mismatch, invalid UTF-8,
+binary control characters, lost permission or a read taking over 30 seconds
+leaves the field alone. Reopen the picker to try again.
+
+A file provider can keep working after you cancel. The picker and share
+sheet allow up to two outstanding file checks or note reads between
+them. If both are still busy, the next file fails promptly. You can
+paste text immediately or try the file again once a provider finishes.
+A late response cannot replace your draft.
+
+This path treats the note as text. It does not parse document structure,
+follow links, select fields or open a web address. The app requests no
+persistent file permission. Once accepted, text follows the same
+[storage and connection rules](ANDROID-DATA.md) as anything you type.
+
 ## Try sharing a file
 
 The **Inspect shared files** example shows a file’s MIME type, byte count

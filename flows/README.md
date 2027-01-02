@@ -171,6 +171,18 @@ Android installation requires an uncompressed ustar archive with a manifest
 listing the entry flow, registry and per-file SHA-256 hashes. The format is
 implemented in [bundle.rs](../crates/trollm-uniffi/src/bundle.rs) and
 [tar.rs](../crates/trollm-flow/src/tar.rs). The helper above packages the named
-starters; a general command for packing arbitrary flows is not provided yet.
+starters. Use [trollm-pack](../docs/FLOW-AUTHORING.md#package-an-existing-v1-flow)
+to create and verify a bundle from another v1 source directory.
 See the [Android guide](../apps/android/README.md) for installation
 and the [architecture](../docs/ARCHITECTURE-ANDROID.md) for authoring contracts.
+
+For automation, add `--format json` to the packaging command. Keep
+`--output` for the new archive. The single `trollm.pack-receipt.v1` object
+on stdout includes `toolVersion`, `bundleFormat`, `flowId`, `flowVersion`,
+`filesVerified`, `archiveSha256`, `flowSha256` and `installationSha256`.
+These digests identify the tar bytes, entry plan and complete installation
+manifest respectively. The default `--format human` prints a short receipt.
+Both formats use stderr for diagnostics. Exit 0 means the checked archive
+and receipt were delivered. Exit 2 indicates an error. If stdout failed
+after publication, inspect the existing destination before trying again.
+`--help` and `--version` work offline. The tool needs no credentials.

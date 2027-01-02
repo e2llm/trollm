@@ -120,15 +120,22 @@ test("actual desktop host opens an installed flow and runs it explicitly", async
 
   const start = page.getByRole("button", { name: "Start run" });
   await expect(start).toBeEnabled();
+  if (!native) await page.getByRole("checkbox", { name: "Save tool calls for replay" }).check();
   await page.getByRole("checkbox", { name: "Record a Perfetto trace" }).check();
   await start.click();
-  await expect(page.getByText("Completed", { exact: true })).toBeVisible({ timeout: native ? 200000 : 10000 });
+  const completed = page.getByRole("status").filter({ hasText: /^Completed$/ });
+  await expect(completed).toBeVisible({ timeout: native ? 200000 : 10000 });
+  const original = page.url();
+  const runHash = new URL(original).hash;
+  expect(runHash).toMatch(/^#run\/.+/);
   if (native) await expect(page.locator(".report-text")).toHaveText(/\S/);
   await page.getByRole("link", { name: "Run history" }).click();
-  const saved = page.getByRole("link", { name, exact: true }).first();
+  // The persistent host can have earlier runs and replays with the same title.
+  const saved = page.getByRole("link", { name, exact: true }).and(page.locator(`a[href="${runHash}"]`));
   await expect(saved).toBeVisible();
   await saved.click();
-  await expect(page.getByText("Completed", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(original);
+  await expect(completed).toBeVisible();
   const pending = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download Perfetto trace" }).click();
   const trace = await pending;
@@ -140,4 +147,20 @@ test("actual desktop host opens an installed flow and runs it explicitly", async
   const privateInput = bitnetFlow ? "The receipt is" : native ? "This local test uses" : "39.99";
   expect(bytes.includes(privateInput)).toBe(false);
   if (native) await expect(page.getByRole("heading", { name: "Run report" })).toBeVisible();
+  if (!native) {
+    await page.getByRole("button", { name: "Replay with revision" }).click();
+    await page.getByRole("combobox", { name: "Revision to test" }).selectOption({ index: 1 });
+    await page.getByRole("button", { name: "Start replay" }).click();
+    await expect(page.getByRole("heading", { name: "Replay comparison" })).toBeVisible();
+    expect(page.url()).not.toBe(original);
+    await expect(page.getByText(/Matched results 1/)).toBeVisible();
+    await expect(page.getByText("local.calculate", { exact: true })).toBeVisible();
+    await expect(page.getByText(/80\.09/)).toHaveCount(0);
+    await page.getByRole("button", { name: "Reveal arguments and result" }).click();
+    await expect(page.getByText(/80\.09/)).toBeVisible();
+    await page.getByRole("button", { name: "Hide call details" }).click();
+    await expect(page.getByText(/80\.09/)).toHaveCount(0);
+    await page.getByRole("link", { name: "Original run" }).click();
+    await expect(page).toHaveURL(original);
+  }
 });

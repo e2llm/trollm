@@ -35,9 +35,9 @@ fn https_server(leaf: &[u8], key: &[u8], host: &str) -> (String, JoinHandle<()>)
     );
     let handle = std::thread::spawn(move || {
         let deadline = Instant::now() + Duration::from_secs(3);
-        // initialize, initialized notification, tools/list. A failed TLS
+        // Stateless discovery, tools/list. A failed TLS
         // handshake ends the fixture without waiting for subsequent requests.
-        for _ in 0..3 {
+        for _ in 0..2 {
             let socket = loop {
                 match listener.accept() {
                     Ok((socket, _)) => break socket,
@@ -78,8 +78,15 @@ fn https_server(leaf: &[u8], key: &[u8], host: &str) -> (String, JoinHandle<()>)
             let mut body = vec![0; length];
             reader.read_exact(&mut body).unwrap();
             let request: Value = serde_json::from_slice(&body).unwrap();
+            let result = match request["method"].as_str() {
+                Some("server/discover") => {
+                    json!({"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{}}})
+                }
+                Some("tools/list") => json!({"tools":[]}),
+                _ => panic!("unexpected discovery request"),
+            };
             let response =
-                json!({"jsonrpc": "2.0", "id": request["id"], "result": {"tools": []}}).to_string();
+                json!({"jsonrpc": "2.0", "id": request["id"], "result": result}).to_string();
             write!(reader.get_mut(), "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}", response.len()).unwrap();
             reader.get_mut().flush().unwrap();
         }

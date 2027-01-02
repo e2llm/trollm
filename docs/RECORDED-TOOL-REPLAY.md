@@ -1,7 +1,7 @@
 # Run a revised flow against recorded tool results
 
 Suppose a flow read a page and updated a cart. You want to try a clearer
-instruction and see what it changes, while leaving the cart alone. In 2.1,
+instruction and see what it changes, while leaving the cart alone. First,
 record the source run’s tool calls, then run the revised flow on a workstation
 with that recording. The models answer again. When the revised flow asks the
 same tool the same question, the executor gives it the recorded reply.
@@ -11,6 +11,10 @@ argument stops the run at the first difference. That gives you a specific
 step to inspect. The revised run has its own directory. Its grants, bindings,
 budgets and output checks apply, and `flow.choose` selects a route in the
 revised graph.
+
+To isolate a single choice without a previous run, try the
+[synthetic help desk ticket walkthrough](../flows/examples/selection-tickets/README.md).
+It builds a read-only probe from original records, a question and prose advice.
 
 ## Capture a source run
 
@@ -77,7 +81,48 @@ before **Start run**. Each fresh run begins with recording off. A recovered
 Start or a Resume keeps the choice you made for that run. Prepare any hosted
 model and remote tool connections as you would for a normal run.
 
-After the worker ends, use its run ID to find
+### Replay a revision in Desktop History
+
+1. Start a fresh run with recording enabled and local models. Wait for it
+   to finish. Import the revision to test into the same Desktop library.
+   Keep the flow ID and give a changed revision its own entry plan version.
+   You can also select the original revision to see whether the model makes
+   the same decisions a second time.
+2. Open **Run history** and the run marked **Tool recording**. Choose
+   **Replay with revision**. Desktop checks the saved input, installed
+   sources, settings, closed journal and captured files against locally
+   retained SHA-256 values. Choose **Revision to test** and review the
+   original input, model settings and both installation digests.
+3. Choose **Start replay**. A separate worker runs the revised tasks and
+   prompts with the saved effective input and original local weights,
+   context and sampling. It never connects to an MCP server or uses live
+   tools. A model can still choose an authored route. **Cancel run…**
+   stops this worker and leaves the original unchanged. If the flow pauses,
+   cancel and try a revision that can complete without pausing.
+4. Open the new run's **Replay comparison**. Read **First differences**,
+   check matched and unused results and compare both routes, reports,
+   model calls, finish reasons, tokens and time. A changed tool argument
+   stops exact replay. Compare the two fingerprints and choose **Reveal
+   arguments and result** on the corresponding original call to inspect
+   its private text preview, bounded to 8 KiB per field. **Hide call
+   details** closes it. Simulated writes have no new effect. Investigate
+   any uncertain original write separately before attempting another one.
+
+**First changed model request** can appear even with the original
+revision and input. A remote tool may have supplied its argument schema
+only after the first model request. Replay has that saved schema from
+the start. [Check how this affects the comparison](#why-the-first-model-request-can-change).
+
+Replays need a closed recording created by a Desktop build that saved
+its own receipt under `trollm/desktop-replay-pins/`. Keep the original run
+and installed revisions. The host trusts its local data directory.
+Older recordings without trusted receipts and imported ZIP files cannot
+start a History replay. A changed input contract must still admit the exact
+saved value. Restore missing original models through flow preparation,
+then refresh. Hosted model runs and revisions requiring different model
+slots cannot use this path. Desktop permits exact replay only.
+
+To run the separate workstation command, use the original run ID to find
 `trollm/runs/<run-id>/` under the desktop data directory. Compute
 `sha256sum "$SOURCE/events.jsonl"` from the original directory and keep the hash
 separate. Use the recorded-tool replay command below with that directory and
@@ -90,6 +135,21 @@ Use the `trollm-recorded-flow` workstation command from the repository. Add
 file and its SHA-256 for each declared slot. The command uses the largest
 authored context for that slot and the local llama.cpp backend's default
 sampling settings. It has no hosted model configuration or model downloads.
+
+Use `--help` for an offline direct-calculation example. `--version` reports
+the build, recording and comparison formats. Run with stable, trusted local
+sources. Each text file can be up to 32 MiB. Flow, task and prompt sources
+together can be up to 64 MiB. Supply each single-value option once. For a
+scripted wiring check, use `--scripted` with a JSON object mapping each model
+slot to its array of text replies, and omit all `--gguf` options. Only
+`--bearer` uses an environment variable to authorize a specific endpoint.
+
+Each operation prints one JSON result on stdout. Diagnostics use stderr.
+Exit 0 means successful execution, inspection or comparison. Exit 1
+means a recorded or replayed run stopped without success. Exit 2 indicates
+an invocation, setup, evidence, execution or output error. If output is
+lost, check the new run directory before retrying any operation with
+possible effects.
 
 ```sh
 cargo run --locked -p trollm-core --features llama --bin trollm-recorded-flow -- \
@@ -187,6 +247,78 @@ run ID, outside the source. Its first journal entry and CLI summary retain the
 verified source journal SHA-256. Compare the results against your expected behavior. The replay command exits
 with code 1 when the revised run fails or pauses and code 2 for invocation or
 evidence errors. To try a different revision or policy, start a fresh replay.
+
+### Compare two pinned journals
+
+The workstation command can also read an exact replay after it finishes.
+Use the original recording folder and its trusted journal digest. Set
+`REPLAY` and `REPLAY_SHA256` to the `runDirectory` and `journalSha256`
+reported by the separate replay. Keep both digests independently of the
+directories they identify.
+
+```sh
+cargo run --locked -p trollm-core --bin trollm-recorded-flow -- \
+  compare --source "$SOURCE" --journal-sha256 "$JOURNAL_SHA256" \
+  --replay-dir "$REPLAY" --replay-sha256 "$REPLAY_SHA256"
+```
+
+This read-only operation works without weights, credentials or an MCP
+connection. It checks the source recording and both closed journals,
+including their relationship, recorded occurrences, effective argument
+fingerprints and mutation markers. It rejects live fallback and
+changed-argument substitution. A paused run without a terminal journal
+cannot yet be compared.
+
+Read the `trollm.exact-replay-comparison.v1` JSON locally.
+
+- Check each run's `outcome` first. A valid comparison can describe a
+  failed replay. Use `firstReplayStop` to find its node and event. If
+  the tool and arguments match but the result is unavailable, check
+  the task's [result destination](TASK-RESULT-ARTIFACTS.md). Changing
+  `resultArtifact` stops replay before it publishes the original result
+  under a different name. The comparison counts that result as unused.
+- The `sourceCalls` and `matches` arrays link original request and result events to replay
+  results. Identical calls consume distinct original occurrences. A new
+  route can leave some results unused. Simulated writes have no external
+  effect. An uncertain original write stays uncertain. The first changed
+  position in the tool sequence is `firstToolDifference`. A difference in
+  order can still reuse an exact result from a different position.
+- `firstTransitionDifference` compares the two sequences of authored
+  transitions. A `flow.choose` decision can change a route without
+  consuming a recorded response. `firstRequestDifference` compares the
+  model calls in order by node, slot, prompt fingerprint and grammar.
+  When prompt pins are missing, `promptPinsAvailable` is false and the
+  comparison leaves that difference unavailable.
+- Model call counts, finish reasons, token totals and elapsed model time
+  describe model work only. Inspect each run's `requests` and `route`
+  arrays for individual steps. A missing counter leaves that total null.
+  The entry digest alone cannot identify every prompt, registry, model
+  or setting. Keep the two manifests and model settings for a fair test.
+
+The report omits prompts, replies, arguments, result contents and raw
+errors. Treat the remaining run IDs, digests and authored labels as
+private. Inspect final outputs separately to judge whether the revision
+actually improved the result.
+
+### Why the first model request can change
+
+Suppose a remote read requires an `id`. On the first run the model can
+choose the tool before the gateway has fetched its catalog. The gateway
+learns the schema when preparing the call and validates the arguments.
+The recording saves that schema with the call. It does not record which
+schemas the model could see at each earlier step.
+
+During replay, saved schemas for granted tools can guide the model from
+the start, including schemas from later calls. The first prompt can
+therefore include a hint about `id`, and the generation grammar can
+require that field. Both fingerprints in `firstRequestDifference` can
+change with the same revision, input and model settings. Exact replay
+still supplies only matching recorded results and never contacts the
+remote service.
+
+To check an edit, replay the original revision against the same recording
+first. Compare that run with the revised replay. Check the actual tool
+arguments, route and outcome before attributing a difference to the edit.
 
 ### A runnable comparison with check-total
 

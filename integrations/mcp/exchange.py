@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 import unicodedata
 from urllib.parse import urlsplit
 
@@ -23,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/android"))
 from bundle_paths import archive_path, pack_bundle  # noqa: E402
 
+PROTOCOLS = ("2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28")
 DISCOVERY = "trollm.mcp-discovery.v1"
 CATALOG_DISCOVERY = "trollm.mcp-discovery.v2"
 MANIFEST = "trollm.mcp-exchange.v1"
@@ -125,13 +127,16 @@ def write(path, data):
     if path is None:
         sys.stdout.buffer.write(data)
         return
-    try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError:
-        check(read_file(path, MAX_BUNDLE) == data, "Output exists with different bytes.")
-        return
-    with os.fdopen(fd, "wb") as stream:
+    # Keep a partial write private, even on interruption. Link the complete
+    # file without replacing anything another invocation has already published.
+    with tempfile.NamedTemporaryFile(dir=Path(path).parent, prefix=".mcp-") as stream:
         stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+        try:
+            os.link(stream.name, path)
+        except FileExistsError:
+            check(read_file(path, MAX_BUNDLE) == data, "Output exists with different bytes.")
 
 
 def matched(pattern, value):
@@ -210,7 +215,7 @@ def discovery(raw):
         fields.add("catalog")
     check(set(value) == fields and matched(ALIAS, value["serverAlias"])
           and value["serverAlias"] not in {"local", "flow"}
-          and matched(SHA, value["endpointSha256"]) and value["protocolVersion"] in ("2025-03-26", "2025-06-18")
+          and matched(SHA, value["endpointSha256"]) and value["protocolVersion"] in PROTOCOLS
           and type(value["visibleTools"]) is int and 0 < value["visibleTools"] <= 65536
           and isinstance(value["descriptorJson"], str) and matched(SHA, value["descriptorSha256"]),
           "Invalid native MCP discovery receipt.")
@@ -620,11 +625,28 @@ def plan_playground(namespace, key, url, description, remote, snapshot=None, bro
     return {"operation": "merge-patch", "patch": {"metadata": {"resourceVersion": meta["resourceVersion"]}, "data": data}}
 
 
+class ExchangeParser(argparse.ArgumentParser):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs, allow_abbrev=False)
+
+    def error(self, message):
+        # argparse diagnostics can echo arbitrary arguments or entire payloads.
+        self.exit(2, "Invalid exchange arguments. See exchange.py --help for usage and an example.\n")
+
+
 def parser():
-    cli = argparse.ArgumentParser(description=__doc__)
+    cli = ExchangeParser(
+        description=__doc__,
+        epilog="Example: exchange.py compare --before previous.json --after current.json. "
+               "Local files only. Use --inspector to select an existing native bundle reader. "
+               "Exit 0 on success, 1 on validation or I/O failure, 2 for invalid usage.",
+    )
+    with (ROOT / "Cargo.toml").open("rb") as source:
+        version = tomllib.load(source)["workspace"]["package"]["version"]
+    cli.add_argument("--version", action="version", version=f"%(prog)s {version}")
     commands = cli.add_subparsers(dest="command", required=True)
-    to_export = commands.add_parser("export")
-    to_derive = commands.add_parser("derive")
+    to_export = commands.add_parser("export", help="Inspect one bundle grant and optionally attach its reviewed receipt.")
+    to_derive = commands.add_parser("derive", help="Write a separate reviewed read-only bundle.")
     for subcommand in (to_export, to_derive):
         subcommand.add_argument("--bundle", required=True, type=Path)
         subcommand.add_argument("--task", required=True)
@@ -638,17 +660,17 @@ def parser():
         to_derive.add_argument(f"--{flag}", action="store_true")
     for flag in ("profile", "prompt-file", "baseline-discovery"):
         to_derive.add_argument(f"--{flag}", type=Path)
-    drift = commands.add_parser("compare")
+    drift = commands.add_parser("compare", help="Compare two discovery receipts and print JSON.")
     for flag in ("before", "after"):
         drift.add_argument(f"--{flag}", type=Path, required=True)
-    playground = commands.add_parser("playground-plan")
+    playground = commands.add_parser("playground-plan", help="Print a proposed server ConfigMap without applying it.")
     for flag in ("namespace", "key", "endpoint", "description"):
         playground.add_argument(f"--{flag}", required=True)
     playground.add_argument("--discovery", type=Path, required=True)
     playground.add_argument("--current", type=Path)
     playground.add_argument("--allow-broader-scope", action="store_true")
     playground.add_argument("--replace-key", action="store_true")
-    read = commands.add_parser("playground-read")
+    read = commands.add_parser("playground-read", help="Read a local ConfigMap file and print a connection profile.")
     read.add_argument("--configmap", type=Path, required=True)
     read.add_argument("--key", required=True)
     read.add_argument("--namespace")

@@ -40,6 +40,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use trollm_core::exec::{ExecutionControl, SlotMap};
 use trollm_core::hardware_timeline::{self as trace, Details, Identity, Span};
+use trollm_core::recorded_tools::{RecordedGateway, Recording};
 use trollm_core::{EventType, ExecutionPlan, Executor, RunDir, RunStatus, TaskRegistry};
 use trollm_mcp::{EventSink, McpGateway, PolicySet, ProxyEvent, RootCertificates, ServerConfig};
 #[cfg(feature = "llama")]
@@ -47,11 +48,13 @@ use trollm_models::ModelEngine;
 use trollm_models::{GenerateRequest, GenerateResponse, ModelSlot};
 
 mod preparation;
+mod tool_check;
 use preparation::Preparations;
 
 use crate::authentication::RunAuthentication;
 use crate::bundle::{BundleManifest, MANIFEST_NAME};
 use crate::configuration::RunConfiguration;
+use crate::desktop_replay::ReplayPins;
 use crate::{
     ForegroundWorkerState, ForegroundWorkerStatus, RunActivityApi, SharedTokenProvider, TrollmError,
 };
@@ -476,11 +479,23 @@ impl Drop for WorkerGuard {
 
 /// ToolGateway wrapper injecting the same boundary checks.
 pub struct ControlledGateway {
-    inner: McpGateway,
+    inner: Box<dyn trollm_mcp::ToolGateway>,
     ctl: Arc<RunControl>,
 }
 
 impl trollm_mcp::ToolGateway for ControlledGateway {
+    fn replay_run(&self) -> Option<trollm_mcp::ReplayRun<'_>> {
+        self.inner.replay_run()
+    }
+
+    fn replay_dispatch(&self) -> Option<&trollm_mcp::ReplayDispatch> {
+        self.inner.replay_dispatch()
+    }
+
+    fn requires_preparation(&self, server: &str, tool: &str) -> bool {
+        self.inner.requires_preparation(server, tool)
+    }
+
     fn allows_tool(&self, server: &str, tool: &str) -> bool {
         self.inner.allows_tool(server, tool)
     }
@@ -737,6 +752,7 @@ impl RunHandle {
 struct RunPlan {
     remote_allowed: bool,
     record_tool_calls: bool,
+    exact_replay: Option<Box<Recording>>,
     installation_sha256: String,
     plan: ExecutionPlan,
     registry: TaskRegistry,
@@ -855,6 +871,7 @@ fn load_run_plan(
         RunPlan {
             remote_allowed: true,
             record_tool_calls: false,
+            exact_replay: None,
             installation_sha256,
             plan,
             registry,
@@ -1931,6 +1948,32 @@ pub(crate) fn spawn_ordinary_run(
     )
 }
 
+pub(crate) fn spawn_exact_replay(
+    base: PathBuf,
+    flow_sha: String,
+    installation: String,
+    input: String,
+    configuration: RunConfiguration,
+    source: Recording,
+) -> Result<SpawnedRun> {
+    spawn_with_diagnostic(
+        base,
+        flow_sha,
+        input,
+        None,
+        None,
+        Some(configuration),
+        None,
+        None,
+        None,
+        StartMode::ExactReplay {
+            installation,
+            source: Box::new(source),
+        },
+        None,
+    )
+}
+
 pub fn spawn_source_run(
     base: PathBuf,
     flow_sha: String,
@@ -2059,10 +2102,13 @@ pub(crate) fn spawn_verified_android_run(
     )
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
 enum StartMode {
     Normal,
     ModelCheck,
+    ExactReplay {
+        installation: String,
+        source: Box<Recording>,
+    },
     Ordinary {
         record_tool_calls: bool,
         record_perfetto: bool,
@@ -2084,7 +2130,7 @@ fn spawn_with_diagnostic(
     android_admission: Option<crate::sharing::AndroidFlowAdmission>,
 ) -> Result<SpawnedRun> {
     let requested_at = trace::boottime_ns();
-    let start_model_check = mode == StartMode::ModelCheck;
+    let start_model_check = matches!(&mode, StartMode::ModelCheck);
     let saved_check = resume_run_id
         .as_ref()
         .map(|id| crate::model_check::Disposition::read(&base.join("runs").join(id)))
@@ -2156,6 +2202,12 @@ fn spawn_with_diagnostic(
         base.clone()
     };
     let (mut run_plan, setup) = load_run_plan(&bundle_base, &flow_sha, installation.as_deref())?;
+    if let StartMode::ExactReplay { installation, .. } = &mode {
+        anyhow::ensure!(
+            *installation == run_plan.installation_sha256,
+            "replay revision differs from the reviewed installation"
+        );
+    }
     let plan_loaded = trace::boottime_ns();
     if let Some(admission) = &android_admission {
         anyhow::ensure!(
@@ -2334,6 +2386,11 @@ fn spawn_with_diagnostic(
     } else if selected_installation.is_some() {
         bail!("selected installation requires inspected collection source");
     }
+    let replaying = matches!(&mode, StartMode::ExactReplay { .. });
+    anyhow::ensure!(
+        !replaying || user_input == original_input,
+        "revised setup changes the original effective input"
+    );
     let shared_files = crate::sharing::validate_run_files(
         &base,
         resume_run_id.as_deref(),
@@ -2383,9 +2440,10 @@ fn spawn_with_diagnostic(
                 })
         })
     };
-    run_plan.remote_allowed = operator_receipt
-        .as_ref()
-        .is_none_or(|receipt| receipt.remote_allowed);
+    run_plan.remote_allowed = !replaying
+        && operator_receipt
+            .as_ref()
+            .is_none_or(|receipt| receipt.remote_allowed);
     if run_plan.remote_allowed {
         collect_disposable_cache(&base);
     }
@@ -2575,19 +2633,55 @@ fn spawn_with_diagnostic(
             view
         });
     run_plan.record_tool_calls = matches!(
-        mode,
+        &mode,
         StartMode::Ordinary {
             record_tool_calls: true,
             ..
         }
     );
     let desktop_requested = matches!(
-        mode,
+        &mode,
         StartMode::Ordinary {
             record_perfetto: true,
             ..
         }
     );
+    if let StartMode::ExactReplay { source, .. } = mode {
+        source.check_output(run_dir.path())?;
+        run_plan.exact_replay = Some(source);
+    }
+    // A cold continuation may finish a pending recording. Never create a
+    // trusted receipt by opening an old unpinned run, or resume a replay.
+    let saved_pins = if cfg!(target_os = "linux") && resume_run_id.is_some() {
+        ReplayPins::load(&base, &run_id)?
+    } else {
+        None
+    };
+    let capture_desktop = cfg!(target_os = "linux")
+        && run_plan.record_tool_calls
+        && android_admission.is_none()
+        && configuration.is_some();
+    let replay_pins = if replaying || capture_desktop || saved_pins.is_some() {
+        let pins = ReplayPins::new(
+            &run_id,
+            &flow_sha,
+            &run_plan.installation_sha256,
+            &user_input,
+            configuration
+                .as_ref()
+                .context("missing replay configuration")?,
+            run_plan.exact_replay.as_deref(),
+        )?;
+        if let Some(original) = saved_pins {
+            anyhow::ensure!(
+                original == pins,
+                "recording no longer matches its original settings"
+            );
+        }
+        Some(pins)
+    } else {
+        None
+    };
     let trace_allowed = !matches!(
         setup.as_ref().and_then(|setup| setup.diagnostic_capture),
         Some(crate::setup::DiagnosticLevel::Off)
@@ -2649,11 +2743,17 @@ fn spawn_with_diagnostic(
         // Public event polling must recognize the returned run while model
         // initialization is still pending. The executor appends real events
         // later; fresh-run creation must never truncate an existing log.
-        fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(run_dir.events_path())
-            .context("creating run event log")?;
+        // Exact replay requires Executor::new to create a fresh journal.
+        if !replaying {
+            fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(run_dir.events_path())
+                .context("creating run event log")?;
+        }
+        if let Some(pins) = &replay_pins {
+            pins.save(&base)?;
+        }
     } else if let Some(receipt) = &operator_receipt {
         // Upgrade the local-only disposition of old local operator runs before
         // any reconstructed worker can start. Existing receipts stay immutable.
@@ -2778,6 +2878,16 @@ fn spawn_with_diagnostic(
                     let _ = diagnostic.save_initial_error(&base);
                 }
                 publish_worker_failure(&failure_dir, &thread_control, e);
+            } else if let Some(pins) = replay_pins {
+                // Publish the independent digest before releasing the worker.
+                // Failure leaves a pending receipt, never a usable comparison.
+                if matches!(
+                    *thread_control.status.lock().unwrap(),
+                    RunPhase::Succeeded | RunPhase::Failed { .. }
+                ) {
+                    let observation = thread_control.observation.lock().unwrap();
+                    let _ = pins.close(&base, observation.final_report.as_deref());
+                }
             }
             if retain_cancellation_cause(&failure_dir, &thread_control).is_err() {
                 thread_control
@@ -2833,7 +2943,7 @@ fn publish_worker_failure(failure_dir: &Path, ctl: &RunControl, error: anyhow::E
 
 #[allow(clippy::too_many_arguments)]
 fn drive(
-    run_plan: RunPlan,
+    mut run_plan: RunPlan,
     base: PathBuf,
     run_dir: RunDir,
     user_input: String,
@@ -2866,16 +2976,26 @@ fn drive(
                 as trollm_core::events::CommittedEventSink
         });
     let gateway_setup = ctl.trace_phase("gateway", "Gateway setup");
-    let gateway = build_gateway(
-        &run_plan,
-        &base,
-        &run_dir,
-        token_provider,
-        resume_existing,
-        proxy_observer,
-    )?;
-    let gateway = ControlledGateway {
-        inner: gateway.with_send_gate({
+    let inner: Box<dyn trollm_mcp::ToolGateway> = if let Some(source) = run_plan.exact_replay.take()
+    {
+        // This gateway has no servers, credentials, proxy, shared cache or
+        // fallback permissions. Only its local policy and schema checks run.
+        Box::new(RecordedGateway::exact(
+            *source,
+            run_plan.plan.mcp.policies.clone(),
+            run_plan.argument_constraints.clone(),
+            run_dir.clone(),
+        )?)
+    } else {
+        let gateway = build_gateway(
+            &run_plan,
+            &base,
+            &run_dir,
+            token_provider,
+            resume_existing,
+            proxy_observer,
+        )?;
+        Box::new(gateway.with_send_gate({
             let control = ctl.clone();
             Arc::new(move || {
                 if control.is_cancelled() {
@@ -2883,7 +3003,10 @@ fn drive(
                 }
                 Ok(())
             })
-        }),
+        }))
+    };
+    let gateway = ControlledGateway {
+        inner,
         ctl: ctl.clone(),
     };
     drop(gateway_setup);
@@ -3893,7 +4016,7 @@ mod regression_tests {
         .unwrap();
         let (handle, _) = handle();
         let mut gateway = ControlledGateway {
-            inner,
+            inner: Box::new(inner),
             ctl: handle.control.clone(),
         };
         gateway
@@ -3939,6 +4062,7 @@ mod regression_tests {
         let run_plan = |plan_source: &str| RunPlan {
             remote_allowed: true,
             record_tool_calls: false,
+            exact_replay: None,
             installation_sha256: String::new(),
             anonymous_connections: Default::default(),
             configuration: None,
@@ -3981,6 +4105,7 @@ mod regression_tests {
         let run_plan = RunPlan {
             remote_allowed: true,
             record_tool_calls: false,
+            exact_replay: None,
             installation_sha256: String::new(),
             anonymous_connections: Default::default(),
             configuration: None,
@@ -4102,6 +4227,7 @@ mod regression_tests {
         let run_plan = RunPlan {
             remote_allowed: true,
             record_tool_calls: false,
+            exact_replay: None,
             installation_sha256: String::new(),
             anonymous_connections: Default::default(),
             configuration: None,

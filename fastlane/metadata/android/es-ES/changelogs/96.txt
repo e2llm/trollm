@@ -1,0 +1,1 @@
+Abre un archivo .txt breve en un flujo compatible. Revisa y edita el texto antes de empezar. Comprueba qué herramientas ofrece una conexión MCP sin ejecutarlas. Si el inicio de sesión en Camp se bloquea, abre los ajustes de enlaces de Android desde trollm.

@@ -19,10 +19,10 @@ const STRUCTURE_BYTES: usize = 1024 * 1024;
 pub(crate) struct FlowDto {
     pub(crate) sha256: String,
     pub(crate) installation_sha256: String,
-    id: String,
-    title: String,
+    pub(crate) id: String,
+    pub(crate) title: String,
     description: String,
-    version: u32,
+    pub(crate) version: u32,
     pub(crate) setup: Option<FlowSetup>,
 }
 

@@ -4,6 +4,18 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+// The browser reads policies without the HTTP transport. Keep the supported
+// descriptor pins and the native client's request versions in one place.
+pub(crate) mod versions {
+    pub const CURRENT: &str = "2026-07-28";
+    pub const PREVIOUS: &str = "2025-11-25";
+    pub const HISTORICAL: [&str; 2] = ["2025-03-26", "2025-06-18"];
+
+    pub fn accepts(version: &str) -> bool {
+        matches!(version, CURRENT | PREVIOUS) || HISTORICAL.contains(&version)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ToolClass {
@@ -220,7 +232,7 @@ impl PolicySet {
                     && policy
                         .descriptor_protocol_version
                         .as_deref()
-                        .is_none_or(|v| matches!(v, "2025-03-26" | "2025-06-18")),
+                        .is_none_or(versions::accepts),
                 "a reviewed remote tool requires its digest and supported MCP protocol version"
             );
             if let Some(pin) = &policy.descriptor_sha256 {

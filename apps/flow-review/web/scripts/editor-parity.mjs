@@ -51,6 +51,48 @@ for (const name of ["text-summary", "check-total", "browser-summary"]) {
   assert.equal(inspection.valid, true, JSON.stringify(inspection.diagnostics));
   assert.equal(inspection.plans[0].id, name);
 }
+// Policy validation in the browser has no transport. Check the actual
+// module against the native reader for every allowed pin and an unknown one.
+const fixture = (file) => readFileSync(resolve(root, "flows", file), "utf8");
+const plan = fixture("examples/minimal-summary.flow.yaml");
+for (const version of [
+  "2025-03-26",
+  "2025-06-18",
+  "2025-11-25",
+  "2026-07-28",
+  "2099-01-01",
+]) {
+  const content = plan
+    .replace("servers: []", 'servers: [{name: tracker, url: "https://tracker.example.invalid"}]')
+    .replace(
+      "policies: {}",
+      `policies:\n    tracker.find: {class: read, descriptorSha256: "${"a".repeat(64)}", descriptorProtocolVersion: "${version}"}`,
+    );
+  const { inspection } = both({
+    action: "review",
+    sources: {
+      entryFlow: "minimal-summary.flow.yaml",
+      taskRegistry: "minimal-summary.tasks.yaml",
+      files: [
+        { path: "minimal-summary.flow.yaml", content },
+        {
+          path: "minimal-summary.tasks.yaml",
+          content: fixture("tasks/minimal-summary.tasks.yaml"),
+        },
+        {
+          path: "prompts/minimal-summary.md",
+          content: fixture("tasks/prompts/minimal-summary.md"),
+        },
+      ],
+    },
+  });
+  assert.equal(
+    inspection.valid,
+    version !== "2099-01-01",
+    JSON.stringify(inspection.diagnostics),
+  );
+}
+
 const archive = source.toString("base64");
 const { document, catalogue } = both({ action: "open", archive });
 const settings = {

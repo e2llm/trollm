@@ -288,7 +288,7 @@ describe("review page", () => {
     await screen.findByText("Revision next-revision");
     feedback();
     expect(screen.getByRole("status").textContent).toContain(
-      "Draft revision: revision-1",
+      "Draft revision revision-1",
     );
     const anchor = screen.getByText("Anchor value / excerpt").parentElement!;
     expect(anchor.textContent).toContain('"again"');
@@ -304,7 +304,7 @@ describe("review page", () => {
       target: { value: "New revision comment" },
     });
     expect(screen.getByRole("status").textContent).toContain(
-      "Draft revision: next-revision",
+      "Draft revision next-revision",
     );
     fireEvent.click(screen.getByRole("button", { name: "Discard draft" }));
     expect(

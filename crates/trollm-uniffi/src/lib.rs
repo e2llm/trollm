@@ -22,6 +22,7 @@ mod collection_installation;
 pub mod collection_members;
 pub mod collection_provider;
 pub mod configuration;
+pub mod desktop_replay;
 mod diagnostic;
 mod diagnostic_segments;
 pub use diagnostic_segments::DiagnosticArchiveBudget;

@@ -55,6 +55,11 @@ impl MockMcpServer {
         Self::start_configured(true, Some(responses), "2025-03-26")
     }
 
+    #[allow(dead_code)]
+    pub fn start_with_catalog(version: &'static str, pages: Vec<Value>) -> Self {
+        Self::start_configured(version != "2026-07-28", Some(pages), version)
+    }
+
     fn start_configured(
         stateful: bool,
         tools_responses: Option<Vec<Value>>,
@@ -160,6 +165,21 @@ fn handle_connection(
         .unwrap()
         .push((method.to_string(), authorization));
 
+    if method == "server/discover" {
+        bump(counts, "discover");
+        if protocol == "2026-07-28" {
+            let result = json!({
+                "resultType":"complete",
+                "supportedVersions":[protocol],
+                "capabilities":{"tools":{}},
+                "serverInfo":{"name":"mock-mcp","version":"0.1.0"}
+            });
+            respond(&mut writer, 200, &rpc_result(id, result), None);
+        } else {
+            respond(&mut writer, 400, "initialize first", None);
+        }
+        return;
+    }
     if stateful && method != "initialize" && session.as_deref() != Some("mock-session") {
         respond(&mut writer, 400, "missing session", None);
         return;

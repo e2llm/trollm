@@ -1,0 +1,1 @@
+Mở một tệp .txt ngắn trong quy trình tương thích. Xem trước và chỉnh sửa văn bản trước khi bắt đầu. Kiểm tra công cụ mà kết nối MCP cung cấp mà không cần chạy chúng. Nếu Đăng nhập Camp bị treo, hãy mở cài đặt liên kết Android từ trollm.

@@ -1,0 +1,1 @@
+Follow up on the library printer that jams during two-sided printing. The closed report describes the same fault, so choose the one that is still open.

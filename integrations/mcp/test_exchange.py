@@ -2,8 +2,11 @@ from copy import deepcopy
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from jsonschema import Draft202012Validator
 import yaml
@@ -44,6 +47,32 @@ def catalog_receipt(*siblings):
 
 
 class ContractTest(unittest.TestCase):
+    def test_offline_cli_reports_build_and_rejects_unknown_flags_without_echoing_data(self):
+        def cli(*args):
+            return subprocess.run([sys.executable, exchange.__file__, *args], check=False,
+                                  capture_output=True, text=True, timeout=10)
+        version = cli("--version")
+        self.assertEqual(version.returncode, 0)
+        self.assertRegex(version.stdout, r"exchange[.]py [0-9]+[.][0-9]+[.][0-9]+")
+        self.assertIn("compare", cli("--help").stdout)
+        invalid = cli("compare", "--bef", "private-value", "--after", "private-value")
+        self.assertEqual(invalid.returncode, 2)
+        self.assertNotIn("private-value", invalid.stderr)
+        self.assertEqual(invalid.stdout, "")
+
+    def test_failed_publication_leaves_no_partial_output_and_never_replaces_existing_data(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "review.json"
+            with mock.patch.object(exchange.os, "fsync", side_effect=OSError("test")):
+                with self.assertRaises(OSError):
+                    exchange.write(output, b"partial")
+            self.assertEqual(list(Path(directory).iterdir()), [])
+            exchange.write(output, b"one")
+            exchange.write(output, b"one")
+            with self.assertRaises(exchange.ExchangeError):
+                exchange.write(output, b"two")
+            self.assertEqual(output.read_bytes(), b"one")
+
     def test_versioned_receipt_schemas_match_selected_and_complete_reviews(self):
         selected = catalog(visible=2)
         detailed = catalog_receipt(("sibling", "1", {"readOnlyHint": True}))
@@ -54,6 +83,28 @@ class ContractTest(unittest.TestCase):
             validator = Draft202012Validator(schema)
             validator.validate(expected)
             self.assertFalse(validator.is_valid(other))
+
+    def test_protocol_dates_are_independent_of_receipt_format_and_match_plan_pins(self):
+        plan = json.loads((exchange.ROOT / "schemas/execution-plan.v1.schema.json").read_bytes())
+        policies = plan["properties"]["mcp"]["properties"]["policies"]
+        self.assertEqual(policies["additionalProperties"]["properties"]["descriptorProtocolVersion"]["enum"],
+                         list(exchange.PROTOCOLS))
+        for version, receipt in [(1, catalog()), (2, catalog_receipt())]:
+            path = exchange.ROOT / "schemas" / f"mcp-discovery.v{version}.schema.json"
+            validator = Draft202012Validator(json.loads(path.read_bytes()))
+            for revision in exchange.PROTOCOLS:
+                receipt["protocolVersion"] = revision
+                validator.validate(receipt)
+                self.assertEqual(exchange.discovery(exchange.encoded(receipt))[0], receipt)
+            receipt["protocolVersion"] = "2099-01-01"
+            self.assertFalse(validator.is_valid(receipt))
+            with self.assertRaises(exchange.ExchangeError):
+                exchange.discovery(exchange.encoded(receipt))
+        first = dict(catalog(), protocolVersion="2025-11-25")
+        second = dict(catalog(), protocolVersion="2026-07-28")
+        change = exchange.compare(*(exchange.discovery(exchange.encoded(r)) for r in (first, second)))
+        self.assertTrue(change["protocolChanged"])
+        self.assertFalse(change["descriptorChanged"])
 
     def test_fingerprints_and_reports_contract_drift(self):
         first = catalog()

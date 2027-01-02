@@ -5,6 +5,33 @@ record-oriented tasks. They add no site rules, prose parser or expression
 language. Models continue to operate through the existing tool-call boundary.
 Phone acceptance of a particular flow remains separate from host tests.
 
+## Turn a surprising answer into a check
+
+Suppose a flow selects ticket 71 instead of 17. Keep a short, invented
+input and the exact ticket ID you expect. Try the
+[ticket walkthrough](../flows/examples/selection-tickets/README.md)
+to see the original records and an adviser’s recommendation separately.
+
+In a [Camp Story](https://camp.trollm.im/stories/) with an editable
+check, compare a saved reply with the answer you expected. Save the
+check, change one detail and keep the two examples as a pair. The
+portable file holds the inputs, expected answers and optional pair
+labels. Leave personal information out of those fields. A recorded
+reply stays out of the file unless you copy it into a field yourself.
+
+Use the [local test runner](../integrations/evidence/cases/README.md)
+to score saved answers or exercise a flow with scripted responses and
+simulated tool effects. Open the resulting report in Desktop History.
+Check what the flow chose, what changed and whether it tried a forbidden
+action. An unobserved change leaves a gap in the test. A matching answer
+alone cannot show that a tool acted correctly.
+
+For a real revision, [replay a recorded run](../apps/desktop/README.md#save-tool-calls-for-replay).
+Inspect the first difference before comparing the final text. Recording
+a tool response lets you reuse that observation without repeating a live
+action. Replaying an old result cannot establish the current state of a
+remote service.
+
 ## Iteration belongs to an invocation
 
 Each execution frame owns its `foreach` cursors. Calling the same child flow for
@@ -91,7 +118,10 @@ templates remove duplicated source, not the cost of executing those templates.
 
 To run a revised full flow with new model decisions against the recorded tool
 results of a previous run, see [Recorded-tool replay](RECORDED-TOOL-REPLAY.md).
-The selection probe below isolates one saved observation.
+The selection probe below isolates one saved observation. For a first
+try, [build a probe with synthetic help desk tickets](../flows/examples/selection-tickets/README.md).
+Compare a supported selection, a missing match and an ambiguous question
+without a browser, phone or private capture.
 
 `scripts/android/make_selection_replay.py` builds an ordinary installable probe
 from a JSON array of saved original records. It grants only local read tools and

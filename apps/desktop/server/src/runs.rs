@@ -27,6 +27,9 @@ use crate::flows::{is_sha, read_bounded, supports_manual_archive, FlowDto, Insta
 use crate::models::{ModelManager, ModelStatus};
 use crate::session::Sessions;
 
+pub(crate) mod replay;
+mod tool_check;
+
 const STARTERS: &[&str] = &["text-summary.tar", "check-total.tar", "browser-summary.tar"];
 const MAX_HISTORY: usize = 50;
 const MAX_INPUT_BYTES: usize = 65_536;
@@ -57,8 +60,10 @@ pub struct Host {
     pub(crate) perfetto_viewer: Option<ViewerConfig>,
     pub(crate) sessions: Sessions,
     pub(crate) login_slot: Arc<tokio::sync::Semaphore>,
+    pub(crate) tool_check_slot: Arc<tokio::sync::Semaphore>,
     pub(crate) import_slot: Arc<tokio::sync::Semaphore>,
     pub(crate) trace_slot: Arc<tokio::sync::Semaphore>,
+    replay_slot: Mutex<()>,
     // Start and Resume share one admission gate. Keep the last worker's ID
     // through terminal publication until its native teardown acknowledges exit.
     current_run: Mutex<Option<String>>,
@@ -78,6 +83,8 @@ pub(crate) struct FlowDetails {
 struct Readiness {
     models: Vec<ModelStatus>,
     connections: Vec<ConnectionStatus>,
+    #[serde(rename = "toolCheckIds")]
+    tool_check_ids: BTreeMap<String, String>,
     blockers: Vec<&'static str>,
     #[serde(skip)]
     hosted_pins: BTreeMap<String, HostedPin>,
@@ -91,6 +98,9 @@ pub(crate) struct RunDto {
     phase: Phase,
     worker_active: bool,
     can_resume: bool,
+    recorded_tools: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    replay_of: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     report: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -405,8 +415,10 @@ impl Host {
             perfetto_viewer,
             sessions: Sessions::new()?,
             login_slot: Arc::new(tokio::sync::Semaphore::new(1)),
+            tool_check_slot: Arc::new(tokio::sync::Semaphore::new(2)),
             import_slot: Arc::new(tokio::sync::Semaphore::new(1)),
             trace_slot: Arc::new(tokio::sync::Semaphore::new(1)),
+            replay_slot: Mutex::default(),
             current_run: Mutex::default(),
             _owner: owner,
         }))
@@ -503,6 +515,7 @@ impl Host {
         let mut blockers = Vec::new();
         let mut models = Vec::new();
         let mut connections = Vec::new();
+        let mut tool_check_ids = BTreeMap::new();
         let mut hosted_pins = BTreeMap::new();
         if let Some(setup) = self.local_model_setup(flow) {
             models = self
@@ -601,6 +614,13 @@ impl Host {
             }) {
                 blockers.push("This flow requires an OAuth issuer unavailable on desktop.");
             }
+            if status.connected {
+                if let Ok((selection, _, endpoint)) = self.tool_check_selection(flow, name) {
+                    if endpoint == status.url {
+                        tool_check_ids.insert(name.to_owned(), selection);
+                    }
+                }
+            }
             connections.push(status);
         }
         if connections.iter().any(|item| !item.connected) {
@@ -609,6 +629,7 @@ impl Host {
         Ok(Readiness {
             models,
             connections,
+            tool_check_ids,
             blockers,
             hosted_pins,
         })
@@ -632,28 +653,8 @@ impl Host {
         }
         let fingerprint = request.fingerprint();
         let mut current = self.current_run.lock().map_err(|_| start_uncertain())?;
-        let receipt_path = self.receipts.join(&request.request_id);
-        if let Some(receipt) = read_receipt(&receipt_path).map_err(|_| start_uncertain())? {
-            if receipt.fingerprint != fingerprint {
-                return Err(ApiError::new(
-                    StatusCode::CONFLICT,
-                    "REQUEST_ID_CONFLICT",
-                    "This request ID already belongs to a different Start request.",
-                ));
-            }
-            return match receipt.state {
-                ReceiptState::Pending => Err(start_uncertain()),
-                ReceiptState::Started { id } if valid_uuid(&id) => {
-                    let phase = self
-                        .runtime
-                        .observe_run(id.clone(), u64::MAX)
-                        .map_or(Phase::Interrupted, |view| {
-                            phase_of(&view.status.phase, view.status.worker_active)
-                        });
-                    Ok(StartResponse { id, phase })
-                }
-                ReceiptState::Started { .. } => Err(start_uncertain()),
-            };
+        if let Some(started) = self.prior_start(&request.request_id, &fingerprint)? {
+            return Ok(started);
         }
         if self.worker_active(current.as_deref()) {
             return Err(occupied());
@@ -804,6 +805,33 @@ impl Host {
         })
     }
 
+    fn prior_start(&self, key: &str, fingerprint: &str) -> Result<Option<StartResponse>> {
+        let receipt_path = self.receipts.join(key);
+        if let Some(receipt) = read_receipt(&receipt_path).map_err(|_| start_uncertain())? {
+            if receipt.fingerprint != fingerprint {
+                return Err(ApiError::new(
+                    StatusCode::CONFLICT,
+                    "REQUEST_ID_CONFLICT",
+                    "This request ID already belongs to a different Start request.",
+                ));
+            }
+            return match receipt.state {
+                ReceiptState::Pending => Err(start_uncertain()),
+                ReceiptState::Started { id } if valid_uuid(&id) => {
+                    let phase = self
+                        .runtime
+                        .observe_run(id.clone(), u64::MAX)
+                        .map_or(Phase::Interrupted, |view| {
+                            phase_of(&view.status.phase, view.status.worker_active)
+                        });
+                    Ok(Some(StartResponse { id, phase }))
+                }
+                ReceiptState::Started { .. } => Err(start_uncertain()),
+            };
+        }
+        Ok(None)
+    }
+
     fn write_receipt(&self, key: &str, receipt: &Receipt) -> anyhow::Result<()> {
         write_atomic(&self.receipts, key, &serde_json::to_vec(receipt)?)?;
         Ok(())
@@ -865,6 +893,9 @@ impl Host {
     fn run_identity(&self, id: &str) -> String {
         if let Ok(identity) = self.recorded_identity(id) {
             return identity.flow_sha256;
+        }
+        if let Ok(Some(pins)) = trollm_uniffi::desktop_replay::ReplayPins::load(&self.base, id) {
+            return pins.flow_sha256;
         }
         self.runtime
             .run_summary(id.to_owned())
@@ -969,6 +1000,9 @@ impl Host {
     pub(crate) fn action(&self, id: &str, action: RunAction) -> Result<RunDto> {
         let mut current = self.current_run.lock().map_err(|_| ApiError::storage())?;
         let run = self.observe(id, u64::MAX)?.run;
+        if run.replay_of.is_some() && !matches!(action, RunAction::Cancel) {
+            return Err(invalid_run_action());
+        }
         match action {
             RunAction::Pause if run.worker_active && run.phase == Phase::Running => {
                 self.runtime
@@ -996,8 +1030,16 @@ impl Host {
 
     fn run_dto(&self, status: RunStatusInfo, flow_sha256: String) -> RunDto {
         let phase = phase_of(&status.phase, status.worker_active);
-        let can_resume = may_resume_phase(phase) && self.resume_available(&status.run_id);
-        map_run(status, flow_sha256, phase, can_resume)
+        let pins = trollm_uniffi::desktop_replay::ReplayPins::load(&self.base, &status.run_id)
+            .ok()
+            .flatten();
+        let recorded = pins
+            .as_ref()
+            .is_some_and(|p| p.source_run_id.is_none() && p.journal_sha256.is_some());
+        let replay_of = pins.and_then(|p| p.source_run_id);
+        let can_resume =
+            replay_of.is_none() && may_resume_phase(phase) && self.resume_available(&status.run_id);
+        map_run(status, flow_sha256, phase, can_resume, recorded, replay_of)
     }
 
     fn resume_available(&self, id: &str) -> bool {
@@ -1122,7 +1164,14 @@ fn may_resume_phase(phase: Phase) -> bool {
     matches!(phase, Phase::Paused | Phase::Interrupted | Phase::Failed)
 }
 
-fn map_run(status: RunStatusInfo, flow_sha256: String, phase: Phase, can_resume: bool) -> RunDto {
+fn map_run(
+    status: RunStatusInfo,
+    flow_sha256: String,
+    phase: Phase,
+    can_resume: bool,
+    recorded_tools: bool,
+    replay_of: Option<String>,
+) -> RunDto {
     let error = match status.phase {
         RunPhaseApi::Failed { reason } if reason == "cancelled" => Some("Cancelled."),
         RunPhaseApi::Failed { reason }
@@ -1143,11 +1192,17 @@ fn map_run(status: RunStatusInfo, flow_sha256: String, phase: Phase, can_resume:
     });
     RunDto {
         id: status.run_id,
+        recorded_tools,
         flow_sha256,
         phase,
         worker_active: status.worker_active,
         can_resume,
-        report: status.final_report,
+        report: if replay_of.is_none() {
+            status.final_report
+        } else {
+            None
+        },
+        replay_of,
         error,
         activity,
         last_seq: status.last_seq,

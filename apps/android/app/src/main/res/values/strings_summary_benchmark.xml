@@ -147,7 +147,7 @@
     <string name="benchmark_access_expired">Your access has ended. Check access in Camp. You can still withdraw previous submissions.</string>
     <string name="benchmark_access_working">Checking your Camp account…</string>
     <string name="benchmark_no_browser">Could not open the browser. Your measurements are still available on this phone.</string>
-    <string name="benchmark_no_links">Android could not verify the return link for this app. Check the settings for opening supported links, or save a file and use Camp in your browser.</string>
+    <string name="benchmark_no_links">Android has not verified the Camp return link. Keep trollm installed. Check that supported links are enabled, connect to the internet and try again in a few minutes.</string>
     <string name="benchmark_auth_pending">Finish signing in with your browser, or start a new sign-in.</string>
     <string name="benchmark_auth_error">Sign-in was cancelled, expired or could not be verified. Sign in again to continue.</string>
     <string name="benchmark_auth_storage_error">Could not save or read the private handoff. Check phone storage. You can also save a measurements file and use Camp.</string>

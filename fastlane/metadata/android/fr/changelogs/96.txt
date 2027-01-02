@@ -1,0 +1,1 @@
+Ouvrez un fichier .txt court dans un flux compatible. Visualisez et modifiez le texte avant de lancer l’exécution. Vérifiez quels outils propose une connexion MCP sans les exécuter. Si la connexion à Camp bloque, ouvrez les paramètres de liens Android depuis trollm.

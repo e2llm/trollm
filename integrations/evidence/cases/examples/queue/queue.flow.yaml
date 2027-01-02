@@ -1,0 +1,23 @@
+schemaVersion: ledger.execution-plan.v1
+id: queue
+version: 1
+limits: {maxSteps: 4, maxReasonerCalls: 0, maxTokensTotal: 8192, timeoutS: 30, artifactMaxMb: 1}
+onLimit: abort
+models: {coder: {ctx: 4096}}
+mcp:
+  servers: []
+  policies:
+    queue.list: {class: read, resultArtifact: listing}
+    queue.close: {class: mutation, passthrough: true}
+    queue.inspect: {class: read, resultArtifact: receipt}
+entryStep: read
+nodes:
+  read: {kind: task, taskRef: read, onVerified: act}
+  act:
+    kind: task
+    taskRef: close
+    onVerified: inspect
+    routes: {clarify: done}
+  inspect: {kind: task, taskRef: inspect, onVerified: report}
+  report: {kind: task, taskRef: report, onVerified: done}
+  done: {kind: end, outcome: succeeded}

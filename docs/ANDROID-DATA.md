@@ -3,12 +3,14 @@
 For a first run with a private note, choose **Summarize text**. Download its
 model, then try the note offline. **Check a total** works the same way once
 both its models are ready. To check the app’s data choices while you’re away
-from this guide, open **Flow library → Settings → Your data** in 2.5.2.
+from this guide, open **Flow library → Settings → Your data** in 2.5.2 or later.
 In 2.5.0 use **Manage flows → Your data**.
 
 | When you… | What happens to the data |
 | --- | --- |
-| Start a flow | The app keeps the input, progress, tool evidence used by the flow, and result in its private storage so you can reopen or resume the run. A file you share into a flow is copied for that run. Review the input and flow before tapping **Start**. |
+| Open a text note | The file provider may contact its storage service. You review the text on your phone. Only the text you accept and leave in the field becomes input when you start. The app does not keep permission to reopen the original file. |
+| Check connected tools | The app contacts the selected server using the configured identity, including any sign-in refresh. It reads tool definitions without sending the draft input or calling a tool. |
+| Start a flow | The app keeps the input, progress, tool evidence used by the flow, and result in its private storage so you can reopen or resume the run. A file you share as an attachment is copied for that run. Review the input and flow before tapping **Start**. |
 | Download a model | Android contacts the model host you chose. The app verifies the file against the expected SHA-256 and keeps it locally for later runs. |
 | Use a connected flow | The configured service receives its tool requests. Browser flows may involve an account and a browser on another device. Review the flow's connections and tool grants. Remote services manage their own copies and session lifetimes. |
 | Import an editor copy in 2.3.0 | The app retains the immutable files for installed revisions and the active choice locally. The browser stores its own drafts. Removing browser data does not remove installed flows. [Manage a copy](FLOW-EDITOR.md) |
@@ -44,13 +46,13 @@ repeat private input. Save the receipt ID for a follow-up.
 model files have been prepared. Saving measurements creates a document
 where you choose. It includes a random campaign ID, software build,
 Android API, CPU architecture, approximate RAM, attempts and measurements.
-In 2.5.2 new campaigns also record the phone manufacturer and model and the
+From 2.5.2 new campaigns also record the phone manufacturer and model and the
 chip manufacturer and model wherever Android reports them. Combinations
 can be recognizable. Older campaigns keep their original fields. Both
 formats omit serial numbers, Android IDs, build fingerprints, prompts,
 replies, text hashes, traces and credentials.
 
-In 2.5.2, **Compare or contribute** lets you compare two saved campaigns on
+From 2.5.2, **Compare or contribute** lets you compare two saved campaigns on
 the phone. You can also open [Compare runs](https://camp.trollm.im/measurements/)
 in Camp. Both comparisons work without an account. The browser can fetch the public timing reference without
 sending your file. You can also compare two local files. A different
@@ -58,7 +60,7 @@ test method or time limit can change what the figures mean.
 
 ## Send measurements privately
 
-In 2.5.2, **Check contribution access** opens the sign-in option before you
+From 2.5.2, **Check contribution access** opens the sign-in option before you
 download any models. Sign-in uses the system browser and returns account
 access to the app through a verified link. Checking access, comparing
 campaigns and choosing a file in Camp leave the measurements local.

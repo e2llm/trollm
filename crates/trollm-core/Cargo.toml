@@ -29,3 +29,7 @@ test = true
 [[bin]]
 name = "trollm-recorded-flow"
 path = "src/bin/recorded_flow.rs"
+
+[[example]]
+name = "flow_cases"
+test = true

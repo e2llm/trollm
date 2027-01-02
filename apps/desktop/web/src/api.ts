@@ -62,6 +62,7 @@ export interface Preparation {
   flow: Flow;
   models: ModelStatus[];
   connections: ConnectionStatus[];
+  toolCheckIds?: Record<string, string>;
   canStart: boolean;
   blockers: string[];
 }
@@ -72,6 +73,8 @@ export interface Run {
   phase: "running" | "paused" | "interrupted" | "succeeded" | "failed";
   workerActive: boolean;
   canResume: boolean;
+  recordedTools?: boolean;
+  replayOf?: string;
   report?: string;
   error?: string;
   activity?: string;

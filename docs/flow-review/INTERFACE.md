@@ -115,7 +115,15 @@ prompt path or field. Markdown export includes package identity, source target,
 relevant current value/excerpt and the human's comment. It requests that the
 authoring LLM update sources and presentation, run existing validation, and
 describe changes. Clearly retain the original revision anchor after reloading.
-Do not pretend unresolved comments were satisfied automatically.
+Reloading never resolves an outstanding comment.
+
+[Browser recovery](../../apps/flow-review/README.md#recover-or-delete-review-notes)
+uses the inspection's package ID and the selected entry and registry paths.
+Local and server inspections keep independent records on the same origin.
+Editing a target label preserves its structured reference. Reopening the
+matching inspection supplies the excerpt again. The browser includes only
+added comments in Markdown and asks before leaving an unfinished one out.
+Recovery requires no change to the inspection response or server storage.
 
 Compare two inspection documents by qualified flow/node and task/file identity.
 Summarize added/removed nodes, changed edges, grants, completion/recovery,

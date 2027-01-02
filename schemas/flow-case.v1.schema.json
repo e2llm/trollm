@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "trollm flow checks, version 1 (one object per line)",
+  "oneOf": [
+    {
+      "type": "object", "additionalProperties": false, "required": ["id", "input", "target"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "input": {"$ref": "#/$defs/text"},
+        "target": {"$ref": "#/$defs/text"}, "metadata": {"$ref": "#/$defs/metadata"}
+      }
+    },
+    {
+      "type": "object", "additionalProperties": false, "required": ["inputs", "expectations"],
+      "properties": {
+        "inputs": {
+          "type": "object", "minProperties": 1, "maxProperties": 17,
+          "properties": {"case_id": {"$ref": "#/$defs/id"}},
+          "propertyNames": {"$ref": "#/$defs/id"}
+        },
+        "expectations": {
+          "type": "object", "additionalProperties": false, "required": ["expected_response"],
+          "properties": {"expected_response": {"$ref": "#/$defs/text"}}
+        },
+        "tags": {"$ref": "#/$defs/metadata"},
+        "outputs": {
+          "type": "object", "additionalProperties": false, "required": ["response"],
+          "properties": {"response": {"type": "string", "maxLength": 65536}}
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "id": {"type": "string", "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$", "not": {"pattern": "[\\r\\n]"}},
+    "text": {"type": "string", "maxLength": 65536, "pattern": "\\S"},
+    "metadata": {
+      "type": "object", "additionalProperties": false,
+      "dependentRequired": {"pair": ["variant"], "variant": ["pair"]},
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "pair": {"$ref": "#/$defs/id"}, "variant": {"enum": ["baseline", "changed"]},
+        "split": {"enum": ["example", "held-out"]}, "scenario": {"$ref": "#/$defs/id"},
+        "rubric": {"const": "exact-text"}
+      }
+    }
+  }
+}

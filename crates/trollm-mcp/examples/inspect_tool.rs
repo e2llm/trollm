@@ -6,7 +6,24 @@ use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::sync::Arc;
-use trollm_mcp::{RootCertificates, ServerConfig};
+use trollm_mcp::{protocol, RootCertificates, ServerConfig};
+
+fn usage() -> Result<()> {
+    writeln!(
+        std::io::stdout().lock(),
+        "inspect_tool --server ALIAS --tool NAME --endpoint HTTPS_URL [--protocol DATE] [--token-file FILE] [--ca-file FILE] [--include-catalog]
+Example: inspect_tool --server docs --tool search --endpoint https://example.org/mcp
+
+Read the tool catalog only. No tool calls. Without a token file discovery is anonymous.
+Use the default TLS roots, optionally augmented by a PEM file.
+Automatic discovery tries {} then {}. Supplying a date pins that exact revision.
+Historical pins {} and {} are best effort.
+Write one JSON discovery receipt to stdout (v1, or v2 with --include-catalog).
+Exit 0 on success, 1 for input, connection, review or output errors.",
+        protocol::CURRENT, protocol::PREVIOUS, protocol::HISTORICAL[0], protocol::HISTORICAL[1]
+    )?;
+    Ok(())
+}
 
 fn read_file(path: &str, limit: u64) -> Result<Vec<u8>> {
     let file = OpenOptions::new()
@@ -21,10 +38,27 @@ fn read_file(path: &str, limit: u64) -> Result<Vec<u8>> {
 }
 
 fn inspect() -> Result<()> {
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.into_string().ok());
+    if args.len() == 1 {
+        match args.next().flatten().as_deref() {
+            Some("--help" | "-h") => return usage(),
+            Some("--version" | "version") => {
+                writeln!(
+                    std::io::stdout().lock(),
+                    "inspect_tool {}",
+                    env!("CARGO_PKG_VERSION")
+                )?;
+                return Ok(());
+            }
+            _ => anyhow::bail!("missing required arguments"),
+        }
+    }
     let mut opts = BTreeMap::new();
     let mut include_catalog = false;
     while let Some(key) = args.next() {
+        let key = key.context("invalid flag")?;
         if key == "--include-catalog" {
             ensure!(!include_catalog, "duplicate argument");
             include_catalog = true;
@@ -37,11 +71,12 @@ fn inspect() -> Result<()> {
             ),
             "unknown argument"
         );
-        ensure!(
-            opts.insert(key, args.next().context("missing argument")?)
-                .is_none(),
-            "duplicate argument"
-        );
+        let value = args
+            .next()
+            .flatten()
+            .filter(|v| !v.is_empty() && !v.starts_with("--"))
+            .context("expected an option value")?;
+        ensure!(opts.insert(key, value).is_none(), "duplicate argument");
     }
     let alias = opts.get("--server").context("missing server alias")?;
     ensure!(
@@ -53,6 +88,10 @@ fn inspect() -> Result<()> {
         "invalid alias"
     );
     let tool = opts.get("--tool").context("missing tool")?;
+    ensure!(
+        tool.len() <= 128 && !tool.trim().is_empty() && !tool.chars().any(char::is_control),
+        "invalid tool name"
+    );
     let url = Url::parse(opts.get("--endpoint").context("missing endpoint")?)?;
     ensure!(
         url.scheme() == "https"
@@ -62,12 +101,16 @@ fn inspect() -> Result<()> {
             && url.fragment().is_none(),
         "expected HTTPS endpoint"
     );
-    let mut server = ServerConfig::new(alias, opts.get("--endpoint").context("missing endpoint")?)
-        .with_protocol_version(
-            opts.get("--protocol")
-                .map(String::as_str)
-                .unwrap_or("2025-06-18"),
-        )?;
+    let endpoint = opts.get("--endpoint").context("missing endpoint")?;
+    trollm_mcp::canonical_mcp_endpoint(endpoint)?;
+    ensure!(
+        endpoint.len() <= 2048 && url.port() != Some(0),
+        "invalid endpoint"
+    );
+    let mut server = ServerConfig::new(alias, endpoint);
+    if let Some(version) = opts.get("--protocol") {
+        server = server.with_protocol_version(version)?;
+    }
     if let Some(ca) = opts.get("--ca-file") {
         server =
             server.with_root_certificates(RootCertificates::from_pem(&read_file(ca, 128 * 1024)?)?);
@@ -96,7 +139,7 @@ fn main() -> std::process::ExitCode {
     match inspect() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(_) => {
-            eprintln!("Catalog inspection failed. Check the selected tool, endpoint, credentials and protocol.");
+            let _ = writeln!(std::io::stderr().lock(), "Catalog inspection failed. Check the selected tool, HTTPS endpoint, credentials and protocol. See inspect_tool --help for an example.");
             std::process::ExitCode::FAILURE
         }
     }

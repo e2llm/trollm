@@ -1,0 +1,20 @@
+[
+  {
+    "id": "T-101",
+    "subject": "Printer jams on duplex jobs",
+    "room": "Library",
+    "status": "open"
+  },
+  {
+    "id": "T-102",
+    "subject": "Printer leaves a blank stripe",
+    "room": "Workshop",
+    "status": "open"
+  },
+  {
+    "id": "T-103",
+    "subject": "Printer jams on duplex jobs",
+    "room": "Library",
+    "status": "closed"
+  }
+]

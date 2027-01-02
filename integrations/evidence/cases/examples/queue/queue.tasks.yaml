@@ -1,0 +1,45 @@
+schemaVersion: ledger.task-registry.v1
+tasks:
+  read:
+    execution: tool
+    completion: tool-result
+    tools: [queue.list]
+    toolArguments:
+      queue.list: {modelFields: []}
+    outputContract:
+      requireArtifactComplete: [listing]
+      outputs:
+        data: {fromArtifact: listing, format: json, type: object}
+  close:
+    model: coder
+    prompt: act.md
+    completion: tool-or-route
+    tools: [queue.close, flow.choose]
+    mutations: {idempotency: intent-log, onUncertain: fail-run}
+    maxOutputTokens: 120
+    generationTimeoutS: 10
+    loop: {maxSteps: 1}
+    toolArguments:
+      queue.close:
+        modelFields: [id]
+        fixed: {confirmed: true}
+  inspect:
+    execution: tool
+    completion: tool-result
+    tools: [queue.inspect]
+    toolArguments:
+      queue.inspect: {modelFields: [], fixed: {id: Q1}}
+    outputContract:
+      requireArtifactComplete: [receipt]
+      outputs:
+        data: {fromArtifact: receipt, format: json, type: object}
+  report:
+    model: coder
+    prompt: report.md
+    tools: []
+    maxOutputTokens: 80
+    generationTimeoutS: 10
+    loop: {maxSteps: 1}
+    outputContract:
+      outputs:
+        report: {from: model, type: prose}

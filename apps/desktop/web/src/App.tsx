@@ -1,6 +1,7 @@
 import { useNotice, notice, t, useLanguage, menu, LanguagePicker } from "./i18n";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ApiError, json, message, request, type Api, type Bootstrap, type Flow, type Revision, type Run } from "./api";
+import { ApiError, json, message, request, runPath, type Api, type Bootstrap, type Flow, type Revision, type Run } from "./api";
+import type { ReplayRequest } from "./Replay";
 import { flowHref, PageTitle, Problem, ReadFailure, runHref, useResource } from "./common";
 import { Inspect } from "./Inspect";
 import { History, ImportFlow, Library } from "./Library";
@@ -12,6 +13,8 @@ import fuzz from "./trollm_fuzz.webp";
 const knownStartRejections = new Set([
   "FLOW_NOT_FOUND", "FLOW_NOT_READY", "INVALID_INPUT", "INVALID_REQUEST",
   "REQUEST_ID_CONFLICT", "RUN_ACTIVE", "SESSION_REQUIRED", "UNSUPPORTED_PROFILE", "TRACE_DISABLED",
+  "RUN_NOT_FOUND", "REPLAY_EVIDENCE", "REPLAY_INPUT", "REPLAY_REVISION", "REPLAY_MODELS",
+  "REPLAY_HOSTED", "REPLAY_BUSY",
 ]);
 const signInAutocomplete = "current-password";
 const loadBootstrap = (signal: AbortSignal) => request<Bootstrap>("/bootstrap", { signal });
@@ -214,7 +217,11 @@ function Desktop({
     setPending(next);
   }
 
-  async function start(flowSha256: string, input: string, recordToolCalls: boolean, recordPerfetto: boolean) {
+  async function start(options: ReplayRequest | {
+    flowSha256: string; input: string; recordToolCalls: boolean; recordPerfetto: boolean;
+  }) {
+    const { flowSha256 } = options;
+    const replay = "sourceRunId" in options;
     if (pendingRef.current) return notice("start.review");
     let newRequest: PendingStart;
     try {
@@ -225,17 +232,22 @@ function Desktop({
     }
     setStarting(true);
     try {
-      const run = await api<Pick<Run, "id" | "phase">>("/runs", {
-        ...json("POST", {
-          ...newRequest, input,
-          ...(recordToolCalls && { recordToolCalls }),
-          ...(recordPerfetto && { recordPerfetto }),
+      const path = replay ? `${runPath(options.sourceRunId)}/replay` : "/runs";
+      const run = await api<Pick<Run, "id" | "phase">>(path, {
+        ...json("POST", replay ? {
+          ...newRequest,
+          sourceJournalSha256: options.sourceJournalSha256,
+          installationSha256: options.installationSha256,
+        } : {
+          ...newRequest, input: options.input,
+          ...(options.recordToolCalls && { recordToolCalls: true }),
+          ...(options.recordPerfetto && { recordPerfetto: true }),
         }),
         signal: AbortSignal.timeout(30_000),
       });
       if (!run?.id) throw new Error("No run ID");
       recordPending(null);
-      setDrafts((old) => {
+      if (!replay) setDrafts((old) => {
         const updated = new Map(old);
         updated.delete(flowSha256);
         return updated;
@@ -263,11 +275,11 @@ function Desktop({
     body = <Prepare key={route.id} api={api} sha={route.id} draft={drafts.get(route.id) ?? emptyDraft}
       updateDraft={(draft) => setDrafts((old) => new Map(old).set(route.id, draft))}
       pending={!!pending} starting={starting}
-      start={(input, tools, perfetto) => start(route.id, input, tools, perfetto)} />;
+      start={(input, recordToolCalls, recordPerfetto) => start({ flowSha256: route.id, input, recordToolCalls, recordPerfetto })} />;
   } else if (route.kind === "inspect" && route.id) {
     body = <Inspect key={route.id} api={api} sha={route.id} title={title(route.id)} />;
   } else if (route.kind === "run" && route.id) {
-    body = <RunView key={route.id} api={api} id={route.id} title={title} />;
+    body = <RunView key={route.id} api={api} id={route.id} title={title} startReplay={start} />;
   } else if (route.kind === "import") {
     body = <ImportFlow api={api} installed={(flow) => {
       library.refresh();

@@ -111,8 +111,7 @@ justifies the cost; it does not permit changing hard requirements or tool author
 4. **Package the procedure.** Include model/MCP defaults, title/input/result
    metadata and every referenced file. Use the maintained builder for a named
    starter and let it compute real hashes; the exercise below shows the commands.
-   Arbitrary flows still need a producer implementing the existing bundle format;
-   there is no general packing CLI yet.
+   For other current v1 sources, [pack from the source directory](#package-an-existing-v1-flow).
 5. **Exercise representative cases.** Actively test ambiguous interpretations
    that could change the result: product/accessory, names, currencies, units and
    addresses. Use known inputs and fixture responses while developing, then the
@@ -129,6 +128,52 @@ justifies the cost; it does not permit changing hard requirements or tool author
 The runnable default is the author's deliverable. Users may override its
 configuration without advance compatibility checks; runtime failures should
 provide sufficient detail to diagnose what happened.
+
+## Package an existing v1 flow
+
+From the source checkout on Linux, use the pinned Rust toolchain and
+a new output filename. For a first run, package the minimal summary.
+
+```sh
+cargo run --locked -p trollm-uniffi --bin trollm-pack -- \
+  --source flows --entry examples/minimal-summary.flow.yaml \
+  --tasks tasks/minimal-summary.tasks.yaml --output summary.tar
+```
+
+The command prints the flow ID, member count and SHA-256 after a
+temporary installation passes the Android bridge reader. To package
+a flow with child steps, try the ticket example.
+
+```sh
+cargo run --locked -p trollm-uniffi --bin trollm-pack -- \
+  --source flows --entry examples/ticket-triage.flow.yaml \
+  --tasks tasks/tickets.tasks.yaml --output tickets.tar
+```
+
+- Choose a source root containing the entry, registry and all referenced
+  files. Supply the two names relative to that root. A `flowRef` loads
+  a sibling `<id>.flow.yaml` for the loop body or between iterations.
+  Model prompts resolve relative to the registry. A direct tool task
+  needs no prompt. A root setup path resolves from the source root.
+- Only referenced files enter the archive. The command keeps their
+  original bytes and checks the root setup pin. If it is stale, review
+  the exact descriptor and update its SHA-256 in the plan yourself.
+  Unrelated assets, credentials and optional review notes stay out.
+  Check your source text for private content before sharing it.
+- Use regular files in a stable local directory. The writer supports
+  portable ASCII archive paths up to 100 bytes in this v1 format.
+  It rejects missing members, escaping references, links and duplicate
+  paths. The reader's size and entry limits still apply.
+- The destination directory must exist and support hard links. A complete
+  checked file appears under the requested name. Existing destinations
+  are never replaced. Run the command again with a different output name
+  to compare the two uncompressed tar files byte for byte.
+
+Inspect the manifest with `tar -xOf summary.tar manifest.json`. Packaging
+checks the archive and installation contract. It starts no inference and
+makes no tool calls. Test the authored procedure separately with scripted
+fixtures, then evaluate real models and any permitted live service. For
+example, ticket triage still needs a configured tracker and credentials.
 
 ## Make one small change to an existing starter
 
@@ -220,8 +265,8 @@ For executable material today, use the [flow references and their limits](../flo
 [Anatomy of a flow](ANATOMY-OF-A-FLOW.md) follows the actual minimal-summary
 plan, registry, prompt and scripted test. It needs no recording or MCP connection.
 Actual model execution and Android installation still need their supported
-model/configuration and bundle paths. Named starter and replay helpers are not
-a general packer for every possible v1 flow.
+model/configuration and bundle paths. Use [trollm-pack](#package-an-existing-v1-flow)
+to prepare a file from existing v1 sources.
 
 Running a supplied flow should require its installed assets, applicable account
 setup and starting input. Authoring a new flow needs a more detailed account of

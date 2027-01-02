@@ -70,6 +70,11 @@ connection settings and out of bundles and logs.
 [Flow security](../../SECURITY.md) ·
 [Try Android file sharing with synthetic data](../../scripts/android/share_acceptance/README.md)
 
+Under **Before you run**, choose
+[**Check connected tools**](../../integrations/mcp/README.md#check-connected-tools)
+to see which required tools the selected service exposes to your connection.
+The action requests the tool list without running a tool or model.
+
 ## Local prerequisites
 
 Use JDK 17, Rust 1.90.0, Android SDK Platform 36, Build Tools 36.0.0,

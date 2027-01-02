@@ -192,6 +192,15 @@ impl SetupInput {
         self.resolve(raw).map(|_| ())
     }
 
+    /// A replay must use the original effective input byte-for-byte, even
+    /// when the revision changed how it normalizes form fields.
+    pub fn validate_replay_input(&self, saved: &str) -> Result<()> {
+        if self.resolve(saved)?.canonical != saved {
+            bail!("the revision changes the saved input");
+        }
+        Ok(())
+    }
+
     fn validate(&self, servers: &BTreeMap<String, String>) -> Result<()> {
         let Some(fields) = &self.fields else {
             if !self.tool_arguments.is_empty() {

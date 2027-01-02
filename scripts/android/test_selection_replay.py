@@ -2,7 +2,10 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tarfile
+import tempfile
 import unittest
 
 from jsonschema import Draft202012Validator
@@ -46,6 +49,55 @@ class SelectionReplayTests(unittest.TestCase):
             prompts = b"".join(archive.extractfile(m).read() for m in archive if m.name.endswith(".md"))
         for data in [b"{{ secret }}", b"{{ question }}", b"{{ advice }}"]:
             self.assertNotIn(data, prompts)
+
+    def test_synthetic_ticket_walkthrough_builds_from_three_separate_inputs(self):
+        directory = Path(__file__).resolve().parents[2] / "flows/examples/selection-tickets"
+        records_path = directory / "records.json"
+        records = json.loads(records_path.read_text())
+        ids = [r["id"] for r in records]
+        self.assertTrue(all(isinstance(i, str) and i.strip() for i in ids))
+        self.assertEqual(len(ids), len(set(ids)))
+        opened = [r for r in records if r["status"] == "open"]
+        printers = [r for r in opened if "printer" in r["subject"].lower()]
+        self.assertEqual([r["id"] for r in printers if r["room"] == "Library"
+                          and "jam" in r["subject"]], ["T-101"])
+        self.assertFalse(any("scanner" in r["subject"].lower() for r in opened))
+        self.assertEqual(len(printers), 2)
+        with tempfile.TemporaryDirectory() as work:
+            for case in ("library", "scanner", "printer"):
+                with self.subTest(case=case):
+                    question = directory / f"{case}-question.txt"
+                    advice = directory / f"{case}-advice.txt"
+                    text = {"question": question.read_text(), "advice": advice.read_text()}
+                    for value in text.values():
+                        self.assertTrue(value.strip())
+                        for token in ids + ["no_selection", "declined", "selected"]:
+                            self.assertNotIn(token, value)
+                    output = Path(work) / f"{case}.tar"
+                    subprocess.run(
+                        [sys.executable, replay.__file__, "--records", records_path,
+                         "--question", question, "--advice", advice, "--output", output],
+                        check=True, capture_output=True,
+                    )
+                    data = output.read_bytes()
+                    self.assertEqual(data, replay.build_bundle(records, **text))
+                    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+                        files = {m.name: archive.extractfile(m).read() for m in archive}
+                    manifest = json.loads(files["manifest.json"])
+                    self.assertEqual(manifest["format"], "trollm.flow-bundle.v1")
+                    self.assertEqual(set(files), {"manifest.json", manifest["entryFlow"],
+                        manifest["taskRegistry"], "prompts/context.md", "prompts/observe.md",
+                        "prompts/select.md"})
+                    tasks = json.loads(files[manifest["taskRegistry"]])["tasks"]
+                    context = tasks["context"]["toolArguments"]["local.prepare_worklist"]
+                    self.assertEqual(json.loads(context["fixed"]["input"])["items"], [text])
+                    observe = tasks["observe"]["toolArguments"]["local.filter_records"]
+                    self.assertEqual(observe["fixed"]["items"], records)
+                    select = tasks["select"]["toolArguments"]["local.select_unique"]
+                    self.assertEqual(select["fixed"], {"field": "/selected/id", "prefix": ""})
+                    # Each candidate ID occurs only in its original record.
+                    for identifier in ids:
+                        self.assertEqual(sum(body.count(identifier.encode()) for body in files.values()), 1)
 
     def test_invalid_or_oversized_sources_are_refused_without_slicing(self):
         for records in [[], [{}], [{"id": 1}], [None], [{"id": "x", "text": "a" * (1024 * 1024)}]]:

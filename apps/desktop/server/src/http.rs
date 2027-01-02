@@ -196,6 +196,7 @@ pub fn router(host: Arc<Host>, origins: Origins, static_dir: PathBuf) -> Router 
         )
         .route("/api/flows/{sha}", get(flow))
         .route("/api/flows/{sha}/inspect", get(inspect))
+        .route("/api/flows/{sha}/check-tools", post(check_tools))
         .route("/api/flows/{sha}/activate", post(activate))
         .route("/api/flows/{sha}/models/{slot}/download", post(download))
         .route("/api/flows/{sha}/models/{slot}/pause", post(pause_download))
@@ -208,6 +209,12 @@ pub fn router(host: Arc<Host>, origins: Origins, static_dir: PathBuf) -> Router 
         .route("/api/runs", get(history).post(start_run))
         .route("/api/runs/{id}", get(observe_run))
         .route("/api/runs/{id}/action", post(run_action))
+        .route(
+            "/api/runs/{id}/replay",
+            get(preview_replay).post(start_replay),
+        )
+        .route("/api/runs/{id}/comparison", get(replay_comparison))
+        .route("/api/runs/{id}/recorded-calls/{seq}", get(reveal_call))
         .route("/api/runs/{id}/perfetto/info", get(perfetto_info))
         .route(
             "/api/runs/{id}/perfetto",
@@ -472,6 +479,42 @@ async fn inspect(
     .await
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ToolCheckRequest {
+    name: String,
+    selection: String,
+}
+
+async fn check_tools(
+    State(host): State<Arc<Host>>,
+    params: std::result::Result<Path<String>, PathRejection>,
+    request: std::result::Result<Json<ToolCheckRequest>, JsonRejection>,
+) -> Result<Json<trollm_mcp::gateway::preflight::ConnectionCheck>> {
+    let sha = path(params)?;
+    let request = body(request)?;
+    if !is_sha(&request.selection) || request.name.len() > 128 {
+        return Err(ApiError::invalid_request());
+    }
+    let permit = host
+        .tool_check_slot
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "CHECK_BUSY",
+                "Could not check",
+            )
+        })?;
+    blocking(move || {
+        let _permit = permit;
+        host.check_tools(&sha, &request.name, &request.selection)
+            .map(Json)
+    })
+    .await
+}
+
 async fn download(
     State(host): State<Arc<Host>>,
     request: std::result::Result<Path<(String, String)>, PathRejection>,
@@ -662,6 +705,42 @@ async fn observe_run(
     let id = path(params)?;
     let cursor = query(request)?;
     blocking(move || Ok(Json(host.observe(&id, cursor.after)?))).await
+}
+
+async fn preview_replay(
+    State(host): State<Arc<Host>>,
+    params: std::result::Result<Path<String>, PathRejection>,
+) -> Result<Json<Value>> {
+    let id = path(params)?;
+    blocking(move || host.preview_replay(&id).map(Json)).await
+}
+
+async fn start_replay(
+    State(host): State<Arc<Host>>,
+    params: std::result::Result<Path<String>, PathRejection>,
+    request: std::result::Result<Json<crate::runs::replay::ReplayRequest>, JsonRejection>,
+) -> Result<Json<crate::runs::StartResponse>> {
+    let id = path(params)?;
+    let request = body(request)?;
+    tokio::task::spawn_blocking(move || host.start_replay(&id, request).map(Json))
+        .await
+        .map_err(|_| start_uncertain())?
+}
+
+async fn replay_comparison(
+    State(host): State<Arc<Host>>,
+    params: std::result::Result<Path<String>, PathRejection>,
+) -> Result<Json<Value>> {
+    let id = path(params)?;
+    blocking(move || host.replay_comparison(&id).map(Json)).await
+}
+
+async fn reveal_call(
+    State(host): State<Arc<Host>>,
+    params: std::result::Result<Path<(String, u64)>, PathRejection>,
+) -> Result<Json<Value>> {
+    let (id, seq) = path(params)?;
+    blocking(move || host.reveal_call(&id, seq).map(Json)).await
 }
 
 async fn perfetto_info(

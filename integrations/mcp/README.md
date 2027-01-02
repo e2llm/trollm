@@ -18,12 +18,97 @@ its catalog. Playground registers an entire server. The set that clients can
 see depends on that server's current authorization; a snapshot observed by
 one account cannot impose a per-tool restriction on another account.
 
+## Check connected tools
+
+In Android's ordinary flow setup, look under **Before you run**. On Desktop,
+open the flow and look under **Service connections**. Choose **Check connected
+tools** beside the saved connection or the flow's fixed anonymous endpoint.
+Check the displayed service first. The action contacts that service under the
+selected identity, including any required sign-in refresh. It sends no flow
+input or tool arguments. Opening setup, a local-only flow, a connection the
+flow never uses and replay all avoid discovery.
+
+| Result | What you can rely on |
+| --- | --- |
+| **Ready** | This account could see each required tool in the completed list. The current descriptor passed the supported checks. |
+| **Needs attention** | Inspect missing tools, protocol or descriptor changes, unsupported definitions and argument conflicts. Review before accepting a change. |
+| **Could not check** | A login problem or an incomplete list leaves visibility unknown. Reconnect or try again. |
+
+The result shows the check time. It belongs to the installation, endpoint and
+credential selection on this screen. Repeat the check after changing any of
+them. It creates no run, starts no inference, and changes no grant, policy or
+pin. The operator screen omits this owner action, as do managed source
+profiles. A denied remote permission stops the check before credential lookup
+or network access. Checks stay advisory, so a failed optional remote check
+leaves local work available. The runtime still enforces its own checks on use.
+
+For each task the client considers the tool's top-level required fields,
+authored fixed values, input and variable bindings, allowed model fields and
+setup constraints. A direct tool task has no model-supplied fields. An open
+model field is possible input, with no guarantee the model will supply it.
+The check cannot verify future values or a remote operation's outcome. The
+installed flow retains a reviewed digest. Use **compare** below with two
+retained descriptors for a field-by-field review. Capability hints such as
+`readOnlyHint` describe the service's claim and confer no permissions.
+
+## MCP revisions in 2.6
+
+Android, Desktop and the native inspector use the same Rust client. The
+[stable revision window](https://modelcontextprotocol.io/specification/versioning)
+for Streamable HTTP discovery, paginated tool lists and tool calls is
+**2026-07-28** and **2025-11-25**. The dates identify the wire protocol.
+The application build and the v1/v2 discovery receipt formats are independent.
+
+- [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
+  starts with `server/discover`. Requests include client information, empty
+  client capabilities and protocol metadata, with matching HTTP version,
+  method and applicable name headers. There is no legacy session.
+- [2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)
+  uses `initialize`, checks the returned version and tools capability, then
+  sends `notifications/initialized`. Later requests carry the negotiated
+  version and any assigned session ID.
+- Without a pin, a legacy HTTP 400 on discovery selects the handshake.
+  A recognized version error must explicitly offer an implemented alternative.
+  Authentication failures, header errors, timeouts and tool errors never
+  trigger a downgrade. Existing explicit March and June 2025 pins remain
+  available on a best-effort basis. A mismatch stops execution of that tool.
+  Review a new discovery before authoring a replacement pin.
+- After discovery or initialization, **Check connected tools** uses only
+  `tools/list`. The client limits a catalog to 16 pages, 1,024 tools, 4 MiB
+  of serialized results and a 30-second discovery budget. Duplicate tools,
+  repeated cursors and incomplete pages invalidate the check. The runtime
+  prepares the whole eligible catalog together. If another tool's schema
+  or reviewed pin blocks preparation, the check reports incomplete discovery
+  without naming that tool or exposing its schema. A fresh check starts with
+  a new client and no cached catalog.
+- Ordinary tool execution handles JSON and SSE replies. A request for
+  additional input is unsupported. The transport never retries a tool call
+  to negotiate compatibility. A lost write acknowledgement still needs
+  review before anyone attempts another write.
+
+**Review argument headers.** A modern server can mark properties with
+`x-mcp-header`. The check identifies those argument paths. During execution
+their values may appear in `Mcp-Param-*` HTTP headers visible to intermediaries.
+Use a reviewed descriptor and protocol pin before granting such a tool.
+The client rejects dispatch without those matching pins, excludes invalid
+annotations, and skips absent or null values. Review the actual schema,
+including nested properties, before deciding whether that exposure is acceptable.
+
 ## Discover and review
 
 Set the endpoint, the path to its existing token file, and a private
 working directory. Omit `--token-file` when the catalog is available
 without a credential. Pass `--ca-file /path/to/issuer-ca.pem` for a
-privately trusted TLS endpoint.
+privately trusted TLS endpoint. Use `--protocol 2025-11-25` or another
+implemented date to require that exact protocol. Omit the flag for automatic
+discovery. The inspector ignores ambient bearer credentials.
+
+Both commands accept offline `--help` and `--version`. Native discovery
+writes one JSON receipt to stdout and exits 0 on success or 1 on failure.
+The exchange helper exits 0 on a successful operation, including a comparison
+that found drift, 1 on a validation or file error and 2 for invalid usage.
+Its named outputs are published only when complete. An identical file is
+accepted and an existing different file is preserved.
 
 ```sh
 umask 077

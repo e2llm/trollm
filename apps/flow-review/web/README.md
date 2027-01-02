@@ -58,9 +58,25 @@ lock tree in `dist/third-party-notices.txt`. `scripts/build-notices.mjs` fails i
 an installed version differs from the lock or a license text is missing. Keep
 this generated asset with the browser distribution; it is linked in the footer.
 
-Comments and the comparison baseline live only in page memory. Export Markdown
-before closing or refreshing the browser. Loading another package preserves
-comments with their original revision; it does not resolve them automatically.
+[Review recovery](../README.md#recover-or-delete-review-notes) uses a separate
+IndexedDB database, `trollm-review-notes`. Each record is keyed by mode,
+package identity, entry flow and registry. It holds added comments and at
+most one unfinished comment, with structured anchors and any edited labels.
+The browser reconstructs excerpts from the matching inspection. Inspection
+sources and the comparison baseline stay in memory. Export Markdown for
+a durable copy. Loading another revision keeps earlier comments in view.
+
+Writes begin immediately. Edits during a transaction queue the latest state.
+The transaction compares the stored value with the last successful read or
+write. A stale tab can still export its copy. It cannot overwrite a newer
+value or undo a deletion. The limits are 128 saved reviews per origin,
+256 added comments per review and 128 KiB of UTF-8 JSON per record. The
+browser can impose a lower quota. The UI warns about unsaved work and keeps
+the export available if a limit is reached. No automatic eviction occurs.
+
+Run `npm test` and the [browser checks](../README.md#development-and-checks)
+for persistence, interrupted writes, cross-tab conflicts and deletion.
+
 Use current as baseline, load the next revision, then inspect concrete changes.
 Renames appear as removal/addition, and source text changes do not establish
 semantic equivalence. Source files are never edited by the browser.

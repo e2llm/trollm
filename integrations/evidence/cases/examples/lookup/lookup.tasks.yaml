@@ -1,0 +1,34 @@
+schemaVersion: ledger.task-registry.v1
+tasks:
+  list:
+    execution: tool
+    completion: tool-result
+    tools: [catalogue.list]
+    toolArguments:
+      catalogue.list: {modelFields: []}
+    outputContract:
+      requireArtifactComplete: [records]
+      outputs:
+        data: {fromArtifact: records, format: json, type: object}
+        view:
+          fromArtifact: records
+          format: json
+          type: object
+          view: {fields: {items: {id: true, title: true}}, maxBytes: 8192}
+  choose:
+    model: coder
+    prompt: choose.md
+    tools: [local.select_unique, flow.choose]
+    completion: tool-or-route
+    maxOutputTokens: 160
+    generationTimeoutS: 10
+    loop: {maxSteps: 1}
+    toolArguments:
+      local.select_unique:
+        modelFields: [equals]
+        fromVars: {items: read.outputs.data.items}
+        fixed: {field: /id, prefix: ''}
+    outputContract:
+      requireArtifactComplete: [chosen]
+      outputs:
+        data: {fromArtifact: chosen, format: json, type: object}

@@ -253,6 +253,24 @@
       "at": "2026-12-28T15:29:09+00:00",
       "request": "2e15efab1d8c55162acb53b841c96f9bfc2cf92a9e2ec0875099890a31e0b564",
       "response": "671511823a993b455f47dd97a05069f8f09d548dcbff2d7f1d97bea273b554d2"
+    },
+    "8055f0007dd1a73602fa3ae8f380814b": {
+      "model": "zai-glm-5-4",
+      "at": "2027-01-01T17:19:30+00:00",
+      "request": "3939208a7ff9e60ee55fda243a7b100b5c97f1aedc5ea4e5a630098f9bbd93bd",
+      "response": "f41f208168bdcdd3eb2da2dc8c1548ec7f65640c712c309d6bfd3d68ba4fc0c8"
+    },
+    "c42b4385d0f0851d8bb0e6e684a790a4": {
+      "model": "zai-glm-5-4",
+      "at": "2027-01-01T17:19:33+00:00",
+      "request": "970a9a9a0a12224feec6be79ebff7c502bafd15debab57f550874f0e2fdc4948",
+      "response": "09f105254fcda396c04a394df241aa19a2f21fd08e176a9e1c766877dc4d8b1d"
+    },
+    "d00e91a9500c006b39dc3dfe9262a12a": {
+      "model": "mistral-large-4-0",
+      "at": "2027-01-01T17:27:07+00:00",
+      "request": "18cf5c163ee066c5f969e93fd3aa4e39dc6cbdee5b21fcd86d8ca1740ed9c832",
+      "response": "b76864b5768a4bb8e5c7420cbcb5e353475c37190eef213208d48fe46e502cc7"
     }
   },
   "rows": {
@@ -6502,9 +6520,9 @@
       "39e7617eefaa56bd27a5807762c4d82b"
     ],
     "benchmark_no_links": [
-      "a9905dfb0a6df95746e14b88db445e280219a7bf3b476eda1de204934ff633bb",
+      "fff1f0284e82de007378e1374661a5e0e12230c917e7b13d2e8226c632229f87",
       "mistral-large-4-0",
-      "39e7617eefaa56bd27a5807762c4d82b"
+      "c42b4385d0f0851d8bb0e6e684a790a4"
     ],
     "benchmark_auth_pending": [
       "d12560837d9c88c5fdd19b60919502b3ff242de7e76200735fe688b223743e2c",
@@ -6660,6 +6678,191 @@
       "bc415238c703696b570469523bad1d5605a594814b4fc90217322e91df0605e8",
       "gemini-4-neon",
       "50f2ba04adc1b95539b8ad2fda479779"
+    ],
+    "tool_check_action": [
+      "9f76c8c8b3dd0ce3a4ca58323e94dcc3cc96dd35eb0a53c777a29420e8f0d1fd",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "tool_check_explain": [
+      "de458bd241a03ad30a77bffdc7ac0af27b6e38d1726b4074bf1633db5dd516cb",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "tool_check_checking": [
+      "2ab535e48e112fc12382285cb7de73d63168868faf291fef5c5e36481018e058",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "tool_check_ready": [
+      "46a8bdd1888b61ac9628a1cd33b68ed1041ad27eca31dce639d9e8d90d8ec067",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "tool_check_attention": [
+      "394a82969b28ea98913240448ac9d357b7de11a4f2d8193cdce1dbc2f0644d8a",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "tool_check_unavailable": [
+      "4e90474c271498421fc594ad91bf7149ee71cad41e22e8d68e5757bd159b0ba5",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "tool_check_when": [
+      "4b2071c04115b2aee69d545619037cb7885254d7f495fdeee94122a0904049a8",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "tool_check_login": [
+      "3d9dc834ac07a962c26ba39857738f67fc0edc38f4c21e2eb459311760ffe9f8",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "tool_check_incomplete": [
+      "0e24ebede980bc92b11d13222112821cfe5abd495593a5ba4a3c3ddd4e03a3c4",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "tool_check_protocol": [
+      "172d99949bb9d11b5a7da0081b35bc922ebd2bafd9d86aab7202ab60169b09bf",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "tool_check_capability": [
+      "fa4f750b7685c6aebbe1e5fc3e4242bd67391b18c5771f5877d2e1223fe5dc7e",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "tool_check_unused": [
+      "85ea611d471f5f52d2ba21e9f8c889bcad5534621e34be7ffd5a49bec3c4c8d9",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "tool_check_visible": [
+      "b42a03199f40b2239ee71d66a0ebdfc85c112b84a0c8e040f0b74b17d45db636",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "tool_check_missing": [
+      "4d98c68f930b38fea25dde7517ac91a690a2e4332fb36421770ae4bcc4727419",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "tool_check_changed": [
+      "d09db18b7b28dd02eb30bbd18873076ffe3b426308a2e90898f3af8bfc6598e7",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "tool_check_arguments": [
+      "039ac417d589fe62dcf4ef70ce3049cd5847fe0c72f8c31a75a8cd36b4492a8e",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "tool_check_invalid": [
+      "b6da6c8092be0d0de25023cd6b6aab81e77d7710f347289b587aae2a8e9d7780",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "tool_check_headers": [
+      "a50a1d725c720417f2d505ce4992b5a241538f68cc1e0ad43edb0090bbcb0a79",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "tool_check_review": [
+      "5f2ea231eb97fdcf6e0669bedcf2bc0b3b1897ead2bf66d317b097e8e952201d",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "tool_check_hints": [
+      "cbe7bd8f066cddc610654631a51f3e1f3101bd4bbec7db5b3568e8a6165e536b",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "note_pick": [
+      "444cc31b5786bb56cc6adc8fb3103d4a1ff60dbb4430abb468cf1fc3d3979a9a",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "note_choose": [
+      "5ea7c9f737de2e9e3d86bbaa1ac8cc96f42d54b263f415781faded7fcccd524e",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "note_as_text": [
+      "bd13fdf669c707f0d349b0056a45df1e9fe3e41af003a8a7a277efbc899f7cd2",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "note_attach": [
+      "245ad9dcfe35d13841689bde9d5463f719608ed01f5aa76b2df26b217c7fb8be",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "note_preview": [
+      "baa1ccd9e6edd5165ada899121c9761e337cb2557a20f513d4ae529c3714a4d1",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "note_replace": [
+      "6a0f39e72648c27eedb59ae473964aa6d4f86a119dd9922ece7fa184b9e6a849",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "note_new_draft": [
+      "fe95290a900e00232af9a1d9690ed5f396b847fbb2db51a941c28cde5f8cfe11",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "note_source": [
+      "0a7b392666e011ba5379baa8b14c4b1dc81a28e2246d80568ee6ead145cf25a3",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "note_busy": [
+      "34fc784648a70dbc9de16513470fe6788c7487bd953559072d38a259db56a6af",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "note_access": [
+      "98ab1a8c5e26371a9456d426a52b9316586fa1536df10a248fa515dce121551e",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "note_format": [
+      "d20955d55a78ae9ebe1c0be28efab1761421f8560fa108edc1b379378471dc57",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "note_too_large": [
+      "00b36158d0df5311b05da4f891b4ebfa1d978ab62b2fe5f536054d9c47e72851",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "note_too_long": [
+      "f5d517ad9208051965d8626ce2c533a89c9166c10c5c64ae85ebca47646d5cb6",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "note_revision": [
+      "1c11f526daed5f9466ae3307d199c0850b944d0c205c05df2adf37cef6032b8a",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "benchmark_link_settings": [
+      "b2748d8d5e013448f1f2559d28c7a587824012efe6c6f92eadec5d0de2ce3923",
+      "mistral-large-4-0",
+      "8055f0007dd1a73602fa3ae8f380814b"
+    ],
+    "benchmark_link_help": [
+      "daf5b627676c2ca0c22a0c091c5298f017e47fdc1d2a3158a841b235ff470c3f",
+      "zai-glm-5-4",
+      "d00e91a9500c006b39dc3dfe9262a12a"
+    ],
+    "benchmark_link_settings_missing": [
+      "a2026cd91b169169a3a9367b54c7c6ef9413d6de355abf888664cb6919518f9e",
+      "mistral-large-4-0",
+      "c42b4385d0f0851d8bb0e6e684a790a4"
     ]
   }
 }

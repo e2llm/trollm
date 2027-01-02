@@ -4705,6 +4705,79 @@ tasks:
     }
 
     #[test]
+    fn browser_starter_checks_only_the_selected_catalog_without_starting() {
+        let temp = temp_base("check-connected-tools");
+        let base = temp.join("user/0/com.trollm.app/files");
+        std::fs::create_dir_all(&base).unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let rt = runtime(&base, &calls);
+        let trust = base.join("trollm/trust");
+        std::fs::create_dir_all(&trust).unwrap();
+        std::fs::write(trust.join("mcp-roots.pem"), common::tls_fixture::ROOT_1_PEM).unwrap();
+        let bundle =
+            include_bytes!("../../../apps/android/app/src/main/assets/flows/browser-summary.tar");
+        let flow = rt.install_flow_bundle(bundle.to_vec()).unwrap();
+        for version in ["2025-11-25", "2026-07-28"] {
+            let fixture = common::MockMcpServer::start_with_catalog(
+                version,
+                vec![
+                    serde_json::json!({"result":{"tools":[
+                        {"name":"act","inputSchema":{"type":"object","required":["action","target","browser"]}}
+                    ],"nextCursor":"more"}}),
+                    serde_json::json!({"result":{"tools":[
+                        {"name":"read_page","inputSchema":{"type":"object","required":["tabId","browser"]}}
+                    ]}}),
+                ],
+            );
+            let requests = fixture.request_auth.clone();
+            let server = tls_mock::TlsMcpServer::wrap(fixture);
+            let check = |allow, installation| {
+                rt.check_connected_tools(
+                    flow.flow_sha256.clone(),
+                    installation,
+                    "e2llm".into(),
+                    server.url.clone(),
+                    allow,
+                )
+            };
+            let before = calls.load(Ordering::SeqCst);
+            let denied = check(false, flow.installation_sha256.clone()).unwrap();
+            let denied: serde_json::Value = serde_json::from_str(&denied).unwrap();
+            assert_eq!(denied["issue"], "disabled");
+            assert!(check(true, "f".repeat(64)).is_err());
+            assert_eq!(before, calls.load(Ordering::SeqCst));
+            assert!(requests.lock().unwrap().is_empty());
+
+            let text = check(true, flow.installation_sha256.clone()).unwrap();
+            let result: serde_json::Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(result["status"], "ready", "{text}");
+            assert_eq!(result["protocol"], version);
+            assert_eq!(result["tools"][0]["name"], "act");
+            assert_eq!(result["tools"][1]["name"], "read_page");
+            assert!(!text.contains("synthetic-loopback-token"));
+            assert!(!text.contains(&server.url));
+            assert_eq!(server.count("discover"), 1);
+            assert_eq!(
+                server.count("initialize"),
+                usize::from(version == "2025-11-25")
+            );
+            assert_eq!(server.count("list"), 2);
+            assert!(requests.lock().unwrap().iter().all(|(method, bearer)| {
+                matches!(
+                    method.as_str(),
+                    "server/discover" | "initialize" | "notifications/initialized" | "tools/list"
+                ) && bearer.as_deref() == Some("Bearer synthetic-loopback-token")
+            }));
+        }
+        for folder in ["runs", "models"] {
+            let path = base.join("trollm").join(folder);
+            assert!(!path.exists() || std::fs::read_dir(path).unwrap().next().is_none());
+        }
+        drop(rt);
+        std::fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
     fn allowed_operator_and_ordinary_start_keep_remote_read_behavior() {
         let temp = temp_base("operator-allowed");
         let base = temp.join("user/0/com.trollm.app/files");

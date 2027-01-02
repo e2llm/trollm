@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { json, message, runPath, type Api, type PerfettoInfo, type Run, type RunEvent, type RunUpdates } from "./api";
 import { PageTitle, Problem, ReadFailure, runLabel, useResource } from "./common";
 import { embeddedViewerAddress, openViewer, viewerAddress } from "./perfetto";
+import { ReplayPanel, type StartReplay } from "./Replay";
 
 const retainedEvents = 160;
 
@@ -15,7 +16,9 @@ const pollRun = (page: Observation) =>
 
 type Action = "pause" | "resume" | "cancel";
 
-export function RunView({ api, id, title }: { api: Api; id: string; title: (sha: string) => string }) {
+export function RunView({ api, id, title, startReplay }: {
+  api: Api; id: string; title: (sha: string) => string; startReplay: StartReplay;
+}) {
   const last = useRef<Observation | null>(null);
   const load = useCallback(async (signal: AbortSignal) => {
     const previous = last.current;
@@ -81,7 +84,7 @@ export function RunView({ api, id, title }: { api: Api; id: string; title: (sha:
   }
 
   const disabled = !!sending || page.loading || !!page.error;
-  const canPause = run?.phase === "running" && run.workerActive;
+  const canPause = run?.phase === "running" && run.workerActive && !run.replayOf;
   const canResume = run?.canResume === true;
   const canCancel = !!run?.workerActive && (run.phase === "running" || run.phase === "paused");
 
@@ -91,7 +94,7 @@ export function RunView({ api, id, title }: { api: Api; id: string; title: (sha:
     {page.error && <ReadFailure text={page.error} retry={page.refresh} />}
     {observation && run && <>
       <PageTitle title={title(run.flowSha256)} actions={<span className={`pill ${run.phase}`} role="status">{runLabel(run)}</span>} />
-      {run.report && <section className="panel report-panel" aria-labelledby="report-heading">
+      {!run.replayOf && run.report && <section className="panel report-panel" aria-labelledby="report-heading">
         <div className="section-heading">
           <h2 id="report-heading">{t("run.report")}</h2>
           <button className="secondary compact" onClick={() => void copyReport()}>{t("run.copy")}</button>
@@ -99,7 +102,9 @@ export function RunView({ api, id, title }: { api: Api; id: string; title: (sha:
         <div className="report-text" dir="auto">{run.report}</div>
         <div className="subtle" role="status">{copy}</div>
       </section>}
-      {run.phase === "succeeded" && !run.report && <p className="notice">{t("run.noReport")}</p>}
+      {!run.replayOf && run.phase === "succeeded" && !run.report && <p className="notice">{t("run.noReport")}</p>}
+      {(run.replayOf || (terminal && !run.workerActive && !canResume)) &&
+        <ReplayPanel api={api} run={run} start={startReplay} />}
       {(!terminal || canResume) && <section className="panel" aria-labelledby="progress-heading">
         <h2 id="progress-heading">{t("run.progress")}</h2>
         <div role="status" dir="auto" className="run-status">
@@ -113,7 +118,7 @@ export function RunView({ api, id, title }: { api: Api; id: string; title: (sha:
           {canCancel && !confirmCancel && <button className="quiet" disabled={disabled || waiting === "cancel"} onClick={() => setConfirmCancel(true)}>{t("run.cancelPrompt")}</button>}
         </div>
         {confirmCancel && <div className="notice">
-          <p>{t("run.stop")}</p>
+          <p>{t(run.replayOf ? "replay.stop" : "run.stop")}</p>
           <div className="actions">
             <button className="danger" disabled={disabled} onClick={() => void act("cancel")}>{t("run.cancel")}</button>
             <button className="secondary" onClick={() => setConfirmCancel(false)}>{t("run.keep")}</button>
@@ -121,7 +126,7 @@ export function RunView({ api, id, title }: { api: Api; id: string; title: (sha:
         </div>}
       </section>}
       {error && <Problem>{error}</Problem>}
-      {run.error && run.error !== "Cancelled." && <Problem>{run.error}</Problem>}
+      {!run.replayOf && run.error && run.error !== "Cancelled." && <Problem>{run.error}</Problem>}
       {!run.workerActive && <PerfettoPanel key={run.lastSeq} api={api} id={id} />}
       <Activity events={observation.events} omitted={observation.omitted} more={observation.hasMore} />
     </>}

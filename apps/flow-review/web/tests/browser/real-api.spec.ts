@@ -85,7 +85,7 @@ test("real API mounted starter, graph, feedback, prompt revision and tar inspect
   await page.getByRole("button", { name: "Add comment", exact: true }).click();
   const downloadPromise = page.waitForEvent("download");
   await page
-    .getByRole("button", { name: "Export 1 comments as Markdown" })
+    .getByRole("button", { name: "Export comments as Markdown (1)" })
     .click();
   const download = await downloadPromise;
   const markdown = await readFile((await download.path())!, "utf8");
@@ -149,5 +149,20 @@ test("real API mounted starter, graph, feedback, prompt revision and tar inspect
   await expect(
     page.getByRole("button", { name: "sum task sum-cart", exact: true }),
   ).toBeVisible();
+
+  // The mounted source may contain different files than the installable tar.
+  // Re-inspect the original selection to recover only that exact review.
+  await page.reload();
+  await page.getByLabel("Mounted packages").selectOption(mounted.id);
+  await page.getByRole("tab", { name: "Feedback (1)" }).click();
+  await expect(page.locator(".feedback article strong")).toHaveText(
+    "node:check-total/sum",
+  );
+  const restored = page.waitForEvent("download");
+  await page
+    .getByRole("button", { name: "Export feedback", exact: true })
+    .click();
+  const restoredFile = await restored;
+  expect(await readFile(await restoredFile.path(), "utf8")).toBe(markdown);
   expect(errors).toEqual([]);
 });

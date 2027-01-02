@@ -23,6 +23,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+pub mod preflight;
+
 pub type EventSink = Box<dyn FnMut(ProxyEvent) -> Result<()> + Send>;
 
 /// Static gateway config for one MCP server; the bearer token is resolved by
@@ -85,15 +87,41 @@ impl ServerConfig {
 
     pub fn with_protocol_version(mut self, version: &str) -> Result<Self> {
         anyhow::ensure!(
-            matches!(version, "2025-03-26" | "2025-06-18"),
+            crate::protocol::accepts(version),
             "unsupported MCP protocol version"
         );
         self.protocol_version = Some(version.into());
         Ok(self)
     }
 
-    /// Inspect one selected tool under this connection's identity. Only initialize and
-    /// paginated tools/list are sent. The endpoint and credentials stay outside the result.
+    fn apply_policy_pins(&mut self, policies: &PolicySet) -> Result<()> {
+        for (key, policy) in &policies.policies {
+            if split_policy_key(key).is_some_and(|(alias, _)| alias == self.name) {
+                if let Some(version) = &policy.descriptor_protocol_version {
+                    anyhow::ensure!(
+                        self.protocol_version.as_ref().is_none_or(|v| v == version),
+                        "conflicting reviewed protocol versions for one MCP server"
+                    );
+                    self.protocol_version = Some(version.clone());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn discovery_entry(mut self, policies: &PolicySet) -> Result<ServerEntry> {
+        McpClient::validate_url(&self.url, self.allow_loopback_http)?;
+        if !self.grant_bound && self.token_getter.is_some() {
+            // One-shot token callbacks cannot identify a new account midway
+            // through pagination. A missing credential never implies anonymous.
+            let token = required_grant_token(self.token_getter.as_ref())?;
+            self = self.with_grant_token_getter(Arc::new(move || Some(token.clone())));
+        }
+        Ok(ServerEntry::new(self, policies))
+    }
+
+    /// Inspect one selected tool using discovery and paginated tools/list.
+    /// The endpoint and credentials stay outside the result.
     pub fn inspect_tool_contract(self, name: &str) -> Result<Value> {
         self.inspect_catalog(name, false)
     }
@@ -146,22 +174,14 @@ impl ServerConfig {
             );
         }
         let endpoint_sha = format!("{:x}", Sha256::digest(self.url.as_bytes()));
-        let protocol = self
-            .protocol_version
-            .clone()
-            .context("pin an MCP protocol for catalog exchange")?;
-        let entry = ServerEntry {
-            config: self,
-            contract_pins: BTreeMap::new(),
-            #[cfg(feature = "hosted-reads")]
-            hosted_read_tools: HashSet::new(),
-            client: Mutex::new(None),
-            catalog: Mutex::new(None),
-        };
+        let entry = self.discovery_entry(&PolicySet::default())?;
         entry.require_credentials()?;
         let mut selected = None;
         let mut catalog = include_catalog.then(BTreeMap::new);
-        let visible = entry.visit_catalog(None, |tool_name, input, raw| {
+        let visible = entry.visit_catalog(None, |tool_name, input, raw, parameters| {
+            if parameters.is_none() {
+                return Ok(());
+            }
             let is_selected = tool_name == name;
             let descriptor = if is_selected {
                 if include_catalog {
@@ -198,6 +218,7 @@ impl ServerConfig {
             }
             Ok(())
         })?;
+        let protocol = entry.protocol()?;
         let (canonical, digest) = selected.context("selected tool not advertised")?;
         let mut response = json!({
             "format": if include_catalog { "trollm.mcp-discovery.v2" } else { "trollm.mcp-discovery.v1" },
@@ -268,7 +289,39 @@ struct CatalogTool {
 
 type ToolCatalog = BTreeMap<String, CatalogTool>;
 
+fn affirms_hosted_read(read_only: Option<bool>, destructive: Option<bool>) -> bool {
+    read_only == Some(true) && destructive != Some(true)
+}
+
 impl ServerEntry {
+    fn new(config: ServerConfig, policies: &PolicySet) -> Self {
+        Self {
+            #[cfg(feature = "hosted-reads")]
+            hosted_read_tools: HashSet::new(),
+            contract_pins: policies
+                .policies
+                .iter()
+                .filter_map(|(key, policy)| {
+                    let (server, name) = split_policy_key(key)?;
+                    let pin = policy.descriptor_sha256.as_ref()?;
+                    (server == config.name).then(|| (name.to_owned(), pin.clone()))
+                })
+                .collect(),
+            config,
+            client: Mutex::new(None),
+            catalog: Mutex::new(None),
+        }
+    }
+
+    fn protocol(&self) -> Result<String> {
+        self.with_client(|client| {
+            client
+                .negotiated_protocol()
+                .map(str::to_owned)
+                .context("missing negotiated MCP protocol")
+        })
+    }
+
     fn cached_catalog(&self) -> Result<Arc<ToolCatalog>> {
         self.catalog
             .lock()
@@ -284,6 +337,47 @@ impl ServerEntry {
         }
         Ok(())
     }
+
+    // An excluded tool leaves other entries usable. A rejected descriptor
+    // or invalid input schema prevents publication of the entire catalog.
+    fn admit_schema(
+        &self,
+        name: &str,
+        input_schema: &Value,
+        tool: &Value,
+        parameters: Option<&[String]>,
+    ) -> Result<Option<ToolSchema>> {
+        let Some(parameters) = parameters else {
+            return Ok(None);
+        };
+        if !parameters.is_empty() && !self.contract_pins.contains_key(name) {
+            // A server cannot opt an unreviewed argument into HTTP logs.
+            return Ok(None);
+        }
+        if let Some(pin) = self.contract_pins.get(name) {
+            let descriptor =
+                serde_json::to_string(&reviewed_descriptor(name, input_schema, tool)?)?;
+            anyhow::ensure!(
+                &format!("{:x}", Sha256::digest(descriptor.as_bytes())) == pin,
+                "remote tool descriptor differs from its reviewed pin"
+            );
+        }
+        #[cfg(feature = "hosted-reads")]
+        if self.hosted_read_tools.contains(name) {
+            let annotations = &tool["annotations"];
+            anyhow::ensure!(
+                affirms_hosted_read(
+                    annotations["readOnlyHint"].as_bool(),
+                    annotations["destructiveHint"].as_bool(),
+                ),
+                "hosted remote tool does not affirm the reviewed read-only capability"
+            );
+        }
+        ToolSchema::compile(input_schema)
+            .map(Some)
+            .with_context(|| format!("invalid schema for MCP tool '{}.{name}'", self.config.name))
+    }
+
     /// Freeze descriptors and validators together for this gateway's captured
     /// credential context. A failed discovery never publishes a partial catalog.
     fn catalog(&self, deadline: Option<Instant>) -> Result<Arc<ToolCatalog>> {
@@ -296,26 +390,10 @@ impl ServerEntry {
             return Ok(Arc::clone(catalog));
         }
         let mut catalog = BTreeMap::new();
-        self.visit_catalog(deadline, |name, input_schema, tool| {
-            if let Some(pin) = self.contract_pins.get(name) {
-                let descriptor =
-                    serde_json::to_string(&reviewed_descriptor(name, input_schema, tool)?)?;
-                anyhow::ensure!(
-                    &format!("{:x}", Sha256::digest(descriptor.as_bytes())) == pin,
-                    "remote tool descriptor differs from its reviewed pin"
-                );
-            }
-            #[cfg(feature = "hosted-reads")]
-            if self.hosted_read_tools.contains(name) {
-                let annotations = &tool["annotations"];
-                anyhow::ensure!(
-                    annotations["readOnlyHint"] == true && annotations["destructiveHint"] != true,
-                    "hosted remote tool does not affirm the reviewed read-only capability"
-                );
-            }
-            let schema = ToolSchema::compile(input_schema).with_context(|| {
-                format!("invalid schema for MCP tool '{}.{name}'", self.config.name)
-            })?;
+        self.visit_catalog(deadline, |name, input_schema, tool, parameters| {
+            let Some(schema) = self.admit_schema(name, input_schema, tool, parameters)? else {
+                return Ok(());
+            };
             catalog.insert(
                 name.to_string(),
                 CatalogTool {
@@ -337,7 +415,7 @@ impl ServerEntry {
     fn visit_catalog(
         &self,
         deadline: Option<Instant>,
-        mut visit: impl FnMut(&str, &Value, &Value) -> Result<()>,
+        mut visit: impl FnMut(&str, &Value, &Value, Option<&[String]>) -> Result<()>,
     ) -> Result<usize> {
         let _phase = trace::phase("gateway", "Discover tools");
         const MAX_PAGES: usize = 16;
@@ -348,6 +426,7 @@ impl ServerEntry {
         let mut cursor: Option<String> = None;
         let mut seen_cursors = HashSet::new();
         let mut bytes = 0;
+        let mut excluded = 0;
         for _ in 0..MAX_PAGES {
             let timeout = Duration::from_secs(30)
                 .checked_sub(started.elapsed())
@@ -392,7 +471,12 @@ impl ServerEntry {
                 let input_schema = tool
                     .get("inputSchema")
                     .context("MCP tool is missing inputSchema")?;
-                visit(name, input_schema, tool)?;
+                let parameters =
+                    self.with_client(|client| Ok(client.register_parameters(name, input_schema)))?;
+                if parameters.is_none() {
+                    excluded += 1;
+                }
+                visit(name, input_schema, tool, parameters.as_deref())?;
             }
             cursor = match page.get("nextCursor") {
                 None | Some(Value::Null) => None,
@@ -403,11 +487,13 @@ impl ServerEntry {
             };
             match cursor.as_ref() {
                 None => {
-                    if started.elapsed() >= Duration::from_secs(30) {
+                    self.require_credentials()?;
+                    if started.elapsed() >= Duration::from_secs(30)
+                        || deadline.is_some_and(|end| Instant::now() >= end)
+                    {
                         bail!("MCP tool discovery exceeded time limit");
                     }
-                    self.require_credentials()?;
-                    return Ok(names.len());
+                    return Ok(names.len() - excluded);
                 }
                 Some(cursor) if !seen_cursors.insert(cursor.clone()) => {
                     bail!("MCP tool catalog cursor repeated")
@@ -443,6 +529,8 @@ impl ServerEntry {
             } else {
                 client
             };
+            let mut client = client;
+            client.set_reviewed_tools(self.contract_pins.keys().cloned());
             *guard = Some(if self.config.grant_bound {
                 client.require_grant_credentials()
             } else {
@@ -561,20 +649,7 @@ impl McpGateway {
         // Freeze legacy bearer callbacks. Grant-bound callbacks may refresh
         // tokens, but the caller must keep their grant and endpoint fixed.
         for server in &mut servers {
-            for (key, policy) in &policies.policies {
-                if split_policy_key(key).is_some_and(|(alias, _)| alias == server.name) {
-                    if let Some(version) = &policy.descriptor_protocol_version {
-                        anyhow::ensure!(
-                            server
-                                .protocol_version
-                                .as_ref()
-                                .is_none_or(|v| v == version),
-                            "conflicting reviewed protocol versions for one MCP server"
-                        );
-                        server.protocol_version = Some(version.clone());
-                    }
-                }
-            }
+            server.apply_policy_pins(&policies)?;
             if server.grant_bound {
                 continue;
             }
@@ -593,27 +668,7 @@ impl McpGateway {
         let cache_root = cache_root.join(format!("gateway-{}-{nanos}-{nonce}", std::process::id()));
         let servers = servers
             .into_iter()
-            .map(|config| {
-                (
-                    config.name.clone(),
-                    ServerEntry {
-                        #[cfg(feature = "hosted-reads")]
-                        hosted_read_tools: HashSet::new(),
-                        contract_pins: policies
-                            .policies
-                            .iter()
-                            .filter_map(|(key, policy)| {
-                                let (server, name) = split_policy_key(key)?;
-                                let pin = policy.descriptor_sha256.as_ref()?;
-                                (server == config.name).then(|| (name.to_owned(), pin.clone()))
-                            })
-                            .collect(),
-                        config,
-                        client: Mutex::new(None),
-                        catalog: Mutex::new(None),
-                    },
-                )
-            })
+            .map(|config| (config.name.clone(), ServerEntry::new(config, &policies)))
             .collect();
         Ok(Self {
             remote_allowed,

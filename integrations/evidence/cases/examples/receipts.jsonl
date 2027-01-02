@@ -1,0 +1,2 @@
+{"id":"lookup-a","input":"Find the receipt for order 17.","target":"r17","metadata":{"pair":"lookup","variant":"baseline"}}
+{"id":"lookup-b","input":"Find the receipt for order 17.","target":"r17","metadata":{"pair":"lookup","variant":"changed"}}

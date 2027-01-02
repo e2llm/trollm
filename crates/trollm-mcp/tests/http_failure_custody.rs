@@ -46,6 +46,14 @@ fn exercise(fail_at: &str, body: &[u8], declared_extra: usize, blocked_custody: 
             socket.write_all(&original_body).unwrap();
             break;
         }
+        if method == "server/discover" {
+            socket
+                .write_all(
+                    b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .unwrap();
+            continue;
+        }
         if method == "notifications/initialized" {
             socket
                 .write_all(
@@ -193,7 +201,12 @@ fn original_non_json_refusal_after_single_write_retains_binary_and_scoped_event(
 }
 #[test]
 fn original_failure_before_act_retains_initialize_notification_and_catalog_stage() {
-    for method in ["initialize", "notifications/initialized", "tools/list"] {
+    for method in [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+    ] {
         exercise(method, b"secret payload", 0, false);
     }
 }

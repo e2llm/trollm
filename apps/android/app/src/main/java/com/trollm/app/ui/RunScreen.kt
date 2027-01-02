@@ -34,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -73,6 +74,10 @@ import com.trollm.app.FlowSetup
 import com.trollm.app.FlowSharing
 import com.trollm.app.ShareDraft
 import com.trollm.app.ShareDraftStore
+import com.trollm.app.NotePicker
+import com.trollm.app.NoteSlot
+import com.trollm.app.ShareTarget
+import com.trollm.app.noteMapping
 import com.trollm.app.RunTemporaryStorage
 import com.trollm.app.openFlowResultChooser
 import com.trollm.app.RunCommand
@@ -133,6 +138,9 @@ internal fun RunScreen(
     sourceAssociation: String? = null,
     personalInstallation: String? = null,
     sharedDraft: ShareDraft? = null,
+    registerNoteEditor: (NoteSlot) -> Unit = {},
+    notePicker: NotePicker? = null,
+    onPickNote: ((android.net.Uri, ShareTarget) -> Unit)? = null,
     operatorInstallation: String? = null,
     operatorShare: Boolean = false,
     operatorRemoteAllowed: Boolean? = null,
@@ -199,6 +207,7 @@ internal fun RunScreen(
                 .onSuccess { shareItems = it }.onFailure { shareFilesFailed = true }
         }
     }
+    var remoteTools by remember(flow.sha256, sourceInstallation) { mutableStateOf(false) }
     var hasRecordableTools by remember(flow.sha256, sourceInstallation) { mutableStateOf(false) }
     var setupChecked by remember(flow.sha256, sourceInstallation) { mutableStateOf(false) }
     var error by remember(flow.sha256, sourceInstallation) { mutableStateOf<UiError?>(null) }
@@ -226,7 +235,8 @@ internal fun RunScreen(
                 val parsed = json?.let(FlowSetup::parse)
                 val tools = !operatorMode && sourceInstallation == null && runtime.flowHasRecordableTools(flow.sha256)
                 val identity = if (sourceInstallation == null &&
-                    (personalFlow || personalInstallation != null || parsed?.sharing != null || tools || operatorInstallation != null)) {
+                    (personalFlow || personalInstallation != null || parsed?.sharing != null ||
+                        !parsed?.connections.isNullOrEmpty() || tools || operatorInstallation != null)) {
                     runtime.flowInstallationSha256(flow.sha256).also { exact ->
                         val expected = listOfNotNull(operatorInstallation, sharedDraft?.installation, personalInstallation)
                         check(expected.all { it == exact }) {
@@ -234,9 +244,11 @@ internal fun RunScreen(
                         }
                     }
                 } else null
-                Triple(parsed, tools, identity) to runtime.flowHasDeclaredModelSlots(flow.sha256, sourceInstallation)
+                val remote = identity != null && parsed?.noteMapping() != null && runtime.flowUsesRemoteTools(flow.sha256)
+                Triple(Triple(parsed, tools, identity), runtime.flowHasDeclaredModelSlots(flow.sha256, sourceInstallation), remote)
             }
-        }.onSuccess { (details, withModels) ->
+        }.onSuccess { (details, withModels, remote) ->
+            remoteTools = remote
             val (descriptor, tools, identity) = details
             hasDeclaredModelSlots = withModels
             setup = descriptor
@@ -341,6 +353,40 @@ internal fun RunScreen(
             }
         }
     }
+    // Only this installed revision can receive a note. Reuse the open draft
+    // so replacing one field never resets sibling fields or file leases.
+    val receiver = remember(descriptor, flowInstallation, onPickNote != null, remoteTools, operatorRemoteAllowed) {
+        descriptor?.noteMapping()?.takeIf { onPickNote != null && flowInstallation != null }?.let {
+            ShareTarget(flow, descriptor, it, installation = flowInstallation,
+                usesRemote = remoteTools && operatorRemoteAllowed != false)
+        }
+    }
+    val editable = !starting && !ownerBusy && unconfirmed == null
+    val setupFinished = setupChecked || error != null
+    DisposableEffect(receiver, editable, setupFinished) {
+        registerNoteEditor(NoteSlot.forDraft(receiver, editable, setupFinished) { input, value ->
+            if (input == "\$text") userInput = value
+            else structuredValues = structuredValues + (input to value)
+            inputEdited = true
+            inputAttempted = false
+            error = null
+        })
+        onDispose { registerNoteEditor(NoteSlot.Waiting) }
+    }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val launched = notePicker?.finish(runScreenKey)
+        if (uri != null) {
+            // Setup may still be reloading after recreation. The view model has the
+            // exact original pin. A fresh process has none and must ask for a new pick.
+            if (launched != null && onPickNote != null) {
+                onPickNote(uri, launched)
+            } else {
+                error = localizedUiError(R.string.note_revision,
+                    "This flow has changed. Reopen it and select the file again.")
+            }
+        }
+    }
+
     val form: @Composable ColumnScope.() -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (fields.isEmpty()) {
@@ -395,6 +441,17 @@ internal fun RunScreen(
                         modifier = Modifier.fillMaxWidth().focusRequester(focusers.getValue(field.key)),
                     )
                 }
+            }
+            if (receiver != null && notePicker != null) {
+                SecondaryAction(nativeString(R.string.note_pick), enabled = editable, onClick = {
+                    notePicker.begin(runScreenKey, receiver)
+                    runCatching { filePicker.launch(arrayOf("text/plain")) }.onFailure {
+                        notePicker.finish(runScreenKey)
+                        error = localizedUiError(R.string.note_access,
+                            "Could not read this file. Select it again and allow read access.")
+                    }
+                })
+                Text(nativeString(R.string.note_source), style = MaterialTheme.typography.bodySmall)
             }
             if (!inputEdited && (starter == BundledStarter.TEXT_SUMMARY || starter == BundledStarter.CHECK_TOTAL)) {
                 SecondaryAction(nativeString(R.string.use_editable_example), enabled = !starting, onClick = {
@@ -464,6 +521,8 @@ internal fun RunScreen(
         }
     } else if (descriptor != null && stockChecked) {
         FlowSetupScreen(
+            runtime = runtime,
+            installation = flowInstallation,
             pinned = descriptor,
             flow = flow,
             sourceInstallation = sourceInstallation,

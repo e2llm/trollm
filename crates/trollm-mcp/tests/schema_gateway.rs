@@ -663,19 +663,24 @@ fn invalid_or_local_descriptor_pin_is_refused() {
     }
 }
 
-#[cfg(feature = "hosted-reads")]
 #[test]
 fn hosted_pinned_remote_read_requires_an_affirmative_catalog_hint_and_valid_arguments() {
+    use trollm_mcp::gateway::preflight::{ArgumentSources, Requirements};
+
     for annotations in [
         json!({"readOnlyHint": true, "destructiveHint": false}),
+        json!({"readOnlyHint": true}),
         json!({"readOnlyHint": false}),
         json!({"readOnlyHint": true, "destructiveHint": true}),
         json!({}),
+        Value::Null,
     ] {
         let allowed = annotations["readOnlyHint"] == true && annotations["destructiveHint"] != true;
-        let server = MockMcpServer::start_with_tools_response(json!({"result":{"tools":[
-            {"name":"get_issue","inputSchema":integer_id_schema(),"annotations":annotations}
-        ]}}));
+        let mut tool = json!({"name":"get_issue","inputSchema":integer_id_schema()});
+        if !annotations.is_null() {
+            tool["annotations"] = annotations;
+        }
+        let server = MockMcpServer::start_with_tools_response(json!({"result":{"tools":[tool]}}));
         let pin = ServerConfig::for_local_test("tracker", &server.url)
             .with_protocol_version("2025-03-26")
             .unwrap()
@@ -683,19 +688,44 @@ fn hosted_pinned_remote_read_requires_an_affirmative_catalog_hint_and_valid_argu
             .unwrap();
         let digest = pin["descriptorSha256"].as_str().unwrap();
         let policies = format!("tracker.get_issue:\n  class: read\n  descriptorSha256: {digest}\n  descriptorProtocolVersion: 2025-03-26\n");
-        let dirs = TempDir::new("hosted-remote-read");
-        let mut gw = gateway(&server, &dirs, &policies, None)
-            .with_hosted_read_grants(["tracker.get_issue".to_owned()])
-            .unwrap();
-        assert!(gw
-            .call(&call("tracker", "get_issue", json!({"id":"invalid"})))
-            .is_err());
+        let requirements =
+            Requirements::from([("get_issue".into(), vec![ArgumentSources::default()])]);
+        let mut report = ServerConfig::for_local_test("tracker", &server.url)
+            .check_connected_tools(
+                &PolicySet::from_yaml_str(&policies).unwrap(),
+                &requirements,
+                true,
+            );
+        // The same reviewed descriptor remains usable by a local coder, even
+        // when another server grants a hosted tool with the same name.
+        assert_eq!(report.status, "ready");
+        report.require_hosted_read_hints("tracker", &["other.get_issue".into()].into());
+        assert_eq!(report.status, "ready");
+        assert!(!report.tools[0].invalid);
+        report.require_hosted_read_hints("tracker", &["tracker.get_issue".into()].into());
+        assert_eq!(report.status, if allowed { "ready" } else { "attention" });
+        assert_eq!(report.tools[0].invalid, !allowed);
+        assert_eq!(report.tools[0].visible, Some(true));
+        assert!(!report.tools[0].changed);
         assert_eq!(server.count("call:get_issue"), 0);
-        assert_eq!(
-            gw.call(&call("tracker", "get_issue", json!({"id":1})))
-                .is_ok(),
-            allowed
-        );
-        assert_eq!(server.count("call:get_issue"), usize::from(allowed));
+        // The ordinary contract suite checks advisory reports. With hosted
+        // execution enabled, verify dispatch reaches the same decision.
+        #[cfg(feature = "hosted-reads")]
+        {
+            let dirs = TempDir::new("hosted-remote-read");
+            let mut gw = gateway(&server, &dirs, &policies, None)
+                .with_hosted_read_grants(["tracker.get_issue".to_owned()])
+                .unwrap();
+            assert!(gw
+                .call(&call("tracker", "get_issue", json!({"id":"invalid"})))
+                .is_err());
+            assert_eq!(server.count("call:get_issue"), 0);
+            assert_eq!(
+                gw.call(&call("tracker", "get_issue", json!({"id":1})))
+                    .is_ok(),
+                allowed
+            );
+            assert_eq!(server.count("call:get_issue"), usize::from(allowed));
+        }
     }
 }

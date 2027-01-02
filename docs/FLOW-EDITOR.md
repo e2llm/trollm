@@ -1,6 +1,6 @@
 # Turn a summary into meeting action items
 
-In trollm 2.5.2, you can copy **Summarize text**, change its
+In trollm 2.6.0, you can copy **Summarize text**, change its
 instructions, choose a local model and try the copy on the same phone.
 Open the library and choose **Manage flows → Create from example**. The
 embedded editor works offline from its first opening. An absent model
@@ -174,6 +174,7 @@ output schemas and browse mapped packages. [Review and compare](../apps/flow-rev
 | --- | --- |
 | Edit or review local files | The embedded or browser editor runs the shared Rust code in a Web Worker. Keep editor bundles and source selections within 2 MiB. Android independently verifies the candidate in its native reader. |
 | Save a draft | The Android app or browser stores the project in its own IndexedDB. Sample input stays in the open editor and is excluded from drafts and bundles. |
+| Write feedback in browser Review | From 2.6.0, builds with **Delete all review notes** save comments, unfinished text and targets in separate local storage. Reopen the same files in the same review mode. [Recover or delete notes](../apps/flow-review/README.md#recover-or-delete-review-notes). In 2.5.2, export comments before closing. |
 | Open a trace | Android loads its packaged Perfetto UI on demand and streams the selected recording. The browser loads its pinned viewer on demand and passes the selected file. Both keep traces out of drafts and recent-trace caches. |
 | Use a self-hosted catalogue | Files you explicitly open for server inspection go to that host. This option needs the review server. Choose a trusted installation. |
 | Publish and pull | An explicitly selected bundle goes to the owner's HTTPS personal workspace. The phone retrieves the selected publication using a scoped authorization, rechecks identities and installs after review. |
@@ -187,6 +188,7 @@ bundle and save its original trace for a desktop.
 After the first successful load on HTTPS or loopback, a supported browser
 can cache the editor for offline use. Load the browser trace viewer while
 connected before trying it offline. Clearing site data can remove cached
-assets and drafts. With no writable storage, save a bundle before leaving.
+assets, drafts and review notes. With no writable storage, save a bundle,
+export added comments and copy unfinished text before leaving.
 If the browser cannot start WebAssembly, keep the starter download and try
 a different browser or the [source exercise](FLOW-AUTHORING.md#make-one-small-change-to-an-existing-starter).
